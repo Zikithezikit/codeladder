@@ -1,0 +1,2 @@
+vendor/** linguist-vendored
+exercises/**/test_*.c linguist-generated
