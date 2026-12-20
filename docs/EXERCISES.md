@@ -1,127 +1,131 @@
-# Adding an exercise
+# Writing an exercise
 
-Each exercise lives in `exercises/<slug>/`, where `<slug>` matches the
-exercise in Exercism's
-[problem-specifications](https://github.com/exercism/problem-specifications)
-(MIT License), pinned in `tools/problem-specifications.sha`.
+Every exercise teaches one idea of the Linux system-call API through a
+small C function the student implements. `exercises/copy-file/` is the
+reference: read all its files before writing a new one.
 
 ```
 exercises/<slug>/
-  description.he.md      Hebrew description shown to the student
-  <module>.h             header: prototypes, types (read-only for students)
-  <module>.c             stub the student edits
-  test_<module>.c        GENERATED from canonical data, do not edit
-  .meta/config.json      metadata + generator config
-  .meta/example.c        reference solution
-  .meta/hooks.py         optional: custom test rendering
+  README.md             instructions shown on the site and in the download
+  <name>.h              the API: prototypes, types, documented (read-only for students)
+  <name>.c              the stub the student edits
+  test_<name>.c         the tests, using harness/ladder.h
+  .meta/config.json     metadata
+  .meta/example.c       reference solution
 ```
 
-`<module>` is the slug with `-` replaced by `_` (e.g. `space_age`).
-
-## Workflow
-
-```bash
-git clone https://github.com/exercism/problem-specifications .problem-specifications
-git -C .problem-specifications checkout "$(cat tools/problem-specifications.sha)"
-python3 tools/generate_tests.py <slug>        # writes test_<module>.c
-python3 tools/check_exercises.py <slug>       # gcc + sanitizers
-python3 tools/check_exercises.py --xcc <slug> # also the in-browser compiler
-```
-
-Also add the slug to the right unit in `exercises/units.json`.
+`<name>` is the slug with `-` replaced by `_` (e.g. `copy_file`).
 
 ## config.json
 
 ```json
 {
-  "slug": "leap",
-  "module": "leap",
-  "unit": 1,
-  "order": 2,
-  "title_he": "שנה מעוברת",
-  "title_en": "Leap",
-  "difficulty": 1,
-  "concepts_he": ["תנאים (if)", "שארית (%)"],
-  "properties": {
-    "leapYear": {
-      "function": "leap_year",
-      "args": [{"key": "year", "type": "int"}],
-      "returns": {"type": "bool"}
-    }
+  "slug": "copy-file",
+  "title": "Copy a File",
+  "unit": "file-io",
+  "difficulty": 2,
+  "concepts": ["open()", "read()", "write()", "close()", "partial writes", "errno"],
+  "syscalls": ["open", "read", "write", "close"],
+  "files": {
+    "solution": "copy_file.c",
+    "header": "copy_file.h",
+    "test": "test_copy_file.c",
+    "example": ".meta/example.c"
   },
-  "exclude": []
+  "timeout_seconds": 10
 }
 ```
 
-- `unit`: 1-based index of the unit in `units.json`; `order`: position in it.
-- `difficulty`: 1 (easy) to 3.
-- `properties`: one entry per canonical `property` the tests use.
-  - `function`: the C function name (snake_case).
-  - `args`: input keys in call order with their C type. Array types add
-    a length argument right after the array (`size_t`). For `enum` give
-    `"map": {"canonical value": "C_IDENTIFIER"}`. For `struct` give
-    `"ctype"`, `"fields"` (list of keys or `{key, type}`), and optionally
-    `"path"` (keys to descend into first, e.g. `["position"]`).
-    An arg may give `"default"` for when the case's input lacks the key.
-  - `returns`: `{"type": ...}`: `int`, `long`, `size_t`, `uint64`,
-    `double` (`"tolerance"`, default 0.01), `bool`, `enum` (`"map"`),
-    `string` (returns a pointer the test must not free), `string_owned`
-    (returns a `malloc`'d string the test frees), `string_buffer` (writes
-    into a caller buffer: `"out_size"`, `"out_position"`: `"first"` or
-    `"last"`), `int_array_out` / `uint64_array_out` (writes into a caller
-    array, returns the count as `size_t`).
-  - `error`: how the function reports a canonical `{"error": ...}` case:
-    `{"value": "-1"}` (compared with `ASSERT_EQ_INT`), `{"value": "NULL"}`,
-    or an enum identifier. Document the convention in the description.
-- `exclude`: canonical case uuids to skip (say why in the description's
-  notes if it changes the task).
+- `unit`: the unit id from `exercises/units.json`; order inside a unit
+  comes from that file.
+- `difficulty`: 1 (easy) to 3 (hard).
+- `timeout_seconds`: wall-clock limit for the whole test run in the
+  browser guest (which is ~10-30x slower than a laptop). Per test the
+  harness allows half of it.
+- Optional `extra_files`: other files the tests need (e.g. a helper
+  program source), relative to the exercise folder.
 
-If a case does not fit, write `.meta/hooks.py`:
+## The API (`<name>.h`)
 
-```python
-def transform_case(case):
-    """Return the case (possibly changed) or None to drop it."""
-    return case
+- One to three functions, each documented in the header: what it does,
+  parameters, return value, and the error convention. The usual Linux
+  convention: return `-1` and leave `errno` set by the failing call.
+- Only concepts from this unit and earlier ones (see `units.json`).
+- Include guards `<NAME>_H`.
 
-def render_case(case, helpers):
-    """Return C statements for the test body, or None for the default."""
-    return None
-```
+## The stub (`<name>.c`)
 
-## Conventions for C exercises
+- Includes the headers the solution will likely need, and its own header.
+- Every function body has `/* Write your solution here. */`, casts unused
+  parameters to `(void)`, and returns a placeholder so it compiles with
+  `gcc -std=gnu11 -Wall -Werror` and the tests run (and fail) cleanly.
+  A placeholder must never hang or crash the test run.
 
-- C11. Only the standard library. Headers use include guards named
-  `<MODULE>_H`.
-- The stub compiles with `gcc -Wall -Werror` and returns a placeholder
-  (`0`, `false`, `NULL`, empty string) so tests run and fail cleanly.
-  Unused parameters are fine. Each function body has the comment
-  `/* כתבו כאן את הפתרון שלכם */`.
-- The reference solution is idiomatic, readable beginner-level C: no
-  clever tricks, compiles with `-Wall -Wextra -Wpedantic -Werror` and runs
-  clean under AddressSanitizer and UBSan.
-- Strings the function returns: prefer writing into a caller buffer
-  (`string_buffer`) for early units, and `malloc` (`string_owned`) only in
-  units that have taught dynamic memory. Say who frees what in the
-  description.
+## The tests (`test_<name>.c`)
 
-## description.he.md
+- Include `"ladder.h"` FIRST, then system headers, then `"<name>.h"`.
+- Each test is a `static void test_xxx(void)` registered in `main` with
+  `RUN_TEST(test_xxx, "describes the behavior in plain English")`; end
+  `main` with `return ladder_done();`.
+- Each test runs in its own process, in a fresh empty temporary directory
+  that is the current directory. Create input files there with
+  `ladder_write_file`; read results with `ladder_read_file`.
+- Assertions: `ASSERT_EQ_INT`, `ASSERT_TRUE`, `ASSERT_FALSE`,
+  `ASSERT_EQ_STR`, `ASSERT_EQ_MEM`, `ASSERT_NULL`, `ASSERT_NOT_NULL`,
+  `ASSERT_SYSCALL(call)` (must not return -1; reports errno by name),
+  `ASSERT_ERRNO(call, ENOENT)` (must return -1 with that errno),
+  `ASSERT_FILE_EQ(path, contents)`.
+- After every test the harness reports leaked file descriptors and
+  unreaped or still-running child processes as warnings. Tests must not
+  leak or leave children themselves (a reference solution must run with
+  zero warnings).
+- Order tests from the simplest case to the edge cases. Test error paths
+  (the errno), resource hygiene (closing fds, reaping children) and the
+  partial-I/O / EINTR realities where they belong to the lesson. 6-12
+  tests per exercise.
+- Tests must be deterministic and fast: no sleeps longer than 100 ms
+  unless timing is the lesson; total runtime under 2 seconds on a laptop.
+- Portable: they must pass with gcc on x86_64/aarch64 Linux (glibc) AND
+  with tcc on riscv64 Linux 4.15 with musl. Avoid syscalls newer than
+  Linux 4.15 (no `pidfd`, `close_range`, `copy_file_range`, `statx`,
+  `io_uring`) and glibc-only extensions. No SysV IPC or POSIX message
+  queues (not in the guest kernel). No network beyond loopback.
 
-Write it in Hebrew for a first-year student. Adapt, don't transliterate:
-base it on the canonical `description.md` (and `introduction.md` /
-`instructions.md` if present), then make it fit C.
+## The reference solution (`.meta/example.c`)
+
+Idiomatic, clear, defensive C the way an experienced Linux programmer
+writes it: checks every return value, handles partial reads/writes and
+EINTR where relevant, closes what it opens, preserves `errno` across
+cleanup. Must compile with `-std=gnu11 -Wall -Wextra -Werror` and run
+clean under ASan/UBSan.
+
+## README.md
 
 ```markdown
-# <Hebrew title>
+# <Title>
 
-## הקדמה            (optional: the story)
-## המשימה           (what to implement, with examples)
-## חתימת הפונקציה    (the prototypes from the header, in a ```c block)
-## רמזים            (2-4 hints aimed at C learners: which construct, a pitfall)
+<One or two sentences: what you will build and why it matters.>
+
+## Instructions
+
+<The function signature(s) in a ```c block, then exactly what to implement,
+including the error convention. Mention every behavior the tests check.>
+
+## Things to know
+
+<3-6 bullets: the Linux facts and pitfalls this exercise is about.>
+
+## Useful man pages
+
+`man 2 open`, ...
 ```
 
-- The first time a technical term appears, give the English in
-  parentheses: "מערך (array)", "מצביע (pointer)", "מחרוזת (string)".
-- Code, identifiers and values go in backticks so they render
-  left-to-right: `leap_year`, `true`, `'\0'`.
-- Keep examples from the canonical data so the description matches the
-  tests.
+American English, second person, short sentences. Code and identifiers
+in backticks.
+
+## Checking
+
+```bash
+python3 tools/check_exercises.py <slug>            # host gcc + sanitizers
+python3 tools/check_exercises.py --guest <slug>    # also the browser's RISC-V guest
+```

@@ -1,35 +1,53 @@
 {
-  "track": "c",
+  "track": "linux-c",
   "units": [
     {
-      "id": "basics",
-      "title_he": "יסודות: פונקציות, טיפוסים וחשבון",
-      "title_en": "Basics: functions, types and arithmetic",
-      "exercises": ["hello-world", "leap", "darts", "space-age", "grains"]
+      "id": "file-io",
+      "title": "File I/O with file descriptors",
+      "summary": "open, read, write, close, lseek: the system calls under every file operation.",
+      "exercises": ["write-message", "read-file", "copy-file", "count-lines", "append-log", "file-offsets"]
     },
     {
-      "id": "loops",
-      "title_he": "לולאות ותנאים",
-      "title_en": "Loops and conditions",
-      "exercises": ["raindrops", "collatz-conjecture", "difference-of-squares", "armstrong-numbers", "eliuds-eggs", "perfect-numbers"]
+      "id": "robust-io",
+      "title": "Errors and robust I/O",
+      "summary": "errno, partial reads and writes, EINTR, and redirecting descriptors with dup2.",
+      "exercises": ["explain-errno", "write-all", "redirect-stdout"]
     },
     {
-      "id": "arrays",
-      "title_he": "מערכים",
-      "title_en": "Arrays",
-      "exercises": ["sum-of-multiples", "binary-search", "sieve", "prime-factors"]
+      "id": "filesystem",
+      "title": "Files and directories",
+      "summary": "stat, directories, links and permissions.",
+      "exercises": ["file-info", "list-directory", "make-directories", "remove-tree"]
     },
     {
-      "id": "strings",
-      "title_he": "מחרוזות",
-      "title_en": "Strings",
-      "exercises": ["reverse-string", "isogram", "pangram", "rna-transcription", "hamming", "scrabble-score", "rotational-cipher", "luhn", "acronym", "atbash-cipher"]
+      "id": "processes",
+      "title": "Processes",
+      "summary": "fork, exec, wait, exit status, and why zombies happen.",
+      "exercises": ["fork-basics", "wait-for-child", "decode-status", "run-command", "reap-children"]
     },
     {
-      "id": "structs",
-      "title_he": "מבנים, enum ואלגוריתמים",
-      "title_en": "Structs, enums and algorithms",
-      "exercises": ["resistor-color", "triangle", "queen-attack", "roman-numerals", "isbn-verifier"]
+      "id": "ipc",
+      "title": "Pipes and shared memory",
+      "summary": "Moving data between processes: pipes, FIFOs and shared mappings.",
+      "exercises": ["pipe-message", "capture-output", "pipeline", "named-pipe", "shared-counter"]
+    },
+    {
+      "id": "signals",
+      "title": "Signals",
+      "summary": "sigaction, async-signal safety, timeouts and terminating processes.",
+      "exercises": ["signal-counter", "read-with-timeout", "terminate-child"]
+    },
+    {
+      "id": "threads",
+      "title": "Threads",
+      "summary": "pthread_create, pthread_join, and protecting shared data with a mutex.",
+      "exercises": ["parallel-sum", "mutex-counter"]
+    },
+    {
+      "id": "sockets",
+      "title": "Sockets",
+      "summary": "Talking over socketpair and TCP on the loopback interface.",
+      "exercises": ["socketpair-echo", "tcp-echo"]
     }
   ]
 }

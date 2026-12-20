@@ -1,175 +1,296 @@
 #!/usr/bin/env python3
-"""Check every exercise: the reference solution passes its tests, the stub
-compiles, and the files are where the site expects them.
+"""Check exercises: reference solutions pass, stubs build, files are complete.
 
 Usage:
-    python3 tools/check_exercises.py [--xcc] [slug ...]
+    python3 tools/check_exercises.py [--guest] [slug ...]
 
-For each exercise this:
-  1. compiles .meta/example.c with the generated tests using gcc with
-     -Wall -Wextra -Wpedantic -Werror and AddressSanitizer/UBSan, runs it,
-     and requires every test to pass;
-  2. compiles the stub <module>.c with the tests (gcc -Wall -Werror) and
-     requires it to build and run to the end without crashing (its tests
-     are expected to fail);
-  3. with --xcc, also compiles and runs the reference solution with the
-     vendored in-browser compiler (vendor/xcc via tools/run_xcc.mjs) and
-     requires every test to pass there too.
+For each exercise (exercises/<slug>/ with .meta/config.json):
+  1. the reference solution (.meta/example.c) passes every test when built
+     with the host gcc: -std=gnu11 -Wall -Wextra -Werror plus
+     AddressSanitizer and UBSan, without harness warnings (leaked file
+     descriptors, unreaped children);
+  2. the stub builds with gcc -Wall -Werror and its test program runs to
+     the end (its tests are expected to fail);
+  3. with --guest, the reference solution also passes inside the website's
+     64-bit RISC-V Linux guest, compiled by TinyCC, exactly as the site
+     runs it. This boots the guest once with the native TinyEMU build in a
+     Docker container. The VM directory (temu, vm.cfg, bbl64.bin,
+     kernel-riscv64.bin, rootfs/) comes from $CODELADDER_VM_DIR, default
+     image/out/native.
 """
 
 from __future__ import annotations
 
 import argparse
+import io
 import json
+import os
+import select
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 EXERCISES = ROOT / "exercises"
 HARNESS = ROOT / "harness" / "ladder.h"
 US = "\x1f"
+RS = "\x1e"
 
-REQUIRED_CONFIG = ["slug", "module", "unit", "order", "title_he", "title_en", "difficulty"]
+REQUIRED_CONFIG = ["slug", "title", "unit", "difficulty", "concepts", "files"]
+GCC_STRICT = ["-std=gnu11", "-Wall", "-Wextra", "-Werror", "-g",
+              "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-pthread"]
+GCC_STUB = ["-std=gnu11", "-Wall", "-Werror", "-pthread"]
+
+# The job script the website sends to the guest. Keep in sync with
+# src/runner (docs/ARCHITECTURE.md, "Running a job").
+RUN_SH = """\
+mkdir -p tmp
+echo "@@COMPILE"
+if tcc -Wall -o test {test} {solution} -lpthread 2>&1; then
+  echo "@@COMPILED 0"
+else
+  echo "@@COMPILED 1"
+  exit 0
+fi
+TMPDIR=$PWD/tmp LADDER_FORMAT=machine LADDER_TIMEOUT={per_test} ./test
+"""
 
 
-def parse(stdout: str) -> tuple[int, int, int, list[str]]:
-    """Return (started, passed, failed, failure lines) from ladder output."""
-    started = passed = failed = 0
-    failures = []
-    done = None
+def parse(stdout: str) -> dict:
+    """Summarize ladder machine output."""
+    res = {"started": 0, "passed": 0, "failed": [], "warnings": [], "done": None}
     for raw in stdout.split("\n"):
-        idx = raw.find("@@LADDER" + US)
-        if idx < 0:
+        i = raw.find("@@LADDER" + US)
+        if i < 0:
             continue
-        fields = raw[idx:].split(US)
-        kind = fields[1]
+        f = raw[i:].rstrip("\r").split(US)
+        kind = f[1]
         if kind == "START":
-            started += 1
+            res["started"] += 1
         elif kind == "PASS":
-            passed += 1
-        elif kind == "FAIL":
-            failed += 1
-            failures.append(" | ".join(fields[2:]))
+            res["passed"] += 1
+        elif kind in ("FAIL", "CRASH", "TIMEOUT"):
+            res["failed"].append(" | ".join(f[1:]))
+        elif kind == "WARN":
+            res["warnings"].append(" | ".join(f[2:]))
         elif kind == "DONE":
-            done = (int(fields[2]), int(fields[3]))
-    if done is None:
-        failures.append("no DONE record: the test program did not finish")
-    return started, passed, failed, failures
+            res["done"] = (int(f[2]), int(f[3]))
+    return res
 
 
-def stage(slug: str, module: str, impl: Path, tmp: Path) -> Path:
-    work = tmp / impl.stem
-    if work.exists():
-        shutil.rmtree(work)
-    work.mkdir()
+def load(slug: str) -> tuple[dict, list[str]]:
     ex = EXERCISES / slug
-    shutil.copy(ex / f"test_{module}.c", work)
-    shutil.copy(ex / f"{module}.h", work)
-    shutil.copy(HARNESS, work)
-    shutil.copy(impl, work / f"{module}.c")
-    return work
-
-
-def gcc(work: Path, module: str, flags: list[str]) -> tuple[bool, str]:
-    cmd = ["gcc", "-std=c11", *flags, "-o", str(work / "t"),
-           str(work / f"test_{module}.c"), str(work / f"{module}.c"), "-lm"]
-    r = subprocess.run(cmd, capture_output=True, text=True)
-    return r.returncode == 0, r.stderr
-
-
-def run(cmd: list[str], timeout: int = 60) -> subprocess.CompletedProcess:
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
-
-
-def check(slug: str, use_xcc: bool) -> list[str]:
-    errors: list[str] = []
-    ex = EXERCISES / slug
+    errors = []
     cfg_path = ex / ".meta" / "config.json"
     if not cfg_path.exists():
-        return [f"{slug}: missing .meta/config.json"]
+        return {}, [f"{slug}: missing .meta/config.json"]
     config = json.loads(cfg_path.read_text(encoding="utf-8"))
     for key in REQUIRED_CONFIG:
         if key not in config:
             errors.append(f"{slug}: config.json lacks {key!r}")
     if config.get("slug") != slug:
         errors.append(f"{slug}: config slug {config.get('slug')!r} != folder name")
-    module = config.get("module", slug.replace("-", "_"))
-    for rel in [f"{module}.c", f"{module}.h", f"test_{module}.c",
-                ".meta/example.c", "description.he.md"]:
-        if not (ex / rel).exists():
-            errors.append(f"{slug}: missing {rel}")
-    if errors:
-        return errors
+    files = config.get("files", {})
+    for key in ("solution", "header", "test", "example"):
+        if key not in files:
+            errors.append(f"{slug}: config.files lacks {key!r}")
+        elif not (ex / files[key]).exists():
+            errors.append(f"{slug}: missing {files[key]}")
+    if not (ex / "README.md").exists():
+        errors.append(f"{slug}: missing README.md")
+    return config, errors
 
+
+def stage(slug: str, config: dict, impl: Path, dest: Path) -> None:
+    ex = EXERCISES / slug
+    files = config["files"]
+    dest.mkdir(parents=True, exist_ok=True)
+    shutil.copy(ex / files["test"], dest / files["test"])
+    shutil.copy(ex / files["header"], dest / files["header"])
+    for extra in config.get("extra_files", []):
+        shutil.copy(ex / extra, dest / Path(extra).name)
+    shutil.copy(HARNESS, dest / "ladder.h")
+    shutil.copy(impl, dest / files["solution"])
+
+
+def gcc_run(work: Path, config: dict, flags: list[str], timeout: int):
+    files = config["files"]
+    exe = work / "test"
+    r = subprocess.run(["gcc", *flags, "-o", str(exe), str(work / files["test"]),
+                        str(work / files["solution"])], capture_output=True, text=True)
+    if r.returncode != 0:
+        return f"does not compile:\n{r.stderr}", None
+    env = dict(os.environ, LADDER_FORMAT="machine", TMPDIR=str(work),
+               ASAN_OPTIONS="detect_leaks=1")
+    try:
+        r = subprocess.run([str(exe)], capture_output=True, text=True, cwd=work, env=env,
+                           timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return "test program hangs", None
+    res = parse(r.stdout)
+    res["exit"] = r.returncode
+    res["stderr"] = r.stderr
+    return "", res
+
+
+def check_host(slug: str, config: dict) -> list[str]:
+    errors = []
+    ex = EXERCISES / slug
+    files = config["files"]
+    timeout = int(config.get("timeout_seconds", 10)) * 6
     with tempfile.TemporaryDirectory() as t:
-        tmp = Path(t)
+        work = Path(t) / "example"
+        stage(slug, config, ex / files["example"], work)
+        err, res = gcc_run(work, config, GCC_STRICT, timeout)
+        if err:
+            errors.append(f"{slug}: reference solution {err}")
+        elif res["failed"] or res["done"] is None or res["passed"] != res["started"] \
+                or res["passed"] == 0 or res["exit"] != 0:
+            errors.append(f"{slug}: reference solution fails on the host "
+                          f"({res['passed']}/{res['started']} passed, exit {res['exit']})\n  "
+                          + "\n  ".join(res["failed"]) + "\n" + res["stderr"][-3000:])
+        elif res["warnings"]:
+            errors.append(f"{slug}: reference solution triggers harness warnings:\n  "
+                          + "\n  ".join(res["warnings"]))
 
-        # 1. Reference solution with gcc + sanitizers.
-        work = stage(slug, module, ex / ".meta" / "example.c", tmp)
-        ok, err = gcc(work, module, ["-Wall", "-Wextra", "-Wpedantic", "-Werror",
-                                     "-fsanitize=address,undefined",
-                                     "-fno-sanitize-recover=all", "-g"])
-        if not ok:
-            errors.append(f"{slug}: example.c does not compile cleanly:\n{err}")
-        else:
-            r = run([str(work / "t")])
-            started, passed, failed, failures = parse(r.stdout)
-            if r.returncode != 0 or failed or passed == 0 or passed != started:
-                errors.append(
-                    f"{slug}: example.c fails its tests (exit {r.returncode}, "
-                    f"{passed}/{started} passed)\n  " + "\n  ".join(failures)
-                    + (f"\n{r.stderr[-2000:]}" if r.stderr else ""))
-
-        # 2. Stub must build and run to completion.
-        work = stage(slug, module, ex / f"{module}.c", tmp)
-        ok, err = gcc(work, module, ["-Wall", "-Werror"])
-        if not ok:
-            errors.append(f"{slug}: stub {module}.c does not compile with -Wall -Werror:\n{err}")
-        else:
-            try:
-                r = run([str(work / "t")], timeout=20)
-                started, passed, failed, failures = parse(r.stdout)
-                if not any("DONE" in line for line in r.stdout.split("\n")):
-                    errors.append(f"{slug}: stub crashes or never finishes (exit {r.returncode})")
-            except subprocess.TimeoutExpired:
-                errors.append(f"{slug}: stub hangs (timeout)")
-
-        # 3. Reference solution with the in-browser compiler.
-        if use_xcc:
-            work = stage(slug, module, ex / ".meta" / "example.c", tmp)
-            cmd = ["node", str(ROOT / "tools" / "run_xcc.mjs"),
-                   str(work / f"test_{module}.c"), str(work / f"{module}.c"),
-                   str(work / f"{module}.h"), str(work / "ladder.h")]
-            try:
-                r = run(cmd, timeout=120)
-                started, passed, failed, failures = parse(r.stdout)
-                if r.returncode != 0 or failed or passed == 0 or passed != started:
-                    errors.append(
-                        f"{slug}: example.c fails under xcc (exit {r.returncode}, "
-                        f"{passed}/{started} passed)\n  " + "\n  ".join(failures)
-                        + f"\n{r.stderr[-3000:]}")
-            except subprocess.TimeoutExpired:
-                errors.append(f"{slug}: xcc run timed out")
+        work = Path(t) / "stub"
+        stage(slug, config, ex / files["solution"], work)
+        err, res = gcc_run(work, config, GCC_STUB, timeout)
+        if err:
+            errors.append(f"{slug}: stub {err}")
+        elif res["done"] is None:
+            errors.append(f"{slug}: stub's test run never finished (exit {res['exit']})")
     return errors
+
+
+# ------------------------------------------------------------- guest runs
+
+
+class Guest:
+    """The website's Linux guest, booted with native TinyEMU in Docker.
+
+    The job inbox (a host temp dir) is mounted over the guest's /tmp, which
+    is where the website imports job archives too.
+    """
+
+    def __init__(self, vm_dir: Path):
+        self.vm_dir = vm_dir.resolve()
+        self.inbox = Path(tempfile.mkdtemp(prefix="ladder-inbox-"))
+        os.chmod(self.inbox, 0o1777)
+        self.proc = subprocess.Popen(
+            ["docker", "run", "--rm", "-i",
+             "-v", f"{self.vm_dir}:/vm:ro",
+             "-v", f"{self.inbox}:/run/vm/rootfs/tmp",
+             "debian:bookworm", "sh", "-c",
+             "cp -a /vm/. /run/vm/ && cd /run/vm && exec ./temu vm.cfg"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.buf = b""
+        self.read_until(f"{RS}CLREADY".encode(), 240)
+        self.next_id = 1
+
+    def read_until(self, marker: bytes, timeout: float) -> bytes:
+        end = time.time() + timeout
+        while marker not in self.buf:
+            left = end - time.time()
+            if left <= 0:
+                raise TimeoutError(f"guest: no {marker!r} after {timeout}s:\n"
+                                   + self.buf[-2000:].decode(errors="replace"))
+            r, _, _ = select.select([self.proc.stdout], [], [], left)
+            if r:
+                chunk = os.read(self.proc.stdout.fileno(), 65536)
+                if not chunk:
+                    raise RuntimeError("guest exited:\n"
+                                       + self.buf[-2000:].decode(errors="replace"))
+                self.buf += chunk
+        i = self.buf.index(marker) + len(marker)
+        out, self.buf = self.buf[:i], self.buf[i:]
+        return out
+
+    def run(self, files: dict, timeout: int) -> str:
+        job = self.next_id
+        self.next_id += 1
+        data = io.BytesIO()
+        with tarfile.open(fileobj=data, mode="w", format=tarfile.USTAR_FORMAT) as tar:
+            for name, content in files.items():
+                info = tarfile.TarInfo(name)
+                info.size = len(content)
+                info.mode = 0o644
+                tar.addfile(info, io.BytesIO(content))
+        path = self.inbox / f"job-{job}.tar"
+        path.write_bytes(data.getvalue())
+        os.chmod(path, 0o666)
+        self.proc.stdin.write(f"RUN {job} {timeout}\n".encode())
+        self.proc.stdin.flush()
+        self.read_until(f"{RS}CLBEGIN {job}".encode(), 60)
+        out = self.read_until(f"{RS}CLEND {job} ".encode(), timeout + 60)
+        self.read_until(b"\n", 10)
+        return out.decode(errors="replace").replace("\r\n", "\n")
+
+    def close(self):
+        self.proc.kill()
+        shutil.rmtree(self.inbox, ignore_errors=True)
+
+
+def check_guest(guest: Guest, slug: str, config: dict) -> list[str]:
+    ex = EXERCISES / slug
+    files = config["files"]
+    timeout = int(config.get("timeout_seconds", 10))
+    job = {
+        files["test"]: (ex / files["test"]).read_bytes(),
+        files["header"]: (ex / files["header"]).read_bytes(),
+        files["solution"]: (ex / files["example"]).read_bytes(),
+        "ladder.h": HARNESS.read_bytes(),
+        "run.sh": RUN_SH.format(test=files["test"], solution=files["solution"],
+                                per_test=max(2, timeout // 2)).encode(),
+    }
+    for extra in config.get("extra_files", []):
+        job[Path(extra).name] = (ex / extra).read_bytes()
+    out = guest.run(job, timeout * 4)
+    if "@@COMPILED 0" not in out:
+        return [f"{slug}: reference solution does not compile with tcc in the guest:\n"
+                f"{out[-3000:]}"]
+    res = parse(out)
+    if res["failed"] or res["done"] is None or res["passed"] != res["started"] \
+            or res["passed"] == 0:
+        return [f"{slug}: reference solution fails in the guest "
+                f"({res['passed']}/{res['started']} passed)\n  " + "\n  ".join(res["failed"])
+                + "\n" + out[-2000:]]
+    if res["warnings"]:
+        return [f"{slug}: reference solution triggers harness warnings in the guest:\n  "
+                + "\n  ".join(res["warnings"])]
+    return []
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--xcc", action="store_true",
-                    help="also run with the vendored in-browser compiler")
+    ap.add_argument("--guest", action="store_true",
+                    help="also run in the website's RISC-V Linux guest")
     ap.add_argument("slugs", nargs="*")
     args = ap.parse_args()
     slugs = args.slugs or sorted(p.parent.parent.name
                                  for p in EXERCISES.glob("*/.meta/config.json"))
+    guest = None
+    if args.guest:
+        vm_dir = Path(os.environ.get("CODELADDER_VM_DIR", ROOT / "image" / "out" / "native"))
+        print(f"booting guest from {vm_dir} ...", flush=True)
+        guest = Guest(vm_dir)
     all_errors = []
-    for slug in slugs:
-        errs = check(slug, args.xcc)
-        status = "ok" if not errs else "FAIL"
-        print(f"{status:4} {slug}")
-        all_errors += errs
+    try:
+        for slug in slugs:
+            config, errs = load(slug)
+            if not errs:
+                errs = check_host(slug, config)
+            if not errs and guest is not None:
+                errs = check_guest(guest, slug, config)
+            print(f"{'ok' if not errs else 'FAIL':4} {slug}", flush=True)
+            all_errors += errs
+    finally:
+        if guest is not None:
+            guest.close()
     if all_errors:
         print("\n" + "\n\n".join(all_errors))
         return 1

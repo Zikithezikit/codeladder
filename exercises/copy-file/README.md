@@ -1,0 +1,25 @@
+# Copy a File
+
+Write `copy_file`, a small version of `cp`, using only the low-level system calls `open`, `read`, `write` and `close`.
+
+## Instructions
+
+```c
+int copy_file(const char *src, const char *dst);
+```
+
+- Open `src` for reading. Create `dst` if it does not exist, with permissions `0644` (the kernel applies your umask), and truncate it if it does.
+- Copy the data in chunks: `read` into a buffer, then `write` what you read. Files can be bigger than any buffer, so loop until `read` returns `0`, which means end of file.
+- Return `0` on success. On failure return `-1`, with `errno` still set by the call that failed.
+- Close every file descriptor you opened, on the error paths too. The tests check for leaked descriptors.
+
+## Things to know
+
+- `read(fd, buf, n)` may return **fewer** than `n` bytes. That is normal, not an error. Use the return value, not `n`.
+- `write` may also write fewer bytes than you asked for. A correct copy keeps writing until the whole chunk is out.
+- Calling `close` on an error path can overwrite `errno`. Save it first (`int saved = errno;`) and restore it before returning.
+- Opening a directory with `O_RDONLY` works; the error (`EISDIR`) only shows up when you `read` from it.
+
+## Useful man pages
+
+`man 2 open`, `man 2 read`, `man 2 write`, `man 2 close`, `man 3 errno`

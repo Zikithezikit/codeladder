@@ -1,0 +1,15 @@
+{
+  "slug": "copy-file",
+  "title": "Copy a File",
+  "unit": "file-io",
+  "difficulty": 2,
+  "concepts": ["open()", "read()", "write()", "close()", "partial writes", "errno"],
+  "syscalls": ["open", "read", "write", "close"],
+  "files": {
+    "solution": "copy_file.c",
+    "header": "copy_file.h",
+    "test": "test_copy_file.c",
+    "example": ".meta/example.c"
+  },
+  "timeout_seconds": 10
+}
