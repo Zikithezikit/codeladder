@@ -36,7 +36,7 @@ jobs:
 
       - name: Build wcc and its libc
         working-directory: xcc-src
-        run: make -j"$(nproc)" wcc
+        run: make -j"$(nproc)" wcc AR=llvm-ar
 
       - name: Self-host wcc to cc.wasm
         working-directory: xcc-src
