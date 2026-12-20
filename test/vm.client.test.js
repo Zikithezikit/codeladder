@@ -53,8 +53,16 @@ class FakeWorker {
   terminate() {
     this.terminated = true;
   }
+  /** Is the job just imported the client's health probe? */
+  get probing() {
+    const data = this.imports.at(-1)?.data;
+    return Boolean(data) && new TextDecoder('latin1').decode(data).includes('codeladder-probe-ok');
+  }
 }
 FakeWorker.instances = [];
+
+// The agent's answer to the health probe on a healthy guest.
+const probeOk = (w, id) => w.out(`${RS}CLBEGIN ${id}\ncodeladder-probe-ok\n\n${RS}CLEND ${id} 0\n`);
 
 function makeVM(script, options = {}) {
   FakeWorker.instances = [];
@@ -121,14 +129,151 @@ test('jobs queue and run one at a time, in order', async () => {
   vm.terminate();
 });
 
-test('status 137 is a timeout', async () => {
+test('status 137 is a timeout; a healthy probe afterwards keeps the machine', async () => {
+  let probes = 0;
   const vm = makeVM((w, line) => {
     const id = line.split(' ')[1];
-    w.out(`${RS}CLBEGIN ${id}\nstarted\nKilled\n\n${RS}CLEND ${id} 137\n`);
+    if (w.probing) {
+      probes++;
+      probeOk(w, id);
+    } else {
+      w.out(`${RS}CLBEGIN ${id}\nstarted\nKilled\n\n${RS}CLEND ${id} 137\n`);
+    }
   });
   const out = await vm.runJob({ files: { a: 'x' }, timeoutSeconds: 1 });
   assert.equal(out.timedOut, true);
   assert.equal(out.status, 137);
+  assert.equal(out.output, 'started\nKilled\n');
+  assert.equal(probes, 1);
+  assert.equal(FakeWorker.instances.length, 1);
+  assert.equal(vm.status, 'ready');
+  // The status stays busy from the job through the probe.
+  assert.deepEqual(vm.statuses, ['loading', 'booting', 'ready', 'busy', 'ready']);
+  vm.terminate();
+});
+
+test('an ordinary result is not probed', async () => {
+  let probes = 0;
+  const vm = makeVM((w, line) => {
+    if (w.probing) probes++;
+    const id = line.split(' ')[1];
+    w.out(`${RS}CLBEGIN ${id}\nnot found\n\n${RS}CLEND ${id} 1\n`);
+  });
+  const out = await vm.runJob({ files: { a: 'x' } });
+  assert.equal(out.status, 1);
+  assert.equal(probes, 0);
+  vm.terminate();
+});
+
+test('after a timeout that left the guest unable to fork, the machine is rebooted', async () => {
+  const vm = makeVM((w, line) => {
+    const id = line.split(' ')[1];
+    if (FakeWorker.instances.length > 1) {
+      // The fresh machine.
+      if (w.probing) probeOk(w, id);
+      else echoJob(w, line);
+    } else if (w.probing) {
+      w.out(`${RS}CLBEGIN ${id}\n./run.sh: line 1: can't fork: Resource temporarily unavailable\n\n${RS}CLEND ${id} 2\n`);
+    } else {
+      w.out(`${RS}CLBEGIN ${id}\nforking\n\n${RS}CLEND ${id} 137\n`);
+    }
+  });
+  const out = await vm.runJob({ files: { a: 'x' }, timeoutSeconds: 1 });
+  // The timeout is the job's real result: it is not run again.
+  assert.equal(out.status, 137);
+  assert.equal(out.output, 'forking\n');
+  assert.equal(FakeWorker.instances.length, 2);
+  assert.ok(FakeWorker.instances[0].terminated);
+  assert.match(vm.lastError, /could not run jobs/);
+  const next = await vm.runJob({ files: { a: 'x' } });
+  assert.equal(next.status, 0);
+  assert.equal(next.output, `hello from ${FakeWorker.instances[1].imports.at(-1).name.match(/\d+/)[0]}\n`);
+  assert.equal(vm.status, 'ready');
+  vm.terminate();
+});
+
+test('a guest that cannot unpack jobs (254) is rebooted and the job runs again', async () => {
+  const vm = makeVM((w, line) => {
+    const id = line.split(' ')[1];
+    if (FakeWorker.instances.length === 1) {
+      // /tmp is full: every job, the probe too, fails to unpack.
+      w.out(`${RS}CLBEGIN ${id}\n${RS}CLEND ${id} 254\n`);
+    } else {
+      echoJob(w, line);
+    }
+  });
+  const statuses = [];
+  const out = await vm.runJob({ files: { a: 'x' } });
+  statuses.push(...vm.statuses);
+  assert.equal(out.status, 0);
+  assert.equal(out.crashed, false);
+  assert.match(out.output, /^hello from \d+\n$/);
+  assert.equal(FakeWorker.instances.length, 2);
+  assert.equal(FakeWorker.instances[1].imports.length, 1, 'only the job ran again, without a probe');
+  assert.deepEqual(statuses, ['loading', 'booting', 'ready', 'busy', 'loading', 'booting', 'ready', 'busy', 'ready']);
+  vm.terminate();
+});
+
+test('a job whose own status is 254 on a healthy guest is reported as is', async () => {
+  const vm = makeVM((w, line) => {
+    const id = line.split(' ')[1];
+    if (w.probing) probeOk(w, id);
+    else w.out(`${RS}CLBEGIN ${id}\nexit 254\n\n${RS}CLEND ${id} 254\n`);
+  });
+  const out = await vm.runJob({ files: { a: 'x' } });
+  assert.equal(out.status, 254);
+  assert.equal(FakeWorker.instances.length, 1);
+  vm.terminate();
+});
+
+test('a site update under a running job restarts Linux and runs the job again', async () => {
+  const vm = makeVM((w, line) => {
+    if (FakeWorker.instances.length === 1) {
+      // The service worker refused a guest file of the old build.
+      w.emit({ type: 'fatal', message: 'the site was updated while Linux was running', stale: true });
+    } else {
+      echoJob(w, line);
+    }
+  });
+  const out = await vm.runJob({ files: { a: 'x' } });
+  assert.equal(out.status, 0);
+  assert.equal(out.crashed, false);
+  assert.equal(FakeWorker.instances.length, 2);
+  assert.ok(FakeWorker.instances[0].terminated);
+  assert.equal(vm.status, 'ready');
+  vm.terminate();
+});
+
+test('a site update during boot restarts Linux; the first boot promise resolves', async () => {
+  let starts = 0;
+  const vm = new LinuxVM({
+    base: 'http://example.test/linux/',
+    createWorker: () => {
+      const w = new FakeWorker(echoJob);
+      if (++starts === 1) {
+        w.postMessage = function (msg) {
+          if (msg.type === 'start') this.emit({ type: 'fatal', message: 'updated', stale: true });
+        };
+      }
+      return w;
+    },
+  });
+  await vm.boot();
+  assert.equal(starts, 2);
+  assert.equal(vm.status, 'ready');
+  vm.terminate();
+});
+
+test('a second site update right after the first gives up with a clear error', async () => {
+  const vm = makeVM((w) => {
+    w.emit({ type: 'fatal', message: 'updated', stale: true });
+  });
+  const out = await vm.runJob({ files: { a: 'x' } });
+  assert.equal(out.crashed, true);
+  assert.equal(out.status, -1);
+  assert.equal(FakeWorker.instances.length, 2);
+  assert.equal(vm.status, 'crashed');
+  assert.match(vm.lastError, /site was updated.*reload the page/);
   vm.terminate();
 });
 

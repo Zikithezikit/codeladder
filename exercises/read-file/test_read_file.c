@@ -163,8 +163,7 @@ static void test_reads_data_that_arrives_in_pieces(void) {
     pid_t pid;
 
     ASSERT_SYSCALL(pipe(fds));
-    pid = fork();
-    ASSERT_SYSCALL(pid);
+    ASSERT_SYSCALL(pid = fork());
     if (pid == 0) {
         /* The writer: hand the data over in three separate writes. */
         struct timespec pause = {0, 30 * 1000 * 1000};

@@ -13,6 +13,19 @@
 #       means the time limit killed it; 254 means the archive was missing
 #       or could not be unpacked.
 #   PING <id>   replies <RS>CLPONG <id> (the page uses it to detect boot)
+# Leave nothing of a job behind for the next one: kill every process of
+# "student" (repeatedly, so a fork loop cannot outrun a single pkill) and
+# remove the files it may have left in shared writable places.
+cleanup_student() {
+  i=0
+  while pgrep -u student >/dev/null 2>&1 && [ "$i" -lt 50 ]; do
+    pkill -KILL -u student 2>/dev/null
+    i=$((i + 1))
+  done
+  find /tmp /var/tmp /dev/shm -mindepth 1 -user student -delete 2>/dev/null
+  rm -rf /home/student/* /home/student/.[!.]* 2>/dev/null
+}
+
 stty -echo -icrnl 2>/dev/null
 RS=$(printf '\036')
 printf '%sCLREADY\n' "$RS"
@@ -39,7 +52,7 @@ while IFS=' ' read -r cmd id limit rest; do
         </dev/null 2>&1
       status=$?
       cd /
-      pkill -KILL -u student 2>/dev/null
+      cleanup_student
       printf '\n%sCLEND %s %s\n' "$RS" "$id" "$status"
       ;;
     *)

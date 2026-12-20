@@ -1,6 +1,6 @@
 # Decode a Wait Status
 
-Write `decode_status`: take the `int` that `waitpid` stores and say what really happened to the child. Did it exit, and with which code? Did a signal kill it, and did it leave a core dump? Is it stopped, or running again?
+Write `decode_status`: take the `int` that `waitpid` stores and say what really happened to the child. Did it exit (with which code), die from a signal (leaving a core dump or not), stop, or continue?
 
 ## Instructions
 

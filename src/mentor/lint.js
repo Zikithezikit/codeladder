@@ -654,15 +654,20 @@ function splitArgs(m, open, close) {
 
 const argText = (m, [s, e]) => m.toks.slice(s, e).map((t) => t.value);
 const argIs = (m, range, name) => range && range[1] - range[0] === 1 && m.v(range[0]) === name;
+/** Is the parenthesized group opening at s a cast such as `(pid_t)` or `(void *)`? */
+function isCast(m, s) {
+  if (m.v(s) !== '(' || !(m.match[s] > s)) return false;
+  const inner = m.toks.slice(s + 1, m.match[s]);
+  return inner.length > 0 && inner.every((t) => t.type === 'ident' || t.value === '*') &&
+    inner.some((t) => t.value === '*' || BASIC_TYPES.has(t.value) || /_t$/.test(t.value) ||
+      t.value === 'struct' || m.typedefs.has(t.value));
+}
+/** Index of the first token after a cast at s (s itself when there is none). */
+const castEnd = (m, s) => (isCast(m, s) ? m.match[s] + 1 : s);
+
 /** Argument tokens without a leading cast "(type *)". */
 function stripCast(m, [s, e]) {
-  if (m.v(s) === '(' && m.match[s] > s && m.match[s] < e - 1) {
-    const inner = m.toks.slice(s + 1, m.match[s]);
-    if (inner.length && inner.every((t) => t.type === 'ident' || t.value === '*') &&
-        inner.some((t) => t.value === '*' || BASIC_TYPES.has(t.value) || /_t$/.test(t.value) || t.value === 'struct')) {
-      return [m.match[s] + 1, e];
-    }
-  }
+  if (isCast(m, s) && m.match[s] < e - 1) return [m.match[s] + 1, e];
   return [s, e];
 }
 
@@ -690,7 +695,10 @@ function isDiscarded(m, call) {
     if (open >= 0 && m.v(open + 1) === 'void' && m.v(open + 2) === ')') return false;
     return ['if', 'while', 'for'].includes(m.v(open - 1));
   }
-  return prev === ';' || prev === '{' || prev === '}' || prev === 'else' || prev === 'do' || prev === ':';
+  // After a label or `case X:` the call starts the statement; after the ':'
+  // of a ?: it is the last operand of an expression whose value is used.
+  if (prev === ':') return m.stmtStartByEnd.get(call.close + 1) === call.idx;
+  return prev === ';' || prev === '{' || prev === '}' || prev === 'else' || prev === 'do';
 }
 
 /** Occurrences of identifier `name` in [from, to), not as a struct field. */
@@ -705,13 +713,14 @@ function uses(m, name, from, to) {
 /**
  * The comparison an occurrence of a variable takes part in, normalized so
  * the variable is on the left: {op, value} with value a string such as
- * '-1', '0', 'NULL' ('!' for `!x`), or null.
+ * '-1', '0', 'NULL' ('!' for `!x`), or null. With `end`, the expression is
+ * the token range [k, end] (a call) instead of one variable.
  */
-function comparisonAt(m, k) {
+function comparisonAt(m, k, end = k) {
   let s = k;
-  let e = k;
+  let e = end;
   // (x = call(...)) == -1
-  if (m.v(k + 1) === '=' && m.v(k - 1) === '(' && m.match[k - 1] > k) {
+  if (end === k && m.v(k + 1) === '=' && m.v(k - 1) === '(' && m.match[k - 1] > k) {
     s = k - 1;
     e = m.match[k - 1];
   }
@@ -719,11 +728,10 @@ function comparisonAt(m, k) {
   const FLIP = { '==': '==', '!=': '!=', '<': '>', '<=': '>=', '>': '<', '>=': '<=' };
   const after = m.v(e + 1);
   if (OPS.includes(after)) {
-    let val = m.v(e + 2);
-    if (val === '-' && isIntLiteral(m.v(e + 3))) val = '-' + m.v(e + 3);
-    else if (val === '(' && m.v(e + 3) === 'void' && m.v(e + 4) === '*' && m.v(e + 5) === ')') {
-      val = m.v(e + 6) === '-' ? '-' + m.v(e + 7) : m.v(e + 6);
-    }
+    // Skip a cast in front of the value: (pid_t)-1, (void *)0, (ssize_t)-1
+    const v = castEnd(m, e + 2);
+    let val = m.v(v);
+    if (val === '-' && isIntLiteral(m.v(v + 1))) val = '-' + m.v(v + 1);
     return { op: after, value: val };
   }
   const before = m.v(s - 1);
@@ -785,26 +793,51 @@ function childBlocks(m, fn) {
     }
     return false;
   };
+  // Was fork failure (-1) handled before token i? Then `pid > 0` means "not the child".
+  const failureHandledBefore = (i) => [...vars].some((name) => uses(m, name, fn.bodyOpen + 1, i).some((k) => {
+    const cmp = comparisonAt(m, k);
+    return cmp && (cmp.value === '-1' || (cmp.op === '<' && isZero(cmp.value)));
+  }));
   for (let i = fn.bodyOpen + 1; i < fn.bodyClose; i++) {
     const v = m.v(i);
     if (v === 'if' && m.v(i + 1) === '(') {
       const open = i + 1;
       const close = m.match[open];
       if (!(close > open)) continue;
+      // child: if (pid == 0) / if (!pid) {child}
+      // parent: if (pid) / if (pid != 0) / if (pid > 0) {parent} else {child}
       let child = false;
-      // Find a top-level == in the condition: <forkexpr> == 0  or  0 == <forkexpr>
+      let parent = false;
       const top = [...m.topLevel(open + 1, close)];
-      const eq = top.filter((k) => m.v(k) === '==');
-      if (eq.length === 1 && top.every((k) => !['&&', '||', '?'].includes(m.v(k)))) {
-        const k = eq[0];
-        if (isZero(m.v(k + 1)) && k + 2 === close && isForkExpr(open + 1, k)) child = true;
-        if (isZero(m.v(k - 1)) && k - 1 === open + 1 && isForkExpr(k + 1, close)) child = true;
-      } else if (m.v(open + 1) === '!' && top.length >= 2 && isForkExpr(open + 2, close)) {
-        child = true;
+      const cmps = top.filter((k) => ['==', '!=', '>', '<'].includes(m.v(k)));
+      if (top.some((k) => ['&&', '||', '?', ','].includes(m.v(k)))) {
+        // not a plain test of the fork result
+      } else if (cmps.length === 1) {
+        const k = cmps[0];
+        const op = m.v(k);
+        // Normalize to <forkexpr> op 0.
+        let norm = null;
+        if (isZero(m.v(k + 1)) && k + 2 === close && isForkExpr(open + 1, k)) norm = op;
+        else if (isZero(m.v(k - 1)) && k - 1 === open + 1 && isForkExpr(k + 1, close)) norm = { '>': '<', '<': '>' }[op] || op;
+        if (norm === '==') child = true;
+        if (norm === '!=') parent = true;
+        if (norm === '>' && failureHandledBefore(i)) parent = true;
+      } else if (cmps.length === 0) {
+        if (m.v(open + 1) === '!' && top.length >= 2 && isForkExpr(open + 2, close)) child = true;
+        else if (isForkExpr(open + 1, close)) parent = true;
       }
+      const [s, e] = m.bodyAfter(close + 1);
       if (child) {
-        const [s, e] = m.bodyAfter(close + 1);
         blocks.push([s, e]);
+      } else if (parent) {
+        if (m.v(e + 1) === 'else') {
+          // A plain else is the child; an else-if chain is examined on its own.
+          if (m.v(e + 2) !== 'if') blocks.push(m.bodyAfter(e + 2));
+        } else if (m.v(i - 1) !== 'else' && alwaysLeaves(m, s, e)) {
+          // if (pid) { ...; return ...; }  followed by the child's code
+          const blockEnd = enclosingBlockEnd(m, fn, i);
+          if (blockEnd > e + 1) blocks.push([e + 1, blockEnd - 1]);
+        }
       }
     } else if (v === 'switch' && m.v(i + 1) === '(') {
       const open = i + 1;
@@ -826,6 +859,27 @@ function childBlocks(m, fn) {
     }
   }
   return blocks;
+}
+
+/** Does the statement or block [s, e] always end in a return or a call that ends the process? */
+function alwaysLeaves(m, s, e) {
+  const last = m.v(s) === '{' ? e - 1 : e;
+  if (m.v(last) !== ';') return false;
+  const start = m.stmtStartByEnd.get(last);
+  if (start === undefined || start < s) return false;
+  if (m.v(start) === 'return') return true;
+  const name = m.v(start);
+  return m.isIdent(start) && m.v(start + 1) === '(' && (TERMINATORS.has(name) || terminatesProcess(m, name));
+}
+
+/** Index of the `}` that closes the innermost block around token i in fn. */
+function enclosingBlockEnd(m, fn, i) {
+  for (let k = i - 1; k > fn.bodyOpen; k--) {
+    const v = m.v(k);
+    if (v === '}' && m.match[k] >= 0 && m.match[k] < k) k = m.match[k];
+    else if (v === '{') return m.match[k] > k ? m.match[k] : fn.bodyClose;
+  }
+  return fn.bodyClose;
 }
 
 /** Names of functions installed as signal handlers. */
@@ -988,6 +1042,21 @@ function sizeofMinus(m, fn, name) {
   return false;
 }
 
+/** Is the variable at token k compared with `sizeof name` (n == sizeof buf, sizeof buf <= n, ...)? */
+function comparedWithSizeof(m, k, name) {
+  const OPS = ['==', '!=', '<', '<=', '>', '>='];
+  const isSizeof = (s) => m.v(s) === 'sizeof' &&
+    (m.v(s + 1) === name || (m.v(s + 1) === '(' && m.v(s + 2) === name && m.v(s + 3) === ')'));
+  if (OPS.includes(m.v(k + 1)) && isSizeof(castEnd(m, k + 2))) return true;
+  if (!OPS.includes(m.v(k - 1))) return false;
+  // sizeof buf == n   /   sizeof (buf) == n   /   (ssize_t)sizeof buf == n
+  for (const back of [3, 5]) {
+    const s = k - back;
+    if (isSizeof(s) && (back === 3 ? m.v(s + 1) === name : m.v(s + 3) === ')')) return true;
+  }
+  return false;
+}
+
 // read-buffer-unterminated and read-terminator-overflow
 rule((m, report) => {
   for (const fn of m.functions) {
@@ -1006,7 +1075,9 @@ rule((m, report) => {
       if (fullSize && res && !sizeofMinus(m, fn, bufName)) {
         for (const k of uses(m, bufName, c.close, fn.bodyClose)) {
           if (m.v(k + 1) === '[' && m.v(k + 2) === res.name && m.v(k + 3) === ']' && m.v(k + 4) === '=') {
-            report('read-terminator-overflow', k, { name: bufName, count: res.name });
+            // `if (n == sizeof buf) ...` before the store: a full buffer is handled.
+            const guarded = uses(m, res.name, c.close + 1, k).some((j) => comparedWithSizeof(m, j, bufName));
+            if (!guarded) report('read-terminator-overflow', k, { name: bufName, count: res.name });
             break;
           }
         }
@@ -1094,41 +1165,58 @@ rule((m, report) => {
   }
 });
 
-// pipe-end-not-closed
+// pipe-end-not-closed: an end that no process closes, or that only the
+// child closes while the parent keeps its copy.
 rule((m, report) => {
   for (const fn of m.functions) {
     const fnCalls = callsIn(m, fn);
     if (!fnCalls.some((c) => c.name === 'fork')) continue;
+    const children = childBlocks(m, fn);
+    const inChild = (k) => children.some(([s, e]) => k >= s && k <= e);
     for (const c of fnCalls) {
       if ((c.name !== 'pipe' && c.name !== 'pipe2') || !c.args.length) continue;
       if (c.args[0][1] - c.args[0][0] !== 1) continue;
       const name = m.v(c.args[0][0]);
       const d = localDecl(m, fn, name);
       if (!d || !d.isArray || d.isParam) continue;
-      const closed = new Set();
+      const closedIn = { child: new Set(), parent: new Set() };
+      // Ends given away: to a helper that may close them (`xclose(fds[0])`,
+      // `fdopen(fds[0], "r")`) or returned to the caller.
+      const handedOff = new Set();
       let unclear = false;
       for (const k of uses(m, name, fn.bodyOpen + 1, fn.bodyClose)) {
         if (k === d.nameIdx || k === c.args[0][0]) continue;
-        const call = callAround(m, k);
         if (m.v(k + 1) !== '[') {
           if (m.v(k - 1) !== 'sizeof') unclear = true; // passed whole to a helper, or aliased
           continue;
         }
         const idx = m.v(k + 2);
         const literal = m.v(k + 3) === ']' && (idx === '0' || idx === '1');
-        if (call && call.name === 'close' && call.args[0][0] === k && call.args[0][1] === k + 4) {
-          if (literal) closed.add(idx);
-          else unclear = true;
+        const call = callAround(m, k);
+        const arg = call && argAround(call, k);
+        if (arg && arg[0] === k && arg[1] === k + 4) {
+          if (!literal) unclear = true;
+          else if (call.name === 'close') closedIn[inChild(k) ? 'child' : 'parent'].add(idx);
+          else if (!FD_BORROWERS.has(call.name)) handedOff.add(idx);
         } else if (!literal) {
           unclear = true;
-        } else if (m.v(k - 1) === '=' || m.v(k + 4) === '=' && m.v(k + 5) !== '=') {
+        } else if (m.v(k - 1) === '=' || (m.v(k + 4) === '=' && m.v(k + 5) !== '=')) {
           // int rd = fds[0];  or fds[0] = ...: the end lives on under another name.
           unclear = true;
+        } else if (m.v(k - 1) === 'return') {
+          handedOff.add(idx);
         }
       }
       if (unclear) continue;
-      const open = ['0', '1'].filter((end) => !closed.has(end));
-      if (open.length) report('pipe-end-not-closed', c.idx, { name, end: open.length === 2 ? 'both' : open[0] });
+      const both = (ends) => (ends.length === 2 ? 'both' : ends[0]);
+      const never = ['0', '1'].filter((e) => !closedIn.child.has(e) && !closedIn.parent.has(e) && !handedOff.has(e));
+      if (never.length) {
+        report('pipe-end-not-closed', c.idx, { name, end: both(never) });
+        continue;
+      }
+      if (inChild(c.idx)) continue;
+      const parentKeeps = ['0', '1'].filter((e) => closedIn.child.has(e) && !closedIn.parent.has(e) && !handedOff.has(e));
+      if (parentKeeps.length) report('pipe-end-not-closed', c.idx, { name, end: both(parentKeeps), who: 'parent' });
     }
   }
 });
@@ -1144,7 +1232,21 @@ rule((m, report) => {
     }
     for (const name of statusVars) {
       let decoded = false;
+      // Does the variable hold a raw wait status here? Only after it was
+      // passed to a wait call, and no longer once something else is stored
+      // in it (`status = WEXITSTATUS(status);`).
+      let raw = false;
       for (const k of uses(m, name, fn.bodyOpen + 1, fn.bodyClose)) {
+        if (m.v(k - 1) === '&') {
+          const call = callAround(m, k);
+          if (call && WAIT_FUNCTIONS.has(call.name)) raw = true;
+          continue;
+        }
+        if (ASSIGN_OPS.has(m.v(k + 1))) {
+          raw = false;
+          continue;
+        }
+        if (!raw) continue;
         const cmp = comparisonAt(m, k);
         const inMacro = m.v(k - 1) === '(' && m.isIdent(k - 2); // WEXITSTATUS(x) == 1
         if (cmp && (cmp.op === '==' || cmp.op === '!=') && isIntLiteral(cmp.value) && !isZero(cmp.value) && !inMacro) {
@@ -1274,6 +1376,44 @@ rule((m, report) => {
   }
 });
 
+/**
+ * Token ranges [start, end] of the branches that run when `lock` (a
+ * pthread_mutex_lock call) failed, where the mutex is not held:
+ * `if (pthread_mutex_lock(&l) != 0) ...` and `err = pthread_mutex_lock(&l); if (err) ...`.
+ */
+function lockFailureBranches(m, fn, lock, limit) {
+  // The expression that carries the result: the call itself, or (err = call).
+  let s = lock.idx;
+  let e = lock.close;
+  if (m.v(s - 1) === '=' && m.isIdent(s - 2) && m.v(s - 3) === '(' && m.match[s - 3] === e + 1) {
+    s -= 3;
+    e += 1;
+  }
+  const res = assignedTo(m, lock.idx);
+  // The variable holds the lock's result until it is assigned again.
+  const resEnd = res
+    ? (uses(m, res.name, lock.close + 1, limit).find((k) => ASSIGN_OPS.has(m.v(k + 1))) ?? limit)
+    : -1;
+  // Is the condition [a, b] a test that the expression [x, y] is non-zero?
+  const nonZeroTest = (a, b, x, y) =>
+    (x === a && y === b) ||
+    (x === a && m.v(y + 1) === '!=' && isZero(m.v(y + 2)) && y + 2 === b) ||
+    (isZero(m.v(a)) && m.v(a + 1) === '!=' && x === a + 2 && y === b);
+  const out = [];
+  for (let i = fn.bodyOpen + 1; i < limit; i++) {
+    if (m.v(i) !== 'if' || m.v(i + 1) !== '(') continue;
+    const open = i + 1;
+    const close = m.match[open];
+    if (!(close > open)) continue;
+    let failure = nonZeroTest(open + 1, close - 1, s, e);
+    if (!failure && res && i > lock.close && i < resEnd) {
+      failure = uses(m, res.name, open + 1, close).some((k) => nonZeroTest(open + 1, close - 1, k, k));
+    }
+    if (failure) out.push(m.bodyAfter(close + 1));
+  }
+  return out;
+}
+
 // mutex-return-while-locked
 rule((m, report) => {
   for (const fn of m.functions) {
@@ -1284,8 +1424,9 @@ rule((m, report) => {
       const unlock = fnCalls.find((c) => c.idx > lock.idx && c.name === 'pthread_mutex_unlock' &&
         c.args.length && argText(m, c.args[0]).join('') === target);
       if (!unlock) continue;
+      const failed = lockFailureBranches(m, fn, lock, unlock.idx);
       for (let k = lock.close + 1; k < unlock.idx; k++) {
-        if (m.v(k) === 'return') {
+        if (m.v(k) === 'return' && !failed.some(([s, e]) => k >= s && k <= e)) {
           report('mutex-return-while-locked', k, { name: target });
           break;
         }
@@ -1293,6 +1434,21 @@ rule((m, report) => {
     }
   }
 });
+
+const BYTE_ORDER_RE = /^(?:htons|htonl|ntohs|ntohl|bswap_\d+|__builtin_bswap\d+)$/;
+
+/** Does variable `d` get its value from htons() and friends (`uint16_t p = htons(port);`)? */
+function holdsConverted(m, fn, d) {
+  const converts = (s, e) => m.toks.slice(s, e).some((t) => BYTE_ORDER_RE.test(t.value));
+  if (d.hasInit && converts(d.initStart, d.initEnd)) return true;
+  for (const k of uses(m, d.name, fn.bodyOpen + 1, fn.bodyClose)) {
+    if (m.v(k + 1) !== '=') continue;
+    let e = k + 2;
+    while (e < fn.bodyClose && m.v(e) !== ';' && m.v(e) !== ',') e = '([{'.includes(m.v(e)) ? m.skip(e) : e + 1;
+    if (converts(k + 2, e)) return true;
+  }
+  return false;
+}
 
 // port-byte-order
 rule((m, report) => {
@@ -1309,7 +1465,8 @@ rule((m, report) => {
     if (t.value === 'sin_port' && rhs.length === 1 && m.isIdent(i + 2) && fn) {
       const d = declOf(m, fn, rhs[0]);
       if (d && d.stars === 0 && !d.isArray && !d.spec.includes('in_port_t') &&
-          d.spec.some((w) => ['int', 'short', 'unsigned', 'uint16_t', 'long', 'uint32_t'].includes(w))) bad = true;
+          d.spec.some((w) => ['int', 'short', 'unsigned', 'uint16_t', 'long', 'uint32_t'].includes(w)) &&
+          !holdsConverted(m, fn, d)) bad = true;
     }
     if (bad) report('port-byte-order', i + 2, { field: t.value, conv: t.value === 'sin_port' ? 'htons' : 'htonl' });
   });
@@ -1515,6 +1672,47 @@ rule((m, report) => {
     if (t.length === 2 && t[0] === '-' && isIntLiteral(t[1]) && intValue(t[1]) !== 0) value = '-' + t[1];
     if (t.length === 1 && isIntLiteral(t[0]) && intValue(t[0]) > 255) value = t[0];
     if (value !== null) report('exit-status-range', c.idx, { value });
+  }
+});
+
+/** Is the count argument a constant or the size of one variable (`1`, `sizeof value`, `sizeof(int)`)? */
+function fixedCount(m, fn, range) {
+  const t = argText(m, range);
+  if (t.length === 1 && isIntLiteral(t[0])) return true;
+  if (t[0] !== 'sizeof') return false;
+  const d = declOf(m, fn, t[1] === '(' ? t[2] : t[1]);
+  return !d || !d.isArray;
+}
+
+// partial-write-ignored: a write() outside a loop whose result is only
+// checked for -1, so a short write passes as success.
+rule((m, report) => {
+  const handlers = signalHandlers(m);
+  const failureTest = (cmp) => !!cmp && ((['==', '!='].includes(cmp.op) && cmp.value === '-1') ||
+    (['<', '>='].includes(cmp.op) && isZero(cmp.value)));
+  for (const fn of m.functions) {
+    if (handlers.has(fn.name)) continue;
+    const loops = loopRanges(m, fn);
+    for (const c of callsIn(m, fn)) {
+      if (!WRITE_LIKE.has(c.name) || c.args.length < 3 || inside(loops, c.idx) || fixedCount(m, fn, c.args[2])) continue;
+      // if (write(fd, buf, len) == -1)
+      if (failureTest(comparisonAt(m, c.idx, c.close))) {
+        report('partial-write-ignored', c.idx, { name: c.name });
+        continue;
+      }
+      // ssize_t n = write(...); if (n < 0) ...   (and n is never used as a count)
+      const a = assignedTo(m, c.idx);
+      if (!a) continue;
+      let failureChecks = 0;
+      let usedAsCount = false;
+      for (const k of uses(m, a.name, a.idx, fn.bodyClose)) {
+        if (k > c.close && ASSIGN_OPS.has(m.v(k + 1))) break;
+        const cmp = comparisonAt(m, k);
+        if (failureTest(cmp)) failureChecks++;
+        else if (k > c.close) usedAsCount = true;
+      }
+      if (failureChecks && !usedAsCount) report('partial-write-ignored', c.idx, { name: c.name });
+    }
   }
 });
 

@@ -47,9 +47,23 @@ const normalizeMessage = (s) => s
   .replace(/`([^`']*)'/g, "'$1'")                // ld quotes as `name'
   .trim();
 
-// Details from the source line that sharpen a hint.
-function contextFor(message, sourceLine) {
+// The headers a source file includes, and whether (and where) it defines
+// _GNU_SOURCE: 'early' before the first #include, 'late' after it.
+function includesOf(text) {
+  const includes = [];
+  let gnuSource = null;
+  for (const line of text.split('\n')) {
+    const inc = line.match(/^\s*#\s*include\s*[<"]([^>"]+)[>"]/);
+    if (inc) includes.push(inc[1]);
+    if (!gnuSource && /^\s*#\s*define\s+_GNU_SOURCE\b/.test(line)) gnuSource = includes.length ? 'late' : 'early';
+  }
+  return { includes, gnuSource };
+}
+
+// Details from the source line (and the whole file) that sharpen a hint.
+function contextFor(message, sourceLine, sourceText) {
   const ctx = {};
+  if (typeof sourceText === 'string') Object.assign(ctx, includesOf(sourceText));
   if (typeof sourceLine !== 'string') return ctx;
   const line = sourceLine.replace(/\/\/.*$/, '');
   const tag = line.match(/\bstruct\s+([A-Za-z_]\w*)\s+[A-Za-z_*]/);
@@ -78,12 +92,17 @@ export function parseDiagnostics(output, options = {}) {
   if (typeof output !== 'string' || output === '') return [];
   const sources = (options && options.sources) || {};
   const sourceLines = {};
+  const textOf = (file) => {
+    if (!file) return undefined;
+    const text = sources[basename(file)] ?? sources[file];
+    return typeof text === 'string' ? text.replace(/\r\n?/g, '\n') : undefined;
+  };
   const lineOf = (file, n) => {
     if (!file || !n) return undefined;
     const key = basename(file);
     if (!(key in sourceLines)) {
-      const text = sources[key] ?? sources[file];
-      sourceLines[key] = typeof text === 'string' ? text.replace(/\r\n?/g, '\n').split('\n') : null;
+      const text = textOf(file);
+      sourceLines[key] = text !== undefined ? text.split('\n') : null;
     }
     return sourceLines[key] ? sourceLines[key][n - 1] : undefined;
   };
@@ -113,7 +132,7 @@ export function parseDiagnostics(output, options = {}) {
     seen.add(key);
     const d = {
       file, line, column, severity, message, flag, includedFrom, notes: [],
-      hint: explainDiagnostic(message, contextFor(message, lineOf(file, line))),
+      hint: explainDiagnostic(message, contextFor(message, lineOf(file, line), textOf(file))),
     };
     out.push(d);
     last = d;

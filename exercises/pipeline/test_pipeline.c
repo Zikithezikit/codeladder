@@ -13,6 +13,19 @@
 
 #include "pipeline.h"
 
+
+/* Checks a result saved earlier, so the test could clean up before
+ * asserting. ASSERT_SYSCALL sets errno to 0 before it evaluates its argument,
+ * so it would report errno 0 for a saved result; this reports the errno saved
+ * right after the call, under the call's own text. */
+#define ASSERT_SAVED_SYSCALL(result, saved_errno, call_text)                \
+    do {                                                                     \
+        if ((long long)(result) == -1) {                                     \
+            ladder_report_syscall(__LINE__, (call_text), (saved_errno));     \
+            return;                                                          \
+        }                                                                    \
+    } while (0)
+
 /* Number of open file descriptors in this process. */
 static int count_open_fds(void) {
     DIR *d = opendir("/proc/self/fd");
@@ -134,15 +147,17 @@ static void test_a_missing_program_exits_with_127(void) {
     char *missing[] = {"no-such-program-codeladder", NULL};
     char *cat[] = {"cat", NULL};
     char *echo[] = {"echo", "lost", NULL};
-    int status;
+    int status, err;
     /* Unflushed stdio output. A child that ends with exit() instead of
      * _exit() after a failed exec flushes it a second time. */
     FILE *pending = fopen("log.txt", "w");
     ASSERT_NOT_NULL(pending);
     fputs("written once\n", pending);
+    errno = 0;
     status = run_to_file(echo, missing);
+    err = errno;
     fclose(pending);
-    ASSERT_SYSCALL(status);
+    ASSERT_SAVED_SYSCALL(status, err, "run_to_file(echo, missing)");
     ASSERT_EQ_INT(127, status);
     ASSERT_FILE_EQ("log.txt", "written once\n");
     /* A missing first command: cat just sees end of file. */

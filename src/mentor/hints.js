@@ -6,7 +6,7 @@
 // marked with backticks, so the UI can render it as inline code.
 
 import {
-  headerForFunction, headerForIdentifier, headerForStruct, alternativeHeaders,
+  headerForFunction, headerForIdentifier, headerForStruct, alternativeHeaders, needsGnuSource,
 } from './headers.js';
 
 const hint = (id, title, explanation, fix) => ({ id, title, explanation, fix });
@@ -20,8 +20,8 @@ const ERRNO = {
   EPERM: [1, 'Operation not permitted',
     'The kernel refused because the process lacks the privilege, not because of file permission bits. ' +
     'In these exercises it usually means `kill()` aimed at a process you do not own (for example pid 1, or a pid that was reused), ' +
-    'or `unlink()` on a directory.',
-    'Check the pid you pass to `kill()` (never 0, -1 or a stale pid) and use `rmdir()` for directories.'],
+    'or changing the owner or permissions of a file that belongs to someone else.',
+    'Check the pid you pass to `kill()` (never 0, -1 or a stale pid), and only `chmod()`/`chown()` files your own code created.'],
   ENOENT: [2, 'No such file or directory',
     'A path you passed does not exist, or one of the directories leading to it does not. ' +
     'Tests run in a fresh temporary directory, so relative paths are resolved from there. ' +
@@ -70,7 +70,7 @@ const ERRNO = {
     'The kernel reports this as an error instead of crashing, but it is the same bug as a segmentation fault.',
     'Pass a real buffer: `char buf[256]; read(fd, buf, sizeof buf);`, not an uninitialized `char *buf;`. For `pipe()` pass an array of two ints.'],
   EBUSY: [16, 'Device or resource busy',
-    'The resource is in use: for example removing a directory that is a mount point or the current directory of a process.',
+    'The resource is in use: for example `rmdir()` or `rename()` of a directory that is a mount point.',
     'Make sure nothing still uses the object before removing or changing it.'],
   EEXIST: [17, 'File exists',
     'You asked to create something that is already there: `open()` with `O_CREAT | O_EXCL`, `mkdir()` of an existing directory, `mkfifo()`, or `link()`/`symlink()` onto an existing name.',
@@ -89,7 +89,7 @@ const ERRNO = {
     'Use `opendir()`/`readdir()` to read directories and `rmdir()` to remove them.'],
   EINVAL: [22, 'Invalid argument',
     'An argument is not valid for this call: unknown flags, a negative length, a bad `whence` for `lseek()`, an invalid signal number, ' +
-    '`socklen_t` length not initialized before `accept()`, or `mmap()` with a length of 0 or an unaligned offset.',
+    '`socklen_t` length not initialized before `accept()`, `accept()` on a socket that is not listening (such as one end of a `socketpair()`), or `mmap()` with a length of 0 or an unaligned offset.',
     'Compare each argument with the man page (`man 2 <call>`); check sizes and flags, and initialize length arguments such as `socklen_t len = sizeof addr;`.'],
   ENFILE: [23, 'Too many open files in system',
     'The whole system ran out of open file slots, almost always because descriptors leak in a loop.',
@@ -119,8 +119,9 @@ const ERRNO = {
     'A file has reached the maximum number of hard links, or a directory the maximum number of subdirectories.',
     'Rare: check for a loop that keeps creating links or directories.'],
   EPIPE: [32, 'Broken pipe',
-    'You wrote to a pipe or socket whose read end is closed in every process. The kernel also sends `SIGPIPE`, which kills the process unless it is ignored.',
-    'Make sure the reader is still running and has not closed its end; ignore `SIGPIPE` (`signal(SIGPIPE, SIG_IGN)`) if you want `write()` to return `EPIPE` instead of dying.'],
+    'You wrote to a pipe or socket whose read end is closed in every process, or to a socket after shutting down your own sending side with `shutdown(fd, SHUT_WR)`. ' +
+    'The kernel also sends `SIGPIPE`, which kills the process unless it is ignored.',
+    'Make sure the reader is still running and has not closed its end, and shut down writing only after you have sent everything; ignore `SIGPIPE` (`signal(SIGPIPE, SIG_IGN)`) if you want `write()` to return `EPIPE` instead of dying.'],
   EDOM: [33, 'Numerical argument out of domain',
     'A math function got an argument outside its domain.',
     'Check the inputs of the math call.'],
@@ -170,7 +171,8 @@ const ERRNO = {
     'The protocol argument of `socket()` does not fit the domain and type.',
     'Pass `0` as the protocol to get the default.'],
   EOPNOTSUPP: [95, 'Operation not supported',
-    'The object does not support this operation, for example `listen()` on a datagram socket or `accept()` on a socketpair.',
+    'The object does not support this operation, for example `listen()` or `accept()` on a datagram (`SOCK_DGRAM`) socket. ' +
+    '(`accept()` on a stream socket that is not listening, such as one end of a stream `socketpair()`, fails with `EINVAL` instead.)',
     'Use `SOCK_STREAM` for `listen()`/`accept()`; a socketpair is already connected and needs neither.'],
   EAFNOSUPPORT: [97, 'Address family not supported by protocol',
     'The address family does not match the socket: for example an `AF_INET` socket with a `sockaddr_un` address, or `sin_family` left uninitialized.',
@@ -203,8 +205,8 @@ const ERRNO = {
     'Reading or writing on a stream socket that is not connected: for example using the listening socket instead of the one `accept()` returned, or sending before `connect()`.',
     'Talk over the descriptor returned by `accept()` on the server and the one you `connect()`-ed on the client.'],
   ESHUTDOWN: [108, 'Cannot send after transport endpoint shutdown',
-    'You wrote after `shutdown(fd, SHUT_WR)`.',
-    'Shut down writing only when you are done sending.'],
+    'The socket was shut down in the direction this operation needs. Linux rarely reports it: writing after `shutdown(fd, SHUT_WR)` gives `EPIPE` (and `SIGPIPE`) instead.',
+    'Shut down a direction with `shutdown()` only when you are done with it.'],
   ETIMEDOUT: [110, 'Connection timed out',
     'The operation took longer than its time limit (a connect that never completed, or a socket receive timeout).',
     'Check that the other side is listening and answering.'],
@@ -266,19 +268,23 @@ const SIGNALS = {
     'The process received `SIGQUIT`, which terminates it (and may dump core).',
     'Check which signal your code sends and to which pid.'],
   SIGILL: [4, 'Illegal instruction',
-    'The CPU met an instruction it cannot execute: usually a jump through a corrupted function pointer or return address (a stack buffer overflow), or a function that returned without a value being used.',
+    'The CPU met an instruction it cannot execute: usually a jump through a corrupted function pointer or return address (a stack buffer overflow overwrote it). ' +
+    'On x86, `__builtin_trap()` (which gcc also emits for code that must never be reached) raises it too; on RISC-V that is `SIGTRAP`.',
     'Look for writes past the end of local arrays and for calls through uninitialized function pointers.'],
   SIGTRAP: [5, 'Trace/breakpoint trap',
-    'A breakpoint or trap instruction was hit, for example `__builtin_trap()`.',
-    'Check for code paths that end in a trap.'],
+    'A breakpoint or trap instruction was hit (`ebreak` on RISC-V, `int3` on x86), or a debugger trap. ' +
+    'On RISC-V, the website\'s machine, gcc compiles `__builtin_trap()` (also emitted for code that must never be reached) to `ebreak`.',
+    'Check for code paths that end in a trap, such as a call to `__builtin_trap()` or the end of a function the compiler believed could never be reached.'],
   SIGABRT: [6, 'Aborted',
     'The process called `abort()`: a failed `assert()`, or the C library detected memory corruption such as a double `free()`, freeing a pointer that did not come from `malloc()`, or writing past the end of a heap buffer.',
     'Check that every `malloc()` is freed exactly once, that you never free stack buffers, and that heap writes stay inside the allocation. Read the message printed just before the crash.'],
   SIGBUS: [7, 'Bus error',
-    'A memory access hit a mapping that has no backing: typically touching an `mmap()` region beyond the end of the file (the file is shorter than the mapping), or a misaligned access.',
+    'A memory access hit a mapping that has no backing: typically touching an `mmap()` region beyond the end of the file (the file is shorter than the mapping). ' +
+    'Some CPUs also raise it for a misaligned access; the website\'s RISC-V machine handles those without a signal.',
     'Make the file large enough with `ftruncate()` before mapping it, and do not access the mapping past its size.'],
   SIGFPE: [8, 'Arithmetic exception',
-    'Integer division or remainder by zero (or `INT_MIN / -1`). Despite the name it is not about floating point.',
+    'Integer division or remainder by zero (or `INT_MIN / -1`) on x86 and most other CPUs. Despite the name it is not about floating point. ' +
+    'The website\'s RISC-V machine does not trap on division by zero (the result is simply wrong), so you meet this signal when running the tests on your own computer.',
     'Check divisors before dividing; a count that can be 0 (for example zero items read) is the usual cause.'],
   SIGKILL: [9, 'Killed',
     '`SIGKILL` cannot be caught or ignored. The test harness sends it when a test runs out of time, the kernel sends it when memory runs out, and your own code may send it with `kill()`.',
@@ -332,6 +338,8 @@ const SIGNALS = {
     'Use the libc wrappers for system calls.'],
 };
 const SIGNAL_ALIASES = { SIGIOT: 'SIGABRT', SIGPOLL: 'SIGIO', SIGCLD: 'SIGCHLD' };
+const STOPPING = new Set(['SIGSTOP', 'SIGTSTP', 'SIGTTIN', 'SIGTTOU']);
+const HARMLESS = new Set(['SIGCHLD', 'SIGCONT', 'SIGURG', 'SIGWINCH']);
 const SIGNAL_BY_NUMBER = {};
 for (const [name, [num]] of Object.entries(SIGNALS)) SIGNAL_BY_NUMBER[num] = name;
 
@@ -347,7 +355,9 @@ export function explainSignal(nameOrNumber) {
   }
   if (name && has(SIGNALS, name)) {
     const [num, title, explanation, fix] = SIGNALS[name];
-    return hint(`signal-${name}`, `Killed by ${name} (${num}): ${title}`, explanation, fix);
+    // Most signals terminate by default; these stop the process or do nothing.
+    const verb = STOPPING.has(name) ? 'Stopped by' : HARMLESS.has(name) ? 'Received' : 'Killed by';
+    return hint(`signal-${name}`, `${verb} ${name} (${num}): ${title}`, explanation, fix);
   }
   const shown = name || `signal ${nameOrNumber}`;
   return hint('signal-unknown', `Killed by ${shown}`,
@@ -371,8 +381,10 @@ export function explainWarning(kind, detail = '') {
     const m = d.match(/^\s*(\d+)\s*->\s*(.*)$/);
     const fd = m ? m[1] : null;
     const target = m ? m[2].trim() : '';
-    let what = 'a file';
-    let fix = 'Call `close()` on every descriptor you open once you are done with it, including on error paths (when a later step fails, close what you already opened before returning -1).';
+    // A plain path is a file or a directory: the harness only sees the name.
+    let what = target.endsWith('/') ? 'a directory' : 'a file or directory';
+    let fix = 'Call `close()` on every descriptor you open once you are done with it (`fclose()` for a `FILE *` from `fopen()`, `closedir()` for a `DIR *` from `opendir()`), ' +
+      'including on error paths: when a later step fails, close what you already opened before returning -1.';
     if (/^pipe:/.test(target)) {
       what = 'a pipe end';
       fix = 'After `pipe()`, each process must close the ends it does not use, and close the ends it used when done. ' +
@@ -382,7 +394,7 @@ export function explainWarning(kind, detail = '') {
       fix = 'Close sockets when you are done: the listening socket, every socket `accept()` returned, and both ends of a `socketpair()`.';
     } else if (/^anon_inode:/.test(target)) {
       what = 'a kernel object (eventfd, epoll, timerfd or signalfd)';
-    } else if (target.endsWith('/') || /^\/proc\//.test(target)) {
+    } else if (target.endsWith('/') || /^\/proc\/(?:self\/|\d+\/)?(?:fd|task)$/.test(target)) {
       what = 'a directory';
       fix = 'Call `closedir()` on every `DIR *` from `opendir()`, including when you return early from inside the `readdir()` loop.';
     }
@@ -429,10 +441,47 @@ export function explainTimeout(seconds) {
 const q = (s) => '`' + s + '`';
 const include = (h) => `#include <${h}>`;
 
+// Top-level C library and POSIX headers: anything else without a directory
+// (such as `signal_counter.h`) is taken for the exercise's own header.
+const SYSTEM_HEADERS = new Set(`
+  assert.h complex.h ctype.h dirent.h dlfcn.h errno.h fcntl.h fenv.h float.h fnmatch.h ftw.h
+  getopt.h glob.h grp.h inttypes.h iso646.h libgen.h limits.h locale.h malloc.h math.h
+  mqueue.h netdb.h poll.h pthread.h pwd.h regex.h sched.h search.h semaphore.h setjmp.h
+  signal.h spawn.h stdalign.h stdarg.h stdatomic.h stdbool.h stddef.h stdint.h stdio.h
+  stdlib.h stdnoreturn.h string.h strings.h syslog.h termios.h tgmath.h threads.h time.h
+  uchar.h ucontext.h unistd.h utime.h utmp.h wchar.h wctype.h alloca.h byteswap.h endian.h
+  err.h error.h features.h memory.h paths.h sysexits.h values.h
+`.trim().split(/\s+/));
+
 function headerAdvice(name, header) {
   const alts = alternativeHeaders(name);
   return `Add ${q(include(header))} at the top of the file` +
     (alts.length ? ` (${alts.map((a) => q(`<${a}>`)).join(', ')} ${alts.length === 1 ? 'also works' : 'also work'})` : '') + '.';
+}
+
+/** Does the file (as described by the context) already include `header` or an equivalent? */
+const includesHeader = (ctx, name, header) =>
+  Array.isArray(ctx.includes) && [header, ...alternativeHeaders(name)].some((h) => ctx.includes.includes(h));
+
+/**
+ * The header is included, yet the name is not declared: a feature-test
+ * macro is missing (or defined too late). `shown` is how to print the name.
+ */
+function featureMacroHint(id, name, shown, header, ctx, why = '') {
+  const late = ctx.gnuSource === 'late'
+    ? ' This file defines `_GNU_SOURCE`, but only after an `#include`: by then the header has been read without it.'
+    : '';
+  if (needsGnuSource(name) && ctx.gnuSource !== 'early') {
+    return hint(id, `${shown} needs _GNU_SOURCE`,
+      `${q(shown)} is declared in ${q(`<${header}>`)}, which this file includes, but it is a Linux (GNU) extension: ` +
+      `the C library only declares it when \`_GNU_SOURCE\` is defined before the first \`#include\`.${late} ${why}`.trim(),
+      'Put `#define _GNU_SOURCE` on the first line of the file, before every `#include`.');
+  }
+  return hint(id, `${shown} is not declared, although ${include(header)} is there`,
+    `${q(shown)} normally comes from ${q(`<${header}>`)}, which this file includes, but with the current settings the header does not declare it. ` +
+    'Some names are only declared when a feature-test macro such as `_GNU_SOURCE` or `_DEFAULT_SOURCE` is defined before the first `#include`, ' +
+    `or only in some C standard modes (\`-std=\`).${late} ${why}`.trim(),
+    `Check the spelling, and the "Feature Test Macro Requirements" section of the man page: define the macro it names on the first line of the file, before every \`#include\`.`);
 }
 
 // Patterns for messages from TinyCC (the website) and gcc/clang (local
@@ -440,10 +489,18 @@ function headerAdvice(name, header) {
 const DIAGNOSTICS = [
   {
     re: /^(?:implicit declaration of function|call to undeclared function|call to undeclared library function|implicitly declaring library function|incompatible implicit declaration of (?:built-in )?function) '([A-Za-z_]\w*)'/,
-    make: ([, name]) => {
+    make: ([, name], ctx) => {
       const header = headerForFunction(name);
       const why = 'C requires a declaration before a function is called. Without one, the compiler guesses that the function returns `int` and accepts any arguments, ' +
         'so arguments are not checked, and on 64-bit Linux a returned pointer is cut down to 32 bits (a crash later). gcc 14 and clang 16 treat this as an error.';
+      if (name === 'gets') {
+        return hint('diag-gets', 'gets() no longer exists',
+          '`gets()` cannot know how big your buffer is, so a long line overflows it. It was removed from C in C11, so the C library does not declare it in C11 mode (gcc\'s default) and some do not declare it at all.',
+          'Use `fgets(buf, sizeof buf, stdin)` from `<stdio.h>`, which stops at the buffer size (it keeps the `\'\\n\'`, which you can strip with `buf[strcspn(buf, "\\n")] = \'\\0\';`).');
+      }
+      if (header && includesHeader(ctx, name, header)) {
+        return featureMacroHint('diag-implicit-declaration', name, `${name}()`, header, ctx, why);
+      }
       if (header) {
         return hint('diag-implicit-declaration', `Missing #include for ${name}()`,
           `${q(name + '()')} is declared in ${q(`<${header}>`)}, which this file does not include. ${why}`,
@@ -456,9 +513,17 @@ const DIAGNOSTICS = [
   },
   {
     re: /^(?:'([A-Za-z_]\w*)' undeclared|use of undeclared identifier '([A-Za-z_]\w*)'|unknown type name '([A-Za-z_]\w*)')/,
-    make: (m) => {
+    make: (m, ctx) => {
       const name = m[1] || m[2] || m[3];
+      if (name === 'OPEN_MAX') {
+        return hint('diag-open-max', 'OPEN_MAX is not defined on Linux',
+          'Linux has no fixed limit on open descriptors that a header could give: the limit can change while the program runs (`ulimit -n`, `setrlimit()`), so `<limits.h>` does not define `OPEN_MAX`.',
+          'Ask at run time: `long max = sysconf(_SC_OPEN_MAX);` (from `<unistd.h>`).');
+      }
       const header = headerForIdentifier(name);
+      if (header && includesHeader(ctx, name, header)) {
+        return featureMacroHint('diag-undeclared-header', name, name, header, ctx);
+      }
       if (header) {
         const kind = /_t$|^(DIR|FILE|bool)$/.test(name) ? 'type' : name === 'errno' ? 'variable' : 'name';
         return hint('diag-undeclared-header', `${name} needs ${include(header)}`,
@@ -583,7 +648,7 @@ const DIAGNOSTICS = [
     re: /^include file '([^']+)' not found|^([^\s:]+): No such file or directory|^'([^']+)' file not found/,
     make: (m) => {
       const file = m[1] || m[2] || m[3];
-      const local = !file.includes('/') && /\.h$/.test(file) && !/^(std|string|errno|signal|unistd|fcntl|dirent|poll|pthread|time|limits|ctype|assert|semaphore|netdb|sched)/.test(file);
+      const local = !file.includes('/') && /\.h$/.test(file) && !SYSTEM_HEADERS.has(file);
       return hint('diag-include-not-found', `Header ${file} not found`,
         `The compiler cannot find ${q(file)}. ` +
         (local ? 'If it is the exercise\'s own header, check the spelling: the name must match the file exactly, and it is included with quotes: `#include "name.h"`. ' :
@@ -851,9 +916,12 @@ const normalize = (message) => String(message ?? '')
  * Explain a compiler message (TinyCC, gcc or clang wording), or return null
  * when there is nothing more useful to say than the message itself.
  *
- * `context` may carry details recovered from the source line:
+ * `context` may carry details recovered from the source:
  *   structTag   the tag of a `struct X` declared on that line
  *   unknownType a Linux type name used on that line whose header is missing
+ *   includes    the headers the file includes (['unistd.h', ...])
+ *   gnuSource   'early' or 'late' when the file defines _GNU_SOURCE before
+ *               or after its first #include
  */
 export function explainDiagnostic(message, context = {}) {
   const text = normalize(message);

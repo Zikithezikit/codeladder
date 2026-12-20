@@ -1,6 +1,6 @@
 # Guard a Bank with a Mutex
 
-Write a tiny bank whose accounts many threads use at the same time. Threads share all memory, so two of them can update the same balance at once and lose money. A mutex makes each transfer happen as one indivisible step.
+Write a tiny bank whose accounts many threads use at the same time. Threads share all memory, so two of them can update the same balance at once and lose money, unless a mutex makes each transfer one indivisible step.
 
 ## Instructions
 

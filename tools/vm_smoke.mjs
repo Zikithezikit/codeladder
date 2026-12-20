@@ -3,20 +3,26 @@
 //
 //   node tools/vm_smoke.mjs [--dir vendor/linux] [--slug copy-file] [--quick]
 //                           [--all] [--trace] [--latency MS] [--verbose]
+//                           [--worker dist/vm-worker.js]
 //
 // Serves the VM directory (tinyemu.js, tinyemu.wasm, vm.cfg, bbl64.bin,
 // kernel-riscv64.bin, rootfs/) from a local HTTP server, runs the real
 // src/vm/worker.js in a worker thread (with a small shim that makes it look
 // like a Web Worker) driven by the real src/vm/client.js, boots Linux, and
 // runs the exercise's reference solution exactly as the site does
-// (job tar + run.sh). It then checks a second, warm run and the time
-// limit (status 137). Prints boot and job times.
+// (job tar + run.sh). It then checks a second, warm run, the time limit
+// (status 137), a job that floods the console, and that the page recovers
+// a guest that jobs broke (processes left behind holding every process
+// slot, a full /tmp). Prints boot and job times.
 //
 //   --all      also run every other exercise's reference solution
 //   --trace    list the guest files fetched during boot and each job
 //              (input for image/preload.txt)
 //   --latency MS  delay every HTTP response (simulates a real network)
 //   --verbose  copy the guest console to stdout
+//   --worker FILE  run this worker script instead of src/vm/worker.js (for
+//              example the bundled dist/vm-worker.js, which tags its
+//              requests with the Linux version)
 
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
@@ -38,6 +44,7 @@ const quick = args.includes('--quick');
 const all = args.includes('--all');
 const trace = args.includes('--trace');
 const latency = Number(opt('--latency', 0));
+const workerFile = resolve(opt('--worker', join(ROOT, 'src', 'vm', 'worker.js')));
 const US = '\x1f';
 
 // Keep in sync with tools/check_exercises.py RUN_SH and src/runner.
@@ -141,7 +148,7 @@ function fileIds(rootDir) {
 
 function printTrace(title, urls, ids) {
   const paths = urls
-    .map((u) => /\/rootfs\/files\/([0-9a-f]{16})$/.exec(u)?.[1])
+    .map((u) => /\/rootfs\/files\/([0-9a-f]{16})(?:\?|$)/.exec(u)?.[1])
     .filter(Boolean)
     .map((id) => ids.get(id) ?? `?${id}`);
   console.log(`  ${title}: ${paths.length} guest files`);
@@ -207,7 +214,7 @@ async function main() {
 
   const vm = new LinuxVM({
     base,
-    workerUrl: pathToFileURL(join(ROOT, 'src', 'vm', 'worker.js')),
+    workerUrl: pathToFileURL(workerFile),
     moduleUrl: pathToFileURL(join(dir, 'tinyemu.js')).href,
     createWorker: (url) => new NodeWebWorker(url),
   });
@@ -256,6 +263,45 @@ async function main() {
       check(bad.status === 0 && /rc=1/.test(bad.output) && /\n1000\n$/.test(bad.output),
         'errors are reported and jobs run as uid 1000', bad.output);
       check(await vm.ping(5000), 'agent answers PING');
+
+      // Thousands of lines a second (an endless printf loop) used to make
+      // the guest kernel turn the console interrupt off ("Disabling IRQ
+      // #1"): the job then "crashed" 20 s after its limit. It shows on a
+      // freshly booted machine, so reboot first.
+      await vm.reboot();
+      const loop = '#include <stdio.h>\nint main(void){for(int i=0;;i++)printf("%d\\n",i);}\n';
+      const flood = await vm.runJob({
+        files: { 'loop.c': loop, 'run.sh': 'tcc -o loop loop.c && ./loop\n' }, timeoutSeconds: 10,
+      });
+      console.log(`job flooding the console: ${fmt(flood.durationMs)}`);
+      check(flood.status === 137 && !flood.crashed && flood.durationMs < 16000 && vm.status === 'ready' &&
+        /\n\d{5,}\n$/.test(flood.output) && !flood.output.includes('Disabling IRQ'),
+        `console flood ends at the time limit (status ${flood.status}, crashed ${flood.crashed})`,
+        flood.output.slice(-500));
+
+      // A fork loop outside any test, killed by the job's time limit, used
+      // to outrun the agent's cleanup and leave every later job unable to fork.
+      const forker = '#include <unistd.h>\nint main(void){for(;;)if(fork()<0)usleep(1000);}\n';
+      const forks = await vm.runJob({
+        files: { 'f.c': forker, 'run.sh': 'tcc -o f f.c && ./f\n' }, timeoutSeconds: 4,
+      });
+      const afterForks = await vm.runJob({ files: { 'run.sh': '/bin/true && echo ok\n' }, timeoutSeconds: 10 });
+      check(forks.status === 137 && afterForks.status === 0 && afterForks.output === 'ok\n',
+        `jobs run again after a fork loop (status ${forks.status}, then ${afterForks.status})`,
+        afterForks.output.slice(-500));
+
+      // A full /tmp (the guest imports jobs there) used to fail every later
+      // job with status 254.
+      const filler = '#include <stdio.h>\n#include <fcntl.h>\n#include <unistd.h>\n' +
+        'static char b[1<<20];\nint main(void){char n[64];for(int i=0;i<300;i++){' +
+        'snprintf(n,64,"/tmp/g%d",i);int fd=open(n,O_WRONLY|O_CREAT,0600);if(fd<0)return 1;' +
+        'for(int k=0;k<7;k++)if(write(fd,b,sizeof b)<0)return 0;close(fd);}return 0;}\n';
+      const fill = await vm.runJob({
+        files: { 'w.c': filler, 'run.sh': 'tcc -o w w.c && ./w; df /tmp | tail -1\n' }, timeoutSeconds: 30,
+      });
+      const afterFill = await vm.runJob({ files: { 'run.sh': 'echo ok\n' }, timeoutSeconds: 10 });
+      check(/ 100% /.test(fill.output) && afterFill.status === 0 && afterFill.output === 'ok\n',
+        `jobs run again after /tmp filled up (status ${afterFill.status})`, `${fill.output}\n${afterFill.output}`.slice(-500));
     }
     if (all) {
       const slugs = readdirSync(join(ROOT, 'exercises'), { withFileTypes: true })

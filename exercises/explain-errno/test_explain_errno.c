@@ -140,8 +140,8 @@ static void test_print_error_leaves_errno_unchanged(void) {
 
 static void test_print_error_keeps_errno_when_stderr_is_closed(void) {
     char expected[512];
-    int saved = dup(2), after;
-    ASSERT_SYSCALL(saved);
+    int saved, after;
+    ASSERT_SYSCALL(saved = dup(2));
     snprintf(expected, sizeof expected, "second try: %s\n", strerror(ENOENT));
 
     fflush(stderr);

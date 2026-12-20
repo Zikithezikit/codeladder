@@ -32,7 +32,7 @@
   --code-bg: #fbfcfd;
   --code-fg: #1d1f24;
   --code-gutter-bg: #f0f2f5;
-  --code-gutter-fg: #6b6f78;
+  --code-gutter-fg: #686c75;
   --code-active-line: rgba(27, 86, 168, 0.06);
   --code-selection: rgba(27, 86, 168, 0.22);
   --inline-code-bg: #e8ebf0;
@@ -65,7 +65,7 @@
     --border: #383d49;
     --primary: #3a6fd0;
     --primary-fg: #ffffff;
-    --primary-hover: #4f82e0;
+    --primary-hover: #2f5fba;
     --link: #8db8ff;
     --focus: #8db8ff;
     --ok: #6fd39a;
@@ -126,6 +126,30 @@ body {
   font-family: var(--font-sans);
   font-size: 1.0625rem;
   line-height: 1.6;
+}
+
+.storage-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  inline-size: calc(100% - 2.5rem);
+  max-inline-size: calc(1120px - 2.5rem);
+  margin: 1rem auto 0;
+  padding: 0.6rem 1rem;
+  border: 1px solid var(--warn);
+  border-radius: 8px;
+  background: var(--warn-bg);
+  color: var(--fg);
+}
+
+.storage-banner[hidden] {
+  display: none;
+}
+
+.storage-banner p {
+  flex: 1 1 24rem;
+  margin: 0;
 }
 
 main {
@@ -418,6 +442,15 @@ kbd.shortcut {
   border-radius: 4px;
   background: rgba(255, 255, 255, 0.18);
   border: 1px solid rgba(255, 255, 255, 0.35);
+}
+
+@media (prefers-color-scheme: dark) {
+  /* A white tint behind white text on the dark theme's lighter blue fails
+     contrast: darken behind the label instead. */
+  kbd.shortcut {
+    background: rgba(0, 0, 0, 0.22);
+    border-color: rgba(255, 255, 255, 0.3);
+  }
 }
 
 .chip {

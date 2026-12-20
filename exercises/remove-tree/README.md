@@ -18,12 +18,11 @@ int remove_tree(const char *path);
 ## Things to know
 
 - `rmdir` only removes an empty directory (otherwise `ENOTEMPTY`), and `unlink` refuses directories (`EISDIR`). That is why removal has to go bottom-up: contents first, then the directory.
-- `stat` follows symbolic links, `lstat` does not. With `stat`, a link to `/home` inside your tree looks like a directory, and `rm -r` would happily empty `/home`. Always use `lstat` here.
+- `stat` follows symbolic links, `lstat` does not. With `stat`, a link to `/home` inside your tree looks like a directory, and your `remove_tree` would happily empty `/home`. Always use `lstat` here. (`struct dirent` has a `d_type` field too, but some filesystems always set it to `DT_UNKNOWN`; `lstat` always works.)
 - `unlink` on a symbolic link removes the link, never its target.
 - Deleting the entries `readdir` has already returned while you keep reading the same directory is fine; it does not make `readdir` skip or repeat entries.
 - Build each child path in a buffer sized for it (`strlen(path) + 1 + strlen(name) + 1`, with `malloc` and `snprintf`). A fixed-size buffer silently truncates long paths.
 - Each level of recursion keeps one directory open. That is fine for normal trees; very deep trees can run into the open-descriptor limit.
-- `struct dirent` has a `d_type` field, but some filesystems always set it to `DT_UNKNOWN`. `lstat` always works.
 
 ## Useful man pages
 

@@ -13,6 +13,19 @@
 
 #include "capture_output.h"
 
+
+/* Checks a result saved earlier, so the test could clean up before
+ * asserting. ASSERT_SYSCALL sets errno to 0 before it evaluates its argument,
+ * so it would report errno 0 for a saved result; this reports the errno saved
+ * right after the call, under the call's own text. */
+#define ASSERT_SAVED_SYSCALL(result, saved_errno, call_text)                \
+    do {                                                                     \
+        if ((long long)(result) == -1) {                                     \
+            ladder_report_syscall(__LINE__, (call_text), (saved_errno));     \
+            return;                                                          \
+        }                                                                    \
+    } while (0)
+
 /* Number of open file descriptors in this process. */
 static int count_open_fds(void) {
     DIR *d = opendir("/proc/self/fd");
@@ -117,14 +130,16 @@ static void test_leaves_standard_error_alone(void) {
     char *argv[] = {"sh", "-c", "echo to-stdout; echo to-stderr >&2", NULL};
     char buf[64];
     ssize_t n;
-    int saved_stderr = dup(2);
+    int saved_stderr = dup(2), saved_errno;
     int err = open("stderr.txt", O_WRONLY | O_CREAT | O_TRUNC, 0644);
     dup2(err, 2);
     close(err);
+    errno = 0;
     n = capture_output(argv, buf, sizeof buf, NULL);
+    saved_errno = errno;
     dup2(saved_stderr, 2);
     close(saved_stderr);
-    ASSERT_SYSCALL(n);
+    ASSERT_SAVED_SYSCALL(n, saved_errno, "capture_output(argv, buf, sizeof buf, NULL)");
     ASSERT_EQ_MEM("to-stdout\n", 10, buf, n);
     ASSERT_FILE_EQ("stderr.txt", "to-stderr\n");
 }

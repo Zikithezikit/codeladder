@@ -46,12 +46,13 @@ export function renderAbout(root) {
       h('li', null, link('https://www.kernel.org/', 'Linux'), ' with the TinyEMU patches: GPL-2.0'),
       h('li', null, link('https://alpinelinux.org/', 'Alpine Linux'), ' packages: ',
         link('https://musl.libc.org/', 'musl'), ' (MIT), ', link('https://busybox.net/', 'BusyBox'), ' (GPL-2.0), ',
-        link('https://bellard.org/tcc/', 'TinyCC'), ' (LGPL-2.1), and others under their own licenses'),
+        link('https://bellard.org/tcc/', 'TinyCC'), ' (LGPL-2.1), strace (LGPL-2.1-or-later), and others under their own licenses'),
       h('li', null, link('https://codemirror.net/', 'CodeMirror'), ' and ', link('https://lezer.codemirror.net/', 'Lezer'), ': MIT'),
       h('li', null, link('https://marked.js.org/', 'marked'), ' (at build time): MIT'),
       h('li', null, 'CodeLadder itself: MIT')),
     h('p', { class: 'small' }, 'Where to get the source of every component of the Linux guest: ',
-      h('a', { href: 'linux/SOURCES.md' }, 'linux/SOURCES.md'), '.'),
+      h('a', { href: 'linux/SOURCES.md' }, 'linux/SOURCES.md'), ' (it links each license text in linux/licenses/). License texts of the JavaScript libraries: ',
+      h('a', { href: 'THIRD_PARTY_LICENSES.txt' }, 'THIRD_PARTY_LICENSES.txt'), '.'),
   ));
 }
 

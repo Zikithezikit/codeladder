@@ -8,6 +8,9 @@
 //
 // When localStorage is unavailable (private mode, blocked storage, quota)
 // progress lives in memory for the session and `persistent` is false.
+// A stored document this build cannot use is never silently replaced: a
+// newer version's document is left alone, an unreadable one is copied to a
+// backup key first (see problem() in createProgress).
 
 export const STORAGE_KEY = 'codeladder:v1';
 export const VERSION = 1;
@@ -135,11 +138,47 @@ export function mergeEntry(local, incoming) {
 }
 
 /**
+ * Merge the copy of an entry that another tab stored into this tab's copy
+ * (both sanitized). Like mergeEntry, except that the code comes from the
+ * copy changed most recently, so a reset in one tab is not undone by an
+ * older copy of the code. Ties keep this tab's copy.
+ */
+export function syncEntry(mine, theirs) {
+  if (!mine) return { ...theirs };
+  if (!theirs) return mine;
+  const merged = mergeEntry(mine, theirs);
+  const theirsNewer =
+    Boolean(theirs.updatedAt) && (!mine.updatedAt || Date.parse(theirs.updatedAt) > Date.parse(mine.updatedAt));
+  const source = theirsNewer ? theirs : mine;
+  if (source.code !== undefined) merged.code = source.code;
+  else delete merged.code;
+  return merged;
+}
+
+const own = (obj, k) => Object.prototype.hasOwnProperty.call(obj, k);
+
+const ENTRY_FIELDS = ['code', 'status', 'passedAt', 'runs', 'updatedAt'];
+const sameEntry = (a, b) => Boolean(a) && Boolean(b) && ENTRY_FIELDS.every((f) => a[f] === b[f]);
+
+/**
  * Create a progress store.
  *   storage:     a localStorage-like object (default: globalThis.localStorage)
  *   key:         storage key
  *   debounceMs:  delay for saveCode() autosave
  *   now:         clock, for tests
+ *
+ * Several tabs can share one storage: every write first merges what the
+ * other tabs stored (syncEntry), and sync() pulls their changes in (call it
+ * on the window 'storage' event).
+ *
+ * problem() reports why progress may not be saved:
+ *   null
+ *   {kind: 'newer'}    the stored document comes from a newer version of the
+ *                      app; it is never overwritten, changes stay in memory
+ *   {kind: 'corrupt', backupKey}  the stored document could not be read; its
+ *                      raw text was copied to backupKey (null if that failed)
+ *                      and progress starts over
+ *   {kind: 'unsaved'}  the last write failed (storage full or blocked)
  */
 export function createProgress({
   storage = defaultStorage(),
@@ -152,31 +191,121 @@ export function createProgress({
   const listeners = new Set();
   const pendingCode = new Map();
   let timer = null;
+  let problem = null;
+  let locked = false; // a newer app version owns the stored document
 
-  function load() {
+  /** {kind: 'missing'} | {kind: 'ok', data} | {kind: 'newer'} | {kind: 'corrupt', raw} */
+  function readStored() {
     let raw = null;
     try {
       raw = store.getItem(key);
     } catch {
       raw = null;
     }
-    if (!raw) return emptyData();
+    if (!raw) return { kind: 'missing' };
+    let parsed;
     try {
-      return validateData(JSON.parse(raw)).data;
+      parsed = JSON.parse(raw);
     } catch {
-      return emptyData();
+      return { kind: 'corrupt', raw };
+    }
+    if (isPlainObject(parsed) && typeof parsed.version === 'number' && parsed.version > VERSION) {
+      return { kind: 'newer' };
+    }
+    try {
+      return { kind: 'ok', data: validateData(parsed).data };
+    } catch {
+      return { kind: 'corrupt', raw };
     }
   }
 
-  let data = load();
-
-  function write() {
+  /** Keep a copy of an unreadable stored document; returns its key or null. */
+  function backup(raw) {
+    const backupKey = `${key}:unreadable:${now().toISOString()}`;
     try {
-      store.setItem(key, JSON.stringify(data));
-      return true;
+      store.setItem(backupKey, raw);
+      return backupKey;
     } catch {
-      return false;
+      return null;
     }
+  }
+
+  function setProblem(next) {
+    if (JSON.stringify(next) === JSON.stringify(problem)) return false;
+    problem = next;
+    return true;
+  }
+
+  let data = emptyData();
+  {
+    const first = readStored();
+    if (first.kind === 'ok') data = first.data;
+    else if (first.kind === 'newer') {
+      locked = true;
+      problem = { kind: 'newer' };
+    } else if (first.kind === 'corrupt') {
+      const backupKey = backup(first.raw);
+      problem = { kind: 'corrupt', backupKey };
+      if (backupKey) {
+        try {
+          store.removeItem(key);
+        } catch {
+          // the next write replaces it
+        }
+      }
+    }
+  }
+
+  /** Merge another tab's stored entries into `data`; returns whether anything changed. */
+  function mergeIn(stored) {
+    let changed = false;
+    for (const [slug, theirs] of Object.entries(stored.exercises)) {
+      const mine = own(data.exercises, slug) ? data.exercises[slug] : null;
+      const merged = syncEntry(mine, theirs);
+      if (!sameEntry(mine, merged)) {
+        data.exercises[slug] = merged;
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  /** Read what is stored and merge it in. Returns {changed, problemChanged}. */
+  function pull() {
+    const stored = readStored();
+    let changed = false;
+    let problemChanged = false;
+    if (stored.kind === 'ok') changed = mergeIn(stored.data);
+    else if (stored.kind === 'newer' && !locked) {
+      locked = true;
+      problemChanged = setProblem({ kind: 'newer' });
+    } else if (stored.kind === 'corrupt' && !locked) {
+      // Someone stored something unreadable since we last looked: keep a copy.
+      const backupKey = backup(stored.raw);
+      problemChanged = setProblem({ kind: 'corrupt', backupKey });
+    }
+    return { changed, problemChanged };
+  }
+
+  /** Store `data`, after merging what other tabs stored. Returns whether it was saved. */
+  function write() {
+    const { changed, problemChanged } = pull();
+    let ok = false;
+    if (!locked) {
+      try {
+        store.setItem(key, JSON.stringify(data));
+        ok = true;
+      } catch {
+        ok = false;
+      }
+    }
+    let problemNow = problemChanged;
+    if (!locked) {
+      if (!ok) problemNow = setProblem({ kind: 'unsaved' }) || problemNow;
+      else if (problem?.kind === 'unsaved') problemNow = setProblem(null) || problemNow;
+    }
+    if (changed || problemNow) emit(null);
+    return ok;
   }
 
   function emit(slug) {
@@ -190,23 +319,24 @@ export function createProgress({
   }
 
   function entry(slug) {
-    return data.exercises[slug] ?? null;
+    return own(data.exercises, slug) ? data.exercises[slug] : null;
   }
 
   function ensure(slug) {
     if (!SLUG_RE.test(slug)) throw new Error(`invalid exercise slug: ${slug}`);
-    if (!data.exercises[slug]) {
+    if (!own(data.exercises, slug)) {
       data.exercises[slug] = { status: 'started', passedAt: null, runs: 0, updatedAt: null };
     }
     return data.exercises[slug];
   }
 
+  /** Write any pending code. Returns false when a write failed. */
   function flush() {
     if (timer !== null) {
       clearTimeout(timer);
       timer = null;
     }
-    if (pendingCode.size === 0) return;
+    if (pendingCode.size === 0) return true;
     const stamp = now().toISOString();
     const changed = [...pendingCode.keys()];
     for (const [slug, code] of pendingCode) {
@@ -215,12 +345,28 @@ export function createProgress({
       e.updatedAt = stamp;
     }
     pendingCode.clear();
-    write();
+    const ok = write();
     for (const slug of changed) emit(slug);
+    return ok;
   }
 
   const api = {
     persistent,
+
+    /** Why progress may not be saved, or null. See createProgress. */
+    problem() {
+      return problem ? { ...problem } : null;
+    },
+
+    /**
+     * Pull in what other tabs stored (call on the window 'storage' event).
+     * Notifies subscribers when something changed.
+     */
+    sync() {
+      const { changed, problemChanged } = pull();
+      if (changed || problemChanged) emit(null);
+      return changed;
+    },
 
     /** The entry for one exercise, or null. Includes unsaved code. */
     get(slug) {
@@ -265,7 +411,7 @@ export function createProgress({
       }
     },
 
-    /** Record a test run. A passed exercise stays passed. */
+    /** Record a test run. A passed exercise stays passed. problem() tells whether it was saved. */
     recordRun(slug, passed) {
       flush();
       const e = ensure(slug);
@@ -327,7 +473,8 @@ export function createProgress({
 
     /**
      * Merge an exported file into the current progress. Returns
-     * {added, updated, skipped}. Throws an Error with a readable message
+     * {added, updated, skipped, saved}; saved is false when the result
+     * could not be stored (see problem()). Throws an Error with a readable message
      * when the text is not a valid progress file.
      */
     importJSON(text) {
@@ -342,15 +489,15 @@ export function createProgress({
       let added = 0;
       let updated = 0;
       for (const [slug, inc] of Object.entries(incoming.exercises)) {
-        const local = data.exercises[slug];
+        const local = own(data.exercises, slug) ? data.exercises[slug] : undefined;
         const merged = mergeEntry(local, inc);
         if (!local) added += 1;
         else if (JSON.stringify(local) !== JSON.stringify(merged)) updated += 1;
         data.exercises[slug] = merged;
       }
-      write();
+      const saved = write();
       emit(null);
-      return { added, updated, skipped };
+      return { added, updated, skipped, saved };
     },
 
     /** Subscribe to changes: fn(slug | null, data). Returns unsubscribe. */

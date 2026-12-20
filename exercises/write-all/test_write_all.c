@@ -193,8 +193,7 @@ static void test_read_exactly_reads_count_bytes_at_a_time(void) {
     ssize_t got_first, got_second, got_none;
     int fd;
     ladder_write_file("in.txt", "0123456789abcdefghij");
-    fd = open("in.txt", O_RDONLY);
-    ASSERT_SYSCALL(fd);
+    ASSERT_SYSCALL(fd = open("in.txt", O_RDONLY));
     got_first = read_exactly(fd, first, 8);
     got_second = read_exactly(fd, second, 8);
     got_none = read_exactly(fd, third, 0);
@@ -215,8 +214,7 @@ static void test_read_exactly_collects_data_that_arrives_in_pieces(void) {
         expected[i] = (char)('A' + i % 26);
     }
     ASSERT_SYSCALL(pipe(fds));
-    pid = fork();
-    ASSERT_SYSCALL(pid);
+    ASSERT_SYSCALL(pid = fork());
     if (pid == 0) {
         /* The writer: 10 pieces of 15 bytes, with pauses in between. When
          * the 7th piece arrives, the first call still needs only 10 of its
@@ -289,8 +287,7 @@ static void test_read_exactly_returns_a_short_count_at_end_of_file(void) {
     ssize_t got, got_more;
     int fd;
     ladder_write_file("in.txt", "short");
-    fd = open("in.txt", O_RDONLY);
-    ASSERT_SYSCALL(fd);
+    ASSERT_SYSCALL(fd = open("in.txt", O_RDONLY));
     got = read_exactly(fd, buf, sizeof buf);
     got_more = read_exactly(fd, more, sizeof more);
     close(fd);
@@ -301,8 +298,8 @@ static void test_read_exactly_returns_a_short_count_at_end_of_file(void) {
 
 static void test_both_fail_with_ebadf_on_a_closed_descriptor(void) {
     char buf[8];
-    int fd = open("/dev/null", O_RDONLY);
-    ASSERT_SYSCALL(fd);
+    int fd;
+    ASSERT_SYSCALL(fd = open("/dev/null", O_RDONLY));
     ASSERT_SYSCALL(close(fd));
     ASSERT_ERRNO(write_all(fd, "data", 4), EBADF);
     ASSERT_ERRNO(read_exactly(fd, buf, sizeof buf), EBADF);

@@ -3,9 +3,13 @@
 # App files keep fixed names (app.js, vm-worker.js, styles.css), so they are
 # revalidated on every load (Pages answers 304 when nothing changed); the
 # service worker makes repeat visits fast and offline-capable. The Linux
-# guest is cached by the service worker under a content hash of
-# vendor/linux; the browser revalidates it, so a new deploy can never mix
-# an old root-filesystem index with new files.
+# guest also keeps fixed names, so the browser revalidates it too, and the
+# service worker caches it under a content hash of vendor/linux. A tab that
+# was already running Linux when a new build was deployed is not protected
+# by these headers: its VM worker tags its requests with its Linux version,
+# and the service worker refuses other versions so the page restarts Linux
+# (src/sw.js, src/vm/worker.js). Without a service worker such a tab can
+# still get new files under old names until it is reloaded.
 
 /*
   X-Content-Type-Options: nosniff

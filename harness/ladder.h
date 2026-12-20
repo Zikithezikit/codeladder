@@ -43,14 +43,22 @@
  * Every test that starts ends with exactly one PASS, FAIL (one or more),
  * CRASH or TIMEOUT record; WARN records come before PASS. A test whose
  * process ends early (the code under test called exit() or _exit()) gets
- * FAIL|<id>|0|exit|exit()|return|exit(<code>). Warnings are only reported
- * for tests that otherwise passed. A record may start mid-line when the
- * code under test printed text without a trailing newline: readers should
- * look for "@@LADDER" anywhere in a line. <kind> is one of int, bool, str,
- * null, notnull, mem, syscall, errno, file, exit, oct (octal, for modes). Strings in
- * <expected>/<actual> are C-escaped and quoted (bytes below 0x20 and from
- * 0x7f up as \xNN, so records are always ASCII); NULL is printed as NULL,
- * and a file that exists but cannot be read as UNREADABLE <errno name>.
+ * FAIL|<id>|0|exit|exit()|return|exit(<code>). When the harness itself
+ * cannot prepare a test (ladder_write_file() cannot create its file, or
+ * the test directory cannot be entered) the test gets
+ * FAIL|<id>|0|setup|<what> <path>|success|-1 <errno name>. Warnings are
+ * only reported for tests that otherwise passed. A record may start
+ * mid-line when the code under test printed text without a trailing
+ * newline: readers should look for "@@LADDER" anywhere in a line. <kind>
+ * is one of int, bool, str, null, notnull, mem, syscall, errno, file,
+ * exit, setup, oct (octal, for modes). Strings in <expected>/<actual> are
+ * C-escaped and quoted (bytes below 0x20 and from 0x7f up as \xNN, so
+ * records are always ASCII); NULL is printed as NULL, and a file that
+ * exists but cannot be read (no permission, or it is a directory) as
+ * UNREADABLE <errno name>. Errno names are the E... constants; a value
+ * the harness does not name is printed as "errno <number>". Likewise a
+ * signal it does not name is "signal <number>" (real-time signals are
+ * SIGRTMIN+<n>).
  * Values over 160 bytes are shown as a window around the first difference,
  * with "..." marks, the total length and the offset of that difference.
  *
@@ -164,11 +172,48 @@ LADDER_FN const char *ladder_errno_name(int e) {
     case ECONNRESET: return "ECONNRESET";
     case ENOTCONN: return "ENOTCONN";
     case ETIMEDOUT: return "ETIMEDOUT";
-    default: return "E?";
+    case ENODEV: return "ENODEV";
+    case ETXTBSY: return "ETXTBSY";
+    case EDOM: return "EDOM";
+    case EDEADLK: return "EDEADLK";
+    case ENOLCK: return "ENOLCK";
+    case EOVERFLOW: return "EOVERFLOW";
+    case EILSEQ: return "EILSEQ";
+    case EDESTADDRREQ: return "EDESTADDRREQ";
+    case EMSGSIZE: return "EMSGSIZE";
+    case EPROTOTYPE: return "EPROTOTYPE";
+    case ENOPROTOOPT: return "ENOPROTOOPT";
+    case EPROTONOSUPPORT: return "EPROTONOSUPPORT";
+    case EOPNOTSUPP: return "EOPNOTSUPP";
+    case EAFNOSUPPORT: return "EAFNOSUPPORT";
+    case EADDRNOTAVAIL: return "EADDRNOTAVAIL";
+    case ENETDOWN: return "ENETDOWN";
+    case ENETUNREACH: return "ENETUNREACH";
+    case ECONNABORTED: return "ECONNABORTED";
+    case ENOBUFS: return "ENOBUFS";
+    case EISCONN: return "EISCONN";
+    case ESHUTDOWN: return "ESHUTDOWN";
+    case EHOSTUNREACH: return "EHOSTUNREACH";
+    case EALREADY: return "EALREADY";
+    case EINPROGRESS: return "EINPROGRESS";
+    case ECANCELED: return "ECANCELED";
+    default: {
+        /* Not named here: "errno <number>", so the value is not lost. */
+        static char other[32];
+        snprintf(other, sizeof other, "errno %d", e);
+        return other;
+    }
     }
 }
 
 LADDER_FN const char *ladder_signal_name(int sig) {
+    static char other[32];
+#ifdef SIGRTMIN
+    if (sig >= SIGRTMIN && sig <= SIGRTMAX) {
+        snprintf(other, sizeof other, "SIGRTMIN+%d", sig - SIGRTMIN);
+        return other;
+    }
+#endif
     switch (sig) {
     case SIGHUP: return "SIGHUP";
     case SIGINT: return "SIGINT";
@@ -187,7 +232,30 @@ LADDER_FN const char *ladder_signal_name(int sig) {
     case SIGTERM: return "SIGTERM";
     case SIGCHLD: return "SIGCHLD";
     case SIGSYS: return "SIGSYS";
-    default: return "SIG?";
+    case SIGCONT: return "SIGCONT";
+    case SIGSTOP: return "SIGSTOP";
+    case SIGTSTP: return "SIGTSTP";
+    case SIGTTIN: return "SIGTTIN";
+    case SIGTTOU: return "SIGTTOU";
+    case SIGURG: return "SIGURG";
+    case SIGXCPU: return "SIGXCPU";
+    case SIGXFSZ: return "SIGXFSZ";
+    case SIGVTALRM: return "SIGVTALRM";
+    case SIGPROF: return "SIGPROF";
+    case SIGWINCH: return "SIGWINCH";
+#ifdef SIGIO
+    case SIGIO: return "SIGIO";
+#endif
+#ifdef SIGPWR
+    case SIGPWR: return "SIGPWR";
+#endif
+#ifdef SIGSTKFLT
+    case SIGSTKFLT: return "SIGSTKFLT";
+#endif
+    default:
+        /* Not named here: "signal <number>", so the value is not lost. */
+        snprintf(other, sizeof other, "signal %d", sig);
+        return other;
     }
 }
 
@@ -228,12 +296,14 @@ LADDER_FN void ladder_put_field(FILE *out, const char *s) {
     }
 }
 
-/* Write a whole file (creating or truncating it). Aborts the test on error. */
+LADDER_FN void ladder_setup_failed(const char *what, const char *path, int err);
+
+/* Write a whole file (creating or truncating it). Ends the test with a
+ * setup failure on error. */
 LADDER_FN void ladder_write_file(const char *path, const char *contents) {
     FILE *f = fopen(path, "w");
     if (f == NULL) {
-        fprintf(stderr, "ladder: cannot create %s: %s\n", path, strerror(errno));
-        _exit(3);
+        ladder_setup_failed("create", path, errno);
     }
     fputs(contents, f);
     fclose(f);
@@ -255,6 +325,14 @@ LADDER_FN char *ladder_read_file(const char *path, size_t *len_out) {
         n = fread(buf + len, 1, cap - len - 1, f);
         len += n;
         if (n == 0) {
+            if (ferror(f)) {
+                /* e.g. EISDIR: fopen() succeeds on a directory, read() fails */
+                int err = errno != 0 ? errno : EIO;
+                fclose(f);
+                free(buf);
+                errno = err;
+                return NULL;
+            }
             break;
         }
     }
@@ -288,6 +366,29 @@ LADDER_FN void ladder_fail_end(void) {
         fputc('\n', LADDER_OUT);
     }
     fflush(LADDER_OUT);
+}
+
+/* The harness itself could not prepare the test (create a file, enter
+ * the test directory): not the code under test's doing, so it gets its
+ * own kind, "setup". Ends the test process. */
+LADDER_FN void ladder_setup_failed(const char *what, const char *path, int err) {
+    char expr[256];
+    if (ladder_test_pid == 0 || getpid() != ladder_test_pid) {
+        /* Outside a test process: nothing to attach a record to. */
+        fprintf(stderr, "ladder: cannot %s %s: %s\n", what, path, strerror(err));
+        _exit(3);
+    }
+    snprintf(expr, sizeof expr, "%s %s", what, path);
+    fflush(NULL); /* keep what the code under test printed so far */
+    ladder_fail_begin(0, "setup", expr);
+    if (ladder_is_machine()) {
+        fprintf(LADDER_OUT, "success" LADDER_US "-1 %s", ladder_errno_name(err));
+    } else {
+        fprintf(LADDER_OUT, "      the test could not set up its files: %s (%s)\n",
+                ladder_errno_name(err), strerror(err));
+    }
+    ladder_fail_end();
+    _exit(1);
 }
 
 LADDER_FN void ladder_report_int(int line, const char *expr, long long expected, long long actual) {
@@ -648,6 +749,16 @@ LADDER_FN void ladder_check_leaks(const unsigned char *before) {
             snprintf(link, sizeof link, "/proc/self/fd/%d", fd);
             n = readlink(link, target, sizeof target - 1);
             target[n > 0 ? n : 0] = '\0';
+            {
+                /* Mark directories (an unclosed DIR *) with a trailing '/'. */
+                struct stat st;
+                size_t tl = strlen(target);
+                if (fstat(fd, &st) == 0 && S_ISDIR(st.st_mode) && tl > 0 && tl + 1 < sizeof target &&
+                    target[tl - 1] != '/') {
+                    target[tl] = '/';
+                    target[tl + 1] = '\0';
+                }
+            }
             snprintf(detail, sizeof detail, "%d -> %s", fd, target);
             ladder_warn("fd-leak", detail);
         }
@@ -782,13 +893,13 @@ LADDER_FN void ladder_run(const char *id, const char *description, void (*test)(
     if (pid == 0) {
         unsigned char fds_before[128];
         setpgid(0, 0); /* own process group, so a hang can be killed as a whole */
-        if (chdir(dir) != 0) {
-            _exit(3);
-        }
         ladder_id = id;
         ladder_failed_here = 0;
         ladder_test_pid = getpid();
         ladder_open_private_out();
+        if (chdir(dir) != 0) {
+            ladder_setup_failed("enter the test directory", dir, errno);
+        }
         ladder_open_fds(fds_before);
         test();
         if (getpid() != ladder_test_pid) {
@@ -869,7 +980,7 @@ LADDER_FN void ladder_run(const char *id, const char *description, void (*test)(
         ++ladder_failed;
     } else {
         /* The process ended before the test finished: the code under test
-         * called exit() or _exit() (or the harness could not set up). */
+         * called exit() or _exit(). */
         int code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
         if (ladder_is_machine()) {
             printf("@@LADDER" LADDER_US "FAIL" LADDER_US "%s" LADDER_US "0" LADDER_US
@@ -891,16 +1002,27 @@ LADDER_FN void ladder_run(const char *id, const char *description, void (*test)(
 #define RUN_TEST(test, description) ladder_run(#test, (description), test)
 
 LADDER_FN int ladder_done(void) {
+    const char *only = getenv("LADDER_ONLY");
+    int ran = ladder_passed + ladder_failed;
     if (ladder_is_machine()) {
         printf("@@LADDER" LADDER_US "DONE" LADDER_US "%d" LADDER_US "%d\n", ladder_passed,
                ladder_failed);
+    } else if (only != NULL && ran == 0) {
+        printf("\nNo test is named \"%s\" (LADDER_ONLY). Test names are the test_... functions "
+               "in the test file.\n",
+               only);
     } else {
         printf("\n%d passed, %d failed\n", ladder_passed, ladder_failed);
-        if (ladder_failed == 0 && ladder_passed > 0) {
+        if (only != NULL) {
+            printf("Ran only %s (LADDER_ONLY): run without it for the full suite.\n", only);
+        } else if (ladder_failed == 0 && ladder_passed > 0) {
             printf("All tests passed. Well done!\n");
         }
     }
     fflush(stdout);
+    if (only != NULL && ran == 0) {
+        return 2;
+    }
     return ladder_failed == 0 ? 0 : 1;
 }
 

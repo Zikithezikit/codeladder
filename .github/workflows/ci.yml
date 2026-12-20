@@ -17,8 +17,8 @@ jobs:
       - run: npm ci
       - name: JavaScript unit tests
         run: npm test
-      - name: Build the site (strict)
-        run: npm run build -- --strict
+      - name: Build the site (the Cloudflare Pages command; strict by default)
+        run: npm run build
       - name: Reference solutions and stubs (gcc + sanitizers)
         run: python3 tools/check_exercises.py
       - name: All exercises in the browser's wasm Linux (headless)

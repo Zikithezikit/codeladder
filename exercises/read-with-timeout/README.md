@@ -1,4 +1,4 @@
-# Read With a Timeout
+# Read with a Timeout
 
 Write `read_with_timeout`: a `read` that gives up when no data arrives in time. Every program that talks to another process or the network needs this, and doing it right means dealing with signals that interrupt the wait.
 

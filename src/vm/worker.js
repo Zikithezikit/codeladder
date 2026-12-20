@@ -13,10 +13,34 @@
 //   {type: 'downloading', active}    the guest waits on file downloads
 //   {type: 'output', data: Uint8Array}  console output (raw bytes)
 //   {type: 'log', text}              emulator diagnostics
-//   {type: 'fatal', message}         the emulator stopped
+//   {type: 'fatal', message, stale?}  the emulator stopped; stale: true
+//                                    means the site was updated under it
+//                                    (see LINUX_VERSION below)
 
 const SLICE_MS = 20;         // run the CPU this long before yielding
 const INPUT_PER_TICK = 4096; // console bytes handed to the emulator per tick
+
+// Appended to the kernel command line of vm.cfg (TinyEMU's vm_start adds
+// it). TinyEMU's virtio console raises its interrupt for every write, and
+// Linux finds most of them already handled. A job that prints a few
+// thousand lines a second (an endless printf loop, `yes`, a big `seq`)
+// made the kernel's spurious-interrupt detector turn the console IRQ off
+// ("Disabling IRQ #1"): the guest went silent and the watchdog rebooted it,
+// so the student saw a crash instead of the time limit. noirqdebug turns
+// that detector off.
+const KERNEL_ARGS = 'noirqdebug';
+
+// The hash of vendor/linux this worker was built with (tools/build.mjs
+// defines __LINUX_VERSION__; unbundled, as under Node, there is none).
+// Every guest file is requested with ?v=<version>, so the service worker
+// (src/sw.js) can refuse to serve files of a different Linux build to a
+// machine that is already running: the root filesystem's file names are
+// sequential ids, so mixing two builds gives wrong files. It answers 409
+// with the header below, and the page then restarts the machine with the
+// current worker (src/vm/client.js).
+const LINUX_VERSION =
+  typeof __LINUX_VERSION__ === 'string' && __LINUX_VERSION__ !== 'none' ? __LINUX_VERSION__ : '';
+const STALE_HEADER = 'X-CodeLadder-Stale-Linux';
 
 let M = null;                // the emscripten module
 let running = false;
@@ -25,6 +49,7 @@ let loadedBytes = 0;
 let timer = null;
 let immediate = false;
 let dead = false;
+let staleSeen = false;       // the service worker refused a different Linux build
 const pendingInput = [];     // bytes not yet accepted by the console FIFO
 let pendingInputPos = 0;
 const outChunks = [];
@@ -65,7 +90,7 @@ function fatal(err) {
   if (timer !== null) clearTimeout(timer);
   flushOutput();
   const message = err?.message ?? String(err);
-  post({ type: 'fatal', message });
+  post({ type: 'fatal', message, stale: staleSeen });
 }
 
 function flushOutput() {
@@ -125,8 +150,32 @@ function tick() {
   schedule(delay);
 }
 
+function isStale(resp) {
+  return resp?.status === 409 && resp.headers?.get(STALE_HEADER) === '1';
+}
+
+function staleFatal() {
+  if (dead) return;
+  staleSeen = true;
+  fatal(new Error('the site was updated while Linux was running'));
+}
+
+// fetch() for everything TinyEMU downloads: notices the service worker's
+// "different Linux build" answer.
+async function guestFetch(url, init) {
+  const resp = await fetch(url, init);
+  if (isStale(resp)) staleFatal();
+  return resp;
+}
+
 async function start({ base, moduleUrl, memoryMB = 192 }) {
   const abs = (u) => new URL(u, base).href;
+  // Guest files carry the Linux version (see LINUX_VERSION).
+  const tagged = (u) => {
+    const url = new URL(u, base);
+    if (LINUX_VERSION && url.href.startsWith(base)) url.searchParams.set('v', LINUX_VERSION);
+    return url.href;
+  };
   post({ type: 'phase', phase: 'loading' });
   const { default: createTinyEMU } = await import(moduleUrl ?? abs('tinyemu.js'));
   const addBytes = (n) => {
@@ -134,10 +183,10 @@ async function start({ base, moduleUrl, memoryMB = 192 }) {
     post({ type: 'progress', loadedBytes });
   };
   M = await createTinyEMU({
-    locateFile: (path) => abs(path),
+    locateFile: (path) => tagged(path),
     instantiateWasm(imports, done) {
       (async () => {
-        const resp = await fetch(abs('tinyemu.wasm'));
+        const resp = await guestFetch(tagged('tinyemu.wasm'));
         if (!resp.ok) throw new Error(`tinyemu.wasm: HTTP ${resp.status}`);
         const bytes = await resp.arrayBuffer();
         addBytes(bytes.byteLength);
@@ -146,7 +195,8 @@ async function start({ base, moduleUrl, memoryMB = 192 }) {
       })().catch(fatal);
       return {};
     },
-    resolveURL: abs,
+    resolveURL: tagged,
+    fetch: guestFetch,
     onConsoleWrite: (bytes) => outChunks.push(bytes),
     onDownload: (n) => addBytes(n),
     onDownloading: (active) => post({ type: 'downloading', active }),
@@ -155,8 +205,9 @@ async function start({ base, moduleUrl, memoryMB = 192 }) {
     print: (text) => post({ type: 'log', text }),
     printErr: (text) => post({ type: 'log', text }),
   });
+  // vm.cfg is fetched through resolveURL, which adds the version.
   const cfg = M.stringToNewUTF8(abs('vm.cfg'));
-  const cmdline = M.stringToNewUTF8('');
+  const cmdline = M.stringToNewUTF8(KERNEL_ARGS);
   // vm_start(url, ram_size_mb, cmdline, password, width, height, has_network)
   M._vm_start(cfg, memoryMB, cmdline, 0, 0, 0, 0);
   M._free(cfg);

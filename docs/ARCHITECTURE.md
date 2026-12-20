@@ -16,16 +16,22 @@ Language: American English everywhere (UI, docs, exercises, comments).
 exercises/units.json        the ladder: ordered units and their exercises
 exercises/<slug>/           one exercise (see docs/EXERCISES.md)
 harness/ladder.h            the C test harness every test file uses
-image/                      how the Linux guest is built (Docker, reproducible)
+image/                      how the Linux guest is built (Docker, pinned versions)
   assemble_rootfs.sh          riscv64 Alpine rootfs from packages (no emulation needed)
+  fetch_sources.sh            the packages' recipes, sources and exact .apk files
   guest/                      init (rc, inittab) and the run agent
-  build.sh                    builds everything below into image/out/
+  licenses/                   license texts of the guest's components
+  packages.lock               the Alpine package versions in the guest
+  build.sh                    builds everything below into image/out/; its
+                              `sources` step packs the guest's complete
+                              corresponding source (see vendor/linux/SOURCES.md)
 vendor/linux/               the guest as served to browsers (built, committed)
   tinyemu.js, tinyemu.wasm    TinyEMU (MIT) compiled with emscripten
   bbl64.bin, kernel-riscv64.bin   boot loader and Linux 4.15 (GPL-2.0) from TinyEMU's
                               diskimage-linux-riscv-2018-09-23 (sources + patches linked)
   rootfs/                     the root filesystem in TinyEMU's 9p-over-HTTP format
   vm.cfg                      TinyEMU machine config
+  licenses/                   license texts (a copy of image/licenses/)
   SOURCES.md                  licenses and where each component's source is
 src/                        the web app (ES modules, bundled by esbuild)
 tools/                      build, packaging and checking scripts
@@ -47,8 +53,8 @@ dist/                       build output (git-ignored), deployed by Cloudflare P
 - `/etc/codeladder/agent` runs on the console as root (see "Running a
   job"). Jobs run as the unprivileged user `student` (uid 1000) with
   `ulimit -u 64 -v 262144 -f 16384` and a wall-clock limit (busybox
-  `timeout -s KILL`). Leftover `student` processes are killed after each
-  job.
+  `timeout -s KILL`, see "Time limits"). Leftover `student` processes
+  are killed after each job.
 
 ## Running a job
 
@@ -83,7 +89,25 @@ TMPDIR=$PWD/tmp LADDER_FORMAT=machine LADDER_TIMEOUT=<per-test seconds> ./test
 The agent unpacks it into a fresh `/work/job`, runs `sh ./run.sh` as
 `student`, and frames the output. `<status>` is run.sh's exit status;
 137 means the job's time limit killed it (the page then reports a
-timeout). The console is a tty: the page must strip `\r` before `\n`.
+timeout), and 254 means `/tmp/job-<id>.tar` was missing or could not be
+unpacked (run.sh never ran; the CLBEGIN and CLEND lines come back with
+nothing between them). The console is a tty: the page must strip `\r`
+before `\n`.
+
+### Time limits
+
+An exercise's `timeout_seconds` (default 10) sets three limits:
+
+- per test: the harness kills a test that runs longer than
+  `LADDER_TIMEOUT` = max(2, floor(timeout_seconds / 2)) seconds
+  (`perTestTimeout()` in `src/runner/run.js`; the downloaded Makefile and
+  `tools/check_exercises.py` use the same formula);
+- per job: the runner sends `RUN <id> <timeout_seconds + 15>`, the 15 s
+  (`COMPILE_ALLOWANCE_SECONDS`) being for TinyCC, and the agent kills
+  run.sh after that many seconds (status 137);
+- watchdog: if the guest has not answered 20 s after the job's limit
+  (more while it is still downloading files), the page reboots the VM
+  and reports the job as `crashed`.
 
 TinyCC diagnostics look like `file.c:12: warning: message` and
 `file.c:12: error: message` (sometimes `In file included from ...:`).
@@ -120,6 +144,20 @@ If the guest does not answer within `timeoutSeconds + 20` (extended by up
 to 120 s while the guest waits on file downloads), the VM is rebooted and
 the job reported as `crashed`. Only one job at a time; `runJob` queues.
 
+Self-healing: after a job ends with 254 (archive not unpacked), 137, or
+"can't fork" output, `LinuxVM` probes the guest's health and, if it is
+wedged, reboots and re-runs the job once (not for time-limit kills). The
+guest agent itself kills every `student` process after each job and
+deletes what the job left in /tmp, /var/tmp, /dev/shm and /home/student.
+The worker boots the kernel with `noirqdebug`, so a job that prints
+without end cannot make the kernel disable the console interrupt.
+
+Deploys: the worker requests every guest file with `?v=<linux hash>`. If
+the service worker already serves a different Linux build, it answers 409
+with `X-CodeLadder-Stale-Linux`; `LinuxVM` then restarts the machine on
+the current build and re-runs the job, so one machine never mixes files
+of two builds (the root filesystem's file names are sequential ids).
+
 `src/runner/` turns an exercise + the student's code into a job and the
 job's output into a result for the UI:
 
@@ -134,9 +172,13 @@ result = {
             signal: null | {number, name}, warnings: [Warning] }],
   summary: { passed, failed, total },
   durationMs,
+  timeLimitSeconds,   // the job's limit (timeout_seconds + compile allowance)
+  outputFlood?,       // true: the job printed without end and Linux was restarted
+  truncated?,         // true: output was cut after 4 Mi characters
 }
 Diagnostic = { file, line, severity: 'error' | 'warning', message, hint: null | Hint }
-Failure    = { line, kind, expr, expected, actual }        // from @@LADDER FAIL
+Failure    = { line, kind, expr, expected, actual, errno?, hint? }   // from @@LADDER FAIL
+             // kind: int oct bool str mem file null notnull syscall errno exit setup
 Warning    = { kind: 'fd-leak' | 'zombie' | 'child-running', detail, hint: Hint }
 Hint       = { id, title, explanation, fix }               // from src/mentor
 ```
@@ -175,7 +217,8 @@ programming:
 - Hash router: `#/` (the ladder), `#/ex/<slug>`, `#/about`, `#/local`
   (how to work locally).
 - Exercise page: instructions (README.md rendered) beside a CodeMirror 6
-  editor (C mode) with tabs for the editable `.c` and the read-only `.h`.
+  editor (C mode) with tabs for the editable `.c`, the read-only `.h` and
+  the read-only test file.
   Run tests (Ctrl/Cmd+Enter), reset to the stub. A status chip shows the
   Linux VM state ("Linux: booting... 2.1 s", "Linux: ready"). Results:
   per-test status with failure details (expected/actual, errno names),
@@ -186,8 +229,12 @@ programming:
   `curl -fsSL https://codeladder.pages.dev/dl/<slug>.tar.gz | tar xz && cd <slug> && make test`
   and a link to download the tarball directly.
 - Progress (`src/progress.js`): `localStorage` key `codeladder:v1`,
-  `{version: 1, exercises: {slug: {code, status: 'started'|'passed', passedAt, runs}}}`.
-  Autosave (debounced). Export/import JSON.
+  `{version: 1, exercises: {slug: {code, status: 'started'|'passed', passedAt, runs, updatedAt}}}`.
+  Autosave (debounced). Export/import JSON. Several open tabs merge on
+  every write and sync through the `storage` event; a document with a
+  newer version is never overwritten, and an unreadable one is first
+  copied to `codeladder:v1:unreadable:<ISO date>`. Failed writes (quota)
+  show a storage warning banner.
 - The VM starts booting in the background as soon as an exercise page is
   opened; the first visit downloads ~5-15 MB lazily (kernel + the files
   the boot and tcc touch), cached by the service worker afterwards.
@@ -202,18 +249,37 @@ Built by `tools/build.mjs` for every exercise. Unpacks to `<slug>/`:
 <slug>/<header>.h
 <slug>/test_<x>.c
 <slug>/ladder.h
-<slug>/Makefile        `make test` (default), `make clean`
+<slug>/Makefile        `make test` (default), `make sanitize`, `make clean`
 ```
 
 Makefile: `CC ?= cc`, `CFLAGS ?= -std=gnu11 -Wall -Wextra -g`,
-`LDLIBS = -pthread`; `make test` builds and runs the tests with
-human-readable output; `make sanitize` adds `-fsanitize=address,undefined`.
-Works with gcc and clang on any Linux (x86_64, aarch64, ...), and in WSL.
+`override CPPFLAGS += -D_GNU_SOURCE` (musl on the site declares the
+POSIX and Linux functions without feature macros; this keeps glibc
+alike even if the student sets a strict `-std=c11`), `LDLIBS = -pthread`,
+`LADDER_TIMEOUT ?=` the website's per-test limit (see "Time limits");
+`make test` builds and runs the tests with human-readable output;
+`make sanitize` adds `-fsanitize=address,undefined`. Works with gcc and
+clang on any Linux (x86_64, aarch64, ...), and in WSL.
 
 ## Caching: `src/sw.js`
 
-Cache-first for `/linux/*` (versioned by a hash of `vendor/linux`),
-stale-while-revalidate for the app shell and `/exercises/*`.
+Cache-first for `/linux/*` (one cache per hash of `vendor/linux`, filled
+in the background once Linux is in use; see "Deploys" above),
+stale-while-revalidate for the app shell and `/exercises/*` (every
+exercise is precached at install, so the site works offline after the
+first visit). A new deploy is picked up on the next page load after the
+new service worker installs.
+
+## Build and licenses
+
+`tools/build.mjs` is strict by default (Cloudflare Pages runs
+`npm run build`): a missing exercise, mentor module, `src/vm/worker.js`
+or `vendor/linux/`, or a bundled npm package without a license file,
+fails the build. `--allow-missing` makes a draft build that warns
+instead. Besides the site it writes `dist/THIRD_PARTY_LICENSES.txt`, the
+license texts of every npm package in the bundles (found through
+esbuild's metafile). The guest's licenses are `dist/linux/licenses/` and
+`dist/linux/SOURCES.md`.
 
 ## Checks
 
@@ -221,4 +287,7 @@ stale-while-revalidate for the app shell and `/exercises/*`.
   under host gcc with ASan/UBSan and without harness warnings, stubs
   build, and (with `--guest`) solutions pass in the real guest with tcc.
 - `npm test`: JS unit tests (`node --test`).
-- `.github/workflows/ci.yml` runs the host checks, `npm test` and the build.
+- `node tools/vm_smoke.mjs [--all]`: exercises in the browser's wasm
+  Linux, headless in Node.
+- `.github/workflows/ci.yml` runs `npm test`, `npm run build` (strict),
+  the host checks and `node tools/vm_smoke.mjs --all`.

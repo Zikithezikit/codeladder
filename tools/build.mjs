@@ -1,15 +1,18 @@
 #!/usr/bin/env node
 // Build the static site into dist/ (deployed by Cloudflare Pages).
 //
-//   node tools/build.mjs            production build
-//   node tools/build.mjs --dev      unminified, service worker disabled in the page
-//   node tools/build.mjs --strict   every exercise listed in units.json must exist
+//   node tools/build.mjs                  production build (strict)
+//   node tools/build.mjs --dev            unminified, service worker disabled in the page
+//   node tools/build.mjs --allow-missing  draft build that tolerates missing parts
 //
-// Exercises listed in exercises/units.json whose folder does not exist yet
-// (or has no .meta/config.json yet) are skipped with a warning while the
-// track is being written. Set CODELADDER_STRICT=1 (or pass --strict, or
-// flip ALLOW_MISSING_DEFAULT below) to turn that into an error. A folder
-// that exists but is malformed always fails the build.
+// The build is strict by default: every exercise listed in
+// exercises/units.json, every src/mentor module, src/vm/worker.js and
+// vendor/linux/ must exist, and every bundled npm package must ship a
+// license file. --allow-missing (or CODELADDER_ALLOW_MISSING=1) instead
+// skips missing exercises, bundles no-op stand-ins for missing mentor
+// modules and builds without the guest or the worker, with a warning for
+// each; --strict (or CODELADDER_STRICT=1) wins over both. A folder that
+// exists but is malformed always fails the build.
 //
 // Output (see docs/ARCHITECTURE.md):
 //   dist/index.html, dist/app.js, dist/styles.css, dist/vm-worker.js (+ maps)
@@ -19,6 +22,7 @@
 //   dist/exercises/index.json         track, units, exercise metadata, test lists
 //   dist/exercises/<slug>/            README.md, README.html, stub, header, tests, extra files
 //   dist/dl/<slug>.tar.gz             deterministic download for `make test`
+//   dist/THIRD_PARTY_LICENSES.txt     license texts of the npm packages in the bundles
 //   everything in public/ (_headers, favicon.svg, ...)
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -34,9 +38,11 @@ import { parser as cppParser } from '@lezer/cpp';
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const SITE_URL = (process.env.CODELADDER_SITE_URL || 'https://codeladder.pages.dev').replace(/\/+$/, '');
 
-// While the exercises are being written, units.json may list exercises
-// whose folders do not exist yet. Flip to false once the track is complete.
-export const ALLOW_MISSING_DEFAULT = true;
+// Whether a build tolerates missing exercises, mentor modules, the VM worker
+// and vendor/linux/ unless told otherwise (see the top of this file). The
+// track is complete, so production builds (Cloudflare Pages runs
+// `npm run build`) must not silently lose any of them.
+export const ALLOW_MISSING_DEFAULT = false;
 
 // Fixed metadata for reproducible tarballs: 2025-01-01T00:00:00Z.
 export const TAR_MTIME = 1735689600;
@@ -445,6 +451,16 @@ export function gzipDeterministic(buf) {
   return gz;
 }
 
+/**
+ * Seconds each test may run before the harness calls it hung: half the
+ * exercise's limit, at least 2 s. The same formula as perTestTimeout() in
+ * src/runner/run.js (the website) and tools/check_exercises.py.
+ */
+export function perTestSeconds(meta) {
+  const total = Number(meta?.timeout_seconds) || 10;
+  return Math.max(2, Math.floor(total / 2));
+}
+
 export function makefileFor(meta) {
   const bin = meta.files.test.replace(/\.c$/, '');
   const extra = meta.extra_files.length ? ` ${meta.extra_files.join(' ')}` : '';
@@ -456,9 +472,13 @@ export function makefileFor(meta) {
 
 CC ?= cc
 CFLAGS ?= -std=gnu11 -Wall -Wextra -g
+# The website's C library (musl) declares the POSIX and Linux functions
+# without any feature macro; this does the same for glibc, even when
+# CFLAGS picks a strict standard such as -std=c11.
+override CPPFLAGS += -D_GNU_SOURCE
 LDLIBS = -pthread
 # Seconds each test may run before it counts as hung (the website uses the same limit).
-LADDER_TIMEOUT ?= ${Math.max(5, Math.round(meta.timeout_seconds / 2))}
+LADDER_TIMEOUT ?= ${perTestSeconds(meta)}
 export LADDER_TIMEOUT
 
 SOLUTION = ${meta.files.solution}
@@ -473,13 +493,13 @@ test: $(BIN)
 \t./$(BIN)
 
 $(BIN): $(DEPS)
-\t$(CC) $(CFLAGS) -o $@ $(TESTS) $(SOLUTION) $(LDLIBS)
+\t$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ $(TESTS) $(SOLUTION) $(LDLIBS)
 
 sanitize: $(BIN)-sanitize
 \t./$(BIN)-sanitize
 
 $(BIN)-sanitize: $(DEPS)
-\t$(CC) $(CFLAGS) -fsanitize=address,undefined -fno-omit-frame-pointer -o $@ $(TESTS) $(SOLUTION) $(LDLIBS)
+\t$(CC) $(CPPFLAGS) $(CFLAGS) -fsanitize=address,undefined -fno-omit-frame-pointer -o $@ $(TESTS) $(SOLUTION) $(LDLIBS)
 
 clean:
 \trm -f $(BIN) $(BIN)-sanitize
@@ -502,7 +522,7 @@ make test
 This compiles your \`${meta.files.solution}\` together with the tests in \`${meta.files.test}\` and runs them. Each test runs in its own process, inside a fresh temporary directory. A failing test shows the line of the test file, what it expected and what your code did. Warnings about leaked file descriptors or child processes that were never waited for do not fail a test, but fix them anyway: they are real bugs.
 
 - \`make sanitize\` runs the tests with AddressSanitizer and UndefinedBehaviorSanitizer, which catch memory errors the tests alone can miss.
-- \`LADDER_ONLY=${first} ./${bin}\` runs a single test (after \`make\`).
+- \`LADDER_ONLY=${first} ./${bin}\` runs only that test (after \`make\`); the summary then counts just that one, so run \`make test\` without \`LADDER_ONLY\` set before you call the exercise done.
 - \`make clean\` removes the compiled test programs.
 
 Edit only \`${meta.files.solution}\`. The header, the tests and \`ladder.h\` are the same files the website uses. The website compiles with TinyCC and musl, so if a solution passes in one place but not the other, look for undefined behavior (\`make sanitize\` helps).
@@ -623,6 +643,78 @@ function missingMentorPlugin(root, warn) {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Third-party licenses
+
+const LICENSE_FILE_RE = /^(licen[cs]e|copying|copyright|notice)(\.(md|txt|markdown))?$/i;
+
+/** The directory of the npm package that holds `file`, or null. */
+function packageDirOf(file) {
+  let dir = path.dirname(file);
+  while (dir.includes(`${path.sep}node_modules${path.sep}`)) {
+    const pj = path.join(dir, 'package.json');
+    if (fs.existsSync(pj)) {
+      try {
+        if (JSON.parse(fs.readFileSync(pj, 'utf8')).name) return dir;
+      } catch {
+        // not the package root (or a broken file): keep looking
+      }
+    }
+    dir = path.dirname(dir);
+  }
+  return null;
+}
+
+/**
+ * The npm packages bundled into the given esbuild metafile inputs:
+ * [{name, version, license, homepage, files: [[file name, text]]}],
+ * sorted by name. `cwd` is the directory the input paths are relative to.
+ */
+export function bundledPackages(inputs, cwd = process.cwd()) {
+  const dirs = new Set();
+  for (const input of inputs) {
+    const dir = packageDirOf(path.resolve(cwd, input));
+    if (dir) dirs.add(dir);
+  }
+  const packages = [];
+  for (const dir of dirs) {
+    const pj = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
+    const files = fs.readdirSync(dir)
+      .filter((f) => LICENSE_FILE_RE.test(f) && fs.statSync(path.join(dir, f)).isFile())
+      .sort()
+      .map((f) => [f, fs.readFileSync(path.join(dir, f), 'utf8')]);
+    const repo = typeof pj.repository === 'string' ? pj.repository : pj.repository?.url;
+    packages.push({
+      name: pj.name,
+      version: pj.version ?? '',
+      license: typeof pj.license === 'string' ? pj.license : pj.license?.type ?? 'unknown',
+      homepage: pj.homepage || (repo ? repo.replace(/^git\+/, '').replace(/\.git$/, '') : ''),
+      files,
+    });
+  }
+  return packages.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+}
+
+/** dist/THIRD_PARTY_LICENSES.txt from bundledPackages(). */
+export function thirdPartyLicenses(packages) {
+  const rule = '-'.repeat(72);
+  let out = `Third-party software in CodeLadder's JavaScript bundles
+
+CodeLadder itself is MIT-licensed. Its scripts (app.js, vm-worker.js)
+include the npm packages below, each under its own license, reproduced
+here. The Linux guest the site runs (linux/) lists its components, their
+licenses and their source in linux/SOURCES.md, with the license texts in
+linux/licenses/.
+
+${packages.map((p) => `- ${p.name} ${p.version} (${p.license})`).join('\n')}
+`;
+  for (const p of packages) {
+    out += `\n${rule}\n${p.name} ${p.version}\nLicense: ${p.license}${p.homepage ? `\n${p.homepage}` : ''}\n`;
+    for (const [name, text] of p.files) out += `\n--- ${name}\n\n${text.replace(/\s*$/, '')}\n`;
+  }
+  return out;
+}
+
 const log = {
   info: (msg) => console.log(msg),
   warn: (msg) => console.warn(`warning: ${msg}`),
@@ -646,14 +738,18 @@ export async function buildAll({
   fs.mkdirSync(outDir, { recursive: true });
 
   const vendorLinux = path.join(root, 'vendor', 'linux');
+  const workerSrc = path.join(root, 'src', 'vm', 'worker.js');
   const hasLinux = fs.existsSync(vendorLinux);
+  const hasWorker = fs.existsSync(workerSrc);
+  if (!allowMissing && !hasLinux) throw new BuildError('vendor/linux/ does not exist: the site could not boot Linux');
+  if (!allowMissing && !hasWorker) throw new BuildError('src/vm/worker.js does not exist: the site could not run Linux');
+
   const linuxVersion = hasLinux ? hashTree(vendorLinux) : 'none';
   if (hasLinux) copyDir(vendorLinux, path.join(outDir, 'linux'));
   else say.warn('vendor/linux/ does not exist: the site will build, but cannot boot Linux');
 
   const entries = [{ in: path.join(root, 'src', 'main.js'), out: 'app' }];
-  const workerSrc = path.join(root, 'src', 'vm', 'worker.js');
-  if (fs.existsSync(workerSrc)) entries.push({ in: workerSrc, out: 'vm-worker' });
+  if (hasWorker) entries.push({ in: workerSrc, out: 'vm-worker' });
   else say.warn('src/vm/worker.js does not exist yet: dist/vm-worker.js was not built');
 
   const warned = new Set();
@@ -662,7 +758,7 @@ export async function buildAll({
     __LINUX_VERSION__: JSON.stringify(linuxVersion),
     __SITE_URL__: JSON.stringify(siteUrl),
   };
-  await esbuild.build({
+  const bundled = await esbuild.build({
     entryPoints: entries,
     outdir: outDir,
     bundle: true,
@@ -672,11 +768,22 @@ export async function buildAll({
     target: ['es2022'],
     platform: 'browser',
     legalComments: 'linked',
+    metafile: true,
     logLevel: quiet ? 'silent' : 'warning',
     define,
     plugins: allowMissing ? [missingMentorPlugin(root, (m) => warned.add(m))] : [],
   });
   for (const m of warned) say.warn(m);
+  // The bundled npm packages carry no license comments for legalComments
+  // to collect, so their license files are gathered here.
+  const packages = bundledPackages(Object.keys(bundled.metafile.inputs));
+  const unlicensed = packages.filter((p) => p.files.length === 0).map((p) => p.name);
+  if (unlicensed.length) {
+    const msg = `no license file found in the bundled package(s) ${unlicensed.join(', ')}`;
+    if (!allowMissing) throw new BuildError(msg);
+    say.warn(msg);
+  }
+  fs.writeFileSync(path.join(outDir, 'THIRD_PARTY_LICENSES.txt'), thirdPartyLicenses(packages));
   await esbuild.build({
     entryPoints: [{ in: path.join(root, 'src', 'styles.css'), out: 'styles' }],
     outdir: outDir,
@@ -702,10 +809,19 @@ export async function buildAll({
   return { buildId, linuxVersion, count, warnings };
 }
 
+/** allowMissing for the command line (see the top of this file). */
+export function allowMissingFrom(flags, env = process.env) {
+  if (flags.has('--strict') || env.CODELADDER_STRICT === '1' || env.CODELADDER_ALLOW_MISSING === '0') return false;
+  if (flags.has('--allow-missing') || env.CODELADDER_ALLOW_MISSING === '1') return true;
+  return ALLOW_MISSING_DEFAULT;
+}
+
 async function main(argv) {
+  const known = new Set(['--dev', '--strict', '--allow-missing']);
+  const unknown = argv.filter((a) => !known.has(a));
+  if (unknown.length) throw new BuildError(`unknown argument ${unknown.join(' ')} (known: ${[...known].join(', ')})`);
   const flags = new Set(argv);
-  const strict = flags.has('--strict') || process.env.CODELADDER_STRICT === '1' || process.env.CODELADDER_ALLOW_MISSING === '0';
-  await buildAll({ dev: flags.has('--dev'), allowMissing: strict ? false : ALLOW_MISSING_DEFAULT });
+  await buildAll({ dev: flags.has('--dev'), allowMissing: allowMissingFrom(flags) });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {

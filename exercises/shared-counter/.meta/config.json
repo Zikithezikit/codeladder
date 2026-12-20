@@ -3,8 +3,8 @@
   "title": "A Counter Shared Between Processes",
   "unit": "ipc",
   "difficulty": 3,
-  "concepts": ["mmap(MAP_SHARED | MAP_ANONYMOUS)", "memory shared across fork()", "process-shared semaphore", "race conditions", "munmap()"],
-  "syscalls": ["mmap", "munmap", "fork", "futex"],
+  "concepts": ["mmap(MAP_SHARED | MAP_ANONYMOUS)", "memory shared with child processes", "process-shared semaphore", "race conditions", "munmap()"],
+  "syscalls": ["mmap", "sem_init", "sem_wait", "sem_post", "sem_destroy", "munmap"],
   "files": {
     "solution": "shared_counter.c",
     "header": "shared_counter.h",

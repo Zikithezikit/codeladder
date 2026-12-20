@@ -1,0 +1,121 @@
+// src/vm/worker.js in a Node worker thread, with a stand-in for the
+// emscripten module (vendor/linux/tinyemu.js) that records what the worker
+// asks of it. tools/vm_smoke.mjs runs the worker against the real emulator.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Worker } from 'node:worker_threads';
+
+const WORKER = new URL('../src/vm/worker.js', import.meta.url).href;
+
+// The stand-in module: reports the options it was given and the arguments
+// of vm_start, then has TinyEMU download a guest file through the
+// worker's fetch hook.
+const FAKE_EMULATOR = `
+export default async function createTinyEMU(opts) {
+  const report = (what) => opts.print(JSON.stringify(what));
+  const M = {
+    stringToNewUTF8: (s) => s,
+    _free() {},
+    _vm_run_slice: () => 50,
+    _vm_start(cfg, memoryMB, cmdline) {
+      const file = opts.resolveURL(new URL('rootfs/files/0000000000000034', cfg).href);
+      report({ cfg, memoryMB, cmdline, file, wasm: opts.locateFile('tinyemu.wasm') });
+      opts.fetch(file).then((r) => report({ fetched: r.status }));
+    },
+  };
+  return M;
+}`;
+const MODULE_URL = `data:text/javascript,${encodeURIComponent(FAKE_EMULATOR)}`;
+
+// Runs worker.js as a Web Worker would, with __LINUX_VERSION__ defined as
+// tools/build.mjs does (or not at all) and a fetch() that answers like the
+// service worker (src/sw.js) for a request of another Linux build.
+const BOOTSTRAP = `
+const { parentPort, workerData } = require('node:worker_threads');
+globalThis.self = globalThis;
+if (workerData.version !== null) globalThis.__LINUX_VERSION__ = workerData.version;
+globalThis.fetch = async (url) => {
+  if (String(url).endsWith('tinyemu.wasm')) return new Response('not wasm', { status: 404 });
+  if (workerData.stale) {
+    return new Response('gone', { status: 409, headers: { 'X-CodeLadder-Stale-Linux': '1' } });
+  }
+  return new Response('file');
+};
+self.postMessage = (msg) => parentPort.postMessage(msg);
+parentPort.on('message', (data) => self.onmessage({ data }));
+import(workerData.url).then(() => parentPort.postMessage({ type: 'loaded' }));
+`;
+
+/** Start the worker; resolves with the messages it sent once `until` matches one. */
+function runWorker({ version = null, stale = false }, until) {
+  const thread = new Worker(BOOTSTRAP, { eval: true, workerData: { url: WORKER, version, stale } });
+  const messages = [];
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`timed out: ${JSON.stringify(messages)}`)), 5000);
+    thread.on('error', reject);
+    thread.on('message', (msg) => {
+      if (msg.type === 'loaded') {
+        thread.postMessage({ type: 'start', base: 'http://site.test/linux/', moduleUrl: MODULE_URL, memoryMB: 64 });
+        return;
+      }
+      messages.push(msg);
+      if (until(msg)) {
+        clearTimeout(timer);
+        thread.terminate();
+        resolve(messages);
+      }
+    });
+  });
+}
+
+const reports = (messages) =>
+  messages.filter((m) => m.type === 'log' && m.text.startsWith('{')).map((m) => JSON.parse(m.text));
+
+test('the kernel command line gets noirqdebug; files are untagged without a Linux version', async () => {
+  const messages = await runWorker({}, (m) => m.type === 'log' && m.text.includes('fetched'));
+  const [start, fetched] = reports(messages);
+  assert.equal(start.cmdline, 'noirqdebug');
+  assert.equal(start.memoryMB, 64);
+  assert.equal(start.cfg, 'http://site.test/linux/vm.cfg');
+  assert.equal(start.file, 'http://site.test/linux/rootfs/files/0000000000000034');
+  assert.equal(start.wasm, 'http://site.test/linux/tinyemu.wasm');
+  assert.equal(fetched.fetched, 200);
+  assert.ok(!messages.some((m) => m.type === 'fatal'));
+});
+
+test('a bundled worker tags every guest file with its Linux version', async () => {
+  const messages = await runWorker({ version: 'abc123' }, (m) => m.type === 'log' && m.text.includes('fetched'));
+  const [start] = reports(messages);
+  // vm.cfg itself goes through resolveURL when TinyEMU fetches it.
+  assert.equal(start.cfg, 'http://site.test/linux/vm.cfg');
+  assert.equal(start.file, 'http://site.test/linux/rootfs/files/0000000000000034?v=abc123');
+  assert.equal(start.wasm, 'http://site.test/linux/tinyemu.wasm?v=abc123');
+});
+
+test('a "different Linux build" answer stops the emulator with stale: true', async () => {
+  const messages = await runWorker({ version: 'abc123', stale: true }, (m) => m.type === 'fatal');
+  const fatal = messages.at(-1);
+  assert.equal(fatal.stale, true);
+  assert.match(fatal.message, /site was updated/);
+});
+
+test('other fatal errors are not stale', async () => {
+  // The stand-in's wasm download fails; drop the module override so the
+  // worker fetches tinyemu.wasm itself.
+  const thread = new Worker(BOOTSTRAP, { eval: true, workerData: { url: WORKER, version: null, stale: false } });
+  const fatal = await new Promise((resolve, reject) => {
+    thread.on('error', reject);
+    thread.on('message', (msg) => {
+      if (msg.type === 'loaded') {
+        const mod = `data:text/javascript,${encodeURIComponent(
+          'export default (opts) => new Promise(() => opts.instantiateWasm({}, () => {}));')}`;
+        thread.postMessage({ type: 'start', base: 'http://site.test/linux/', moduleUrl: mod });
+      } else if (msg.type === 'fatal') {
+        resolve(msg);
+      }
+    });
+  });
+  thread.terminate();
+  assert.equal(fatal.stale, false);
+  assert.match(fatal.message, /tinyemu.wasm: HTTP 404/);
+});

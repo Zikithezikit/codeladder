@@ -1,6 +1,6 @@
 {
   "slug": "read-with-timeout",
-  "title": "Read With a Timeout",
+  "title": "Read with a Timeout",
   "unit": "signals",
   "difficulty": 2,
   "concepts": ["poll()", "timeouts", "EINTR", "CLOCK_MONOTONIC", "end of file", "ETIMEDOUT"],

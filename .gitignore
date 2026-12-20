@@ -5,3 +5,4 @@ dist/
 *.wasm.tmp
 .DS_Store
 image/out/
+tools/__pycache__/

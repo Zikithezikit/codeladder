@@ -38,13 +38,18 @@ export const RULES = {
         pipe: '`pipe()` returns -1 when it fails (for example too many open files), leaving the descriptor array uninitialized; reading or writing those garbage numbers then fails in confusing ways.',
         malloc: 'Allocation can fail and return NULL; without keeping the pointer you also cannot free the memory.',
         pthread_create: '`pthread_create()` returns 0 or an error number. If it fails, no thread runs, and joining the uninitialized `pthread_t` is undefined.',
+        mmap: '`mmap()` returns the address of the new mapping, or `MAP_FAILED` (not NULL) when it fails. Ignoring it, a failed mapping goes unnoticed until the first access to the memory crashes.',
       }[name];
       return (what || `${q(name + '()')} reports failure through its return value (-1, or NULL for pointers), and for calls that create a descriptor or object the return value is the only way to get it. ` +
         'Ignoring it means the error goes unnoticed and later calls fail in confusing ways.');
     },
-    fix: ({ name = 'open' } = {}) => (name === 'fork'
-      ? 'Store the result: `pid_t pid = fork();` then handle `-1` (failure), `0` (the child) and the parent case.'
-      : `Store the result and check it, for example \`if (${name === 'pthread_create' ? 'pthread_create(...) != 0' : `${name}(...) == ${/^(malloc|calloc|realloc|strdup|opendir|fdopendir|fopen|fdopen)$/.test(name) ? 'NULL' : '-1'}`}) { /* clean up, return -1 */ }\`.`),
+    fix: ({ name = 'open' } = {}) => {
+      if (name === 'fork') return 'Store the result: `pid_t pid = fork();` then handle `-1` (failure), `0` (the child) and the parent case.';
+      if (name === 'mmap') return 'Store the result and check it against `MAP_FAILED`: `void *p = mmap(...); if (p == MAP_FAILED) { /* clean up, return -1 */ }`.';
+      const test = name === 'pthread_create' ? 'pthread_create(...) != 0'
+        : `${name}(...) == ${/^(malloc|calloc|realloc|strdup|opendir|fdopendir|fopen|fdopen)$/.test(name) ? 'NULL' : '-1'}`;
+      return `Store the result and check it, for example \`if (${test}) { /* clean up, return -1 */ }\`.`;
+    },
   },
   'write-result-ignored': {
     severity: 'info',
@@ -53,6 +58,14 @@ export const RULES = {
       `${q(name + '()')} may write fewer bytes than asked for (a partial write: pipes, sockets and signals make this happen) or fail with -1. ` +
       'Ignoring the result, a short or failed write silently loses data.',
     fix: 'Check the result, and loop until every byte is written: advance the buffer pointer by the returned count and retry after `EINTR`.',
+  },
+  'partial-write-ignored': {
+    severity: 'info',
+    title: 'A partial write is treated as success',
+    explanation: ({ name = 'write' } = {}) =>
+      `${q(name + '()')} returns how many bytes it wrote, but this code only checks the result for -1. ` +
+      'A write can transfer fewer bytes than asked for (a partial write: a full pipe or socket buffer, a signal, a full disk), and then the rest of the data is silently lost.',
+    fix: 'Compare the result with the count you passed, or write in a loop that advances the buffer by the returned count until every byte is written (retrying after `EINTR`).',
   },
   'single-read': {
     severity: 'info',
@@ -145,15 +158,20 @@ export const RULES = {
   },
   'pipe-end-not-closed': {
     severity: 'warning',
-    title: 'A pipe end is never closed',
-    explanation: ({ name = 'fds', end = '1' } = {}) =>
-      `After \`pipe(${name})\` and \`fork()\`, both processes have both ends. ` +
-      (end === 'both'
-        ? `Neither ${q(`${name}[0]`)} (the read end) nor ${q(`${name}[1]`)} (the write end) is ever closed in this function. `
-        : `${q(`${name}[${end}]`)} (the ${end === '1' ? 'write' : 'read'} end) is never closed in this function. `) +
-      (end !== '0'
-        ? 'A reader only sees end of file when every write end is closed, in every process, so a reader in this program can wait forever (a timeout), and the descriptor leaks.'
-        : 'The descriptor leaks, and a writer never gets `SIGPIPE`/`EPIPE` when the real reader stops, because this copy of the read end keeps the pipe open.'),
+    title: ({ who } = {}) => (who === 'parent' ? 'A pipe end is never closed in the parent' : 'A pipe end is never closed'),
+    explanation: ({ name = 'fds', end = '1', who } = {}) => {
+      const what = (e) => `${q(`${name}[${e}]`)} (the ${e === '1' ? 'write' : 'read'} end)`;
+      const closed = who === 'parent'
+        ? `${end === 'both' ? `The child closes ${what('0')} and ${what('1')}` : `The child closes ${what(end)}`}, but the parent never does: ` +
+          'each process has its own copy of every descriptor, and closing it in the child does not close the parent\'s copy. '
+        : (end === 'both'
+          ? `Neither ${what('0')} nor ${what('1')} is ever closed in this function. `
+          : `${what(end)} is never closed in this function. `);
+      return `After \`pipe(${name})\` and \`fork()\`, both processes have both ends. ` + closed +
+        (end !== '0'
+          ? 'A reader only sees end of file when every write end is closed, in every process, so a reader in this program can wait forever (a timeout), and the descriptor leaks.'
+          : 'The descriptor leaks, and a writer never gets `SIGPIPE`/`EPIPE` when the real reader stops, because this copy of the read end keeps the pipe open.');
+    },
     fix: 'In each process close the end it does not use right after `fork()`, and close the end it used when it is done with it.',
   },
   'raw-wait-status': {
@@ -343,5 +361,5 @@ export const RULES = {
 export function describeFinding(rule, ctx = {}) {
   const r = RULES[rule];
   const text = (x) => (typeof x === 'function' ? x(ctx) : x);
-  return { title: r.title, explanation: text(r.explanation), fix: text(r.fix) };
+  return { title: text(r.title), explanation: text(r.explanation), fix: text(r.fix) };
 }

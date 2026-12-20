@@ -10,6 +10,19 @@
 
 #include "count_lines.h"
 
+
+/* Checks a result saved earlier, so the test could clean up before
+ * asserting. ASSERT_SYSCALL sets errno to 0 before it evaluates its argument,
+ * so it would report errno 0 for a saved result; this reports the errno saved
+ * right after the call, under the call's own text. */
+#define ASSERT_SAVED_SYSCALL(result, saved_errno, call_text)                \
+    do {                                                                     \
+        if ((long long)(result) == -1) {                                     \
+            ladder_report_syscall(__LINE__, (call_text), (saved_errno));     \
+            return;                                                          \
+        }                                                                    \
+    } while (0)
+
 #define ASSERT_COUNTS(c, expected_lines, expected_words, expected_bytes) \
     do {                                                                 \
         ASSERT_EQ_INT((expected_lines), c.lines);                        \
@@ -90,12 +103,11 @@ static void test_counts_words_and_lines_across_buffer_boundaries(void) {
 static void test_counts_data_that_arrives_in_pieces(void) {
     static const char *pieces[] = {"hel", "lo wor", "ld\nlast li", "ne\n"};
     struct counts c = garbage();
-    int fds[2], status = 0, result;
+    int fds[2], status = 0, result, err;
     pid_t pid;
 
     ASSERT_SYSCALL(pipe(fds));
-    pid = fork();
-    ASSERT_SYSCALL(pid);
+    ASSERT_SYSCALL(pid = fork());
     if (pid == 0) {
         /* The writer: words and lines are split across separate writes. */
         struct timespec pause = {0, 20 * 1000 * 1000};
@@ -110,11 +122,13 @@ static void test_counts_data_that_arrives_in_pieces(void) {
         _exit(0);
     }
     close(fds[1]);
+    errno = 0;
     result = count_fd(fds[0], &c);
+    err = errno;
     close(fds[0]);
     waitpid(pid, &status, 0);
 
-    ASSERT_SYSCALL(result);
+    ASSERT_SAVED_SYSCALL(result, err, "count_fd(fds[0], &c)");
     ASSERT_COUNTS(c, 2, 4, 22);
 }
 
@@ -161,8 +175,8 @@ static void test_count_file_closes_its_descriptor(void) {
 
 static void test_count_fd_fails_with_ebadf_on_a_closed_descriptor(void) {
     struct counts c = garbage();
-    int fd = open("/dev/null", O_RDONLY);
-    ASSERT_SYSCALL(fd);
+    int fd;
+    ASSERT_SYSCALL(fd = open("/dev/null", O_RDONLY));
     ASSERT_SYSCALL(close(fd));
     ASSERT_ERRNO(count_fd(fd, &c), EBADF);
 }

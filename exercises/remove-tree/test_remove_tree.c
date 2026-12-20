@@ -9,6 +9,19 @@
 
 #include "remove_tree.h"
 
+
+/* Checks a result saved earlier, so the test could clean up before
+ * asserting. ASSERT_SYSCALL sets errno to 0 before it evaluates its argument,
+ * so it would report errno 0 for a saved result; this reports the errno saved
+ * right after the call, under the call's own text. */
+#define ASSERT_SAVED_SYSCALL(result, saved_errno, call_text)                \
+    do {                                                                     \
+        if ((long long)(result) == -1) {                                     \
+            ladder_report_syscall(__LINE__, (call_text), (saved_errno));     \
+            return;                                                          \
+        }                                                                    \
+    } while (0)
+
 static int exists(const char *path) {
     struct stat st;
     return lstat(path, &st) == 0;
@@ -126,23 +139,29 @@ static void test_stops_at_the_first_error(void) {
 
 static void test_closes_every_directory_it_opens(void) {
     struct rlimit old, low;
-    int i, r = 0;
+    int i, r = 0, err = 0;
+    const char *last_call = "";
     /* With at most 32 descriptors, 50 calls that each leak one must fail. */
     ASSERT_SYSCALL(getrlimit(RLIMIT_NOFILE, &old));
     low = old;
     low.rlim_cur = 32;
     ASSERT_SYSCALL(setrlimit(RLIMIT_NOFILE, &low));
     for (i = 0; i < 50 && r == 0; ++i) {
+        last_call = "mkdir(\"t\", 0755)";
         r = mkdir("t", 0755);
         if (r == 0) {
+            last_call = "mkdir(\"t/sub\", 0755)";
             r = mkdir("t/sub", 0755);
         }
         if (r == 0) {
+            last_call = "remove_tree(\"t\")";
+            errno = 0;
             r = remove_tree("t");
         }
+        err = errno;
     }
     setrlimit(RLIMIT_NOFILE, &old);
-    ASSERT_SYSCALL(r);
+    ASSERT_SAVED_SYSCALL(r, err, last_call);
     ASSERT_FALSE(exists("t"));
 }
 

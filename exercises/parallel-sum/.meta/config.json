@@ -4,7 +4,7 @@
   "unit": "threads",
   "difficulty": 2,
   "concepts": ["pthread_create()", "pthread_join()", "passing arguments to a thread", "splitting work", "error numbers from pthread functions"],
-  "syscalls": ["clone", "futex"],
+  "syscalls": ["pthread_create", "pthread_join"],
   "files": {
     "solution": "parallel_sum.c",
     "header": "parallel_sum.h",

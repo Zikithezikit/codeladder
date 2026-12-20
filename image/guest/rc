@@ -1,6 +1,8 @@
 #!/bin/sh
-# System setup for the CodeLadder guest. The root filesystem is a read-only
-# 9p mount served by the page; everything writable lives in tmpfs.
+# System setup for the CodeLadder guest. The root filesystem is a 9p mount
+# served by the page (read-write, so the page can import job archives into
+# /tmp); job work happens in tmpfs (/work), and the agent removes anything a
+# job leaves in /tmp, /var/tmp, /dev/shm or /home/student.
 mount -t proc proc /proc
 mount -t sysfs sysfs /sys
 mount -t devtmpfs devtmpfs /dev 2>/dev/null

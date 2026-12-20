@@ -4,14 +4,18 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import {
+  VM_UNAVAILABLE_TEXT,
   downloadUrl,
   failureText,
   formatBytes,
+  inPageAnchor,
   localCommand,
   parseRoute,
   siteBase,
+  storageProblemText,
   summaryText,
   tidyPath,
+  vmErrorText,
   vmStatusText,
   warningText,
 } from '../src/ui/format.js';
@@ -31,6 +35,19 @@ describe('routes', () => {
   test('anything else is not found', () => {
     for (const hash of ['#/ex/', '#/ex/Copy_File', '#/ex/a/b', '#/ex/%E0%A4%A', '#/nope', '#/about/x']) {
       assert.equal(parseRoute(hash).name, 'not-found', hash);
+    }
+  });
+});
+
+describe('in-page links', () => {
+  test('the skip link and other in-page anchors are not navigation', () => {
+    assert.equal(inPageAnchor('#main'), 'main');
+    assert.equal(inPageAnchor('#errors-and-errno'), 'errors-and-errno');
+    assert.equal(inPageAnchor('#caf%C3%A9'), 'café');
+  });
+  test('app routes are not anchors', () => {
+    for (const hash of ['', '#', '#/', '#/ex/copy-file', '#/about', 'main', null, undefined, '#%E0%A4%A']) {
+      assert.equal(inPageAnchor(hash), null, String(hash));
     }
   });
 });
@@ -71,6 +88,56 @@ describe('summaries', () => {
     assert.match(summaryText({ status: 'timeout', summary: { passed: 1, total: 9 } }, { timeoutSeconds: 10 }).text, /after 10 seconds/);
     assert.equal(summaryText({ status: 'crashed', error: 'Linux stopped responding and was restarted.', summary: {} }).kind, 'error');
     assert.equal(summaryText({ status: 'internal-error' }).kind, 'error');
+  });
+});
+
+describe('Linux errors', () => {
+  const complete = (text) => {
+    assert.match(text, /^[A-Z]/, text);
+    assert.match(text, /[.!?]$/, text);
+    assert.doesNotMatch(text, /[a-z0-9] [A-Z][a-z]+ the tests again/, text); // no missing period before the advice
+  };
+  test('client errors become complete sentences with advice', () => {
+    const cases = [
+      ['the emulator stopped: Failed to fetch', /could not be downloaded.*connection/],
+      ['the emulator stopped: NetworkError when attempting to fetch resource.', /could not be downloaded/],
+      ['the emulator stopped: tinyemu.wasm: HTTP 404', /could not be downloaded/],
+      ['the emulator stopped: WebAssembly is not defined', /does not allow WebAssembly/],
+      ['the emulator stopped: CompileError: WebAssembly.instantiate(): out of memory', /WebAssembly/],
+      ['Linux did not finish booting in time', /^Linux did not finish booting in time\. Run the tests again/],
+      ['cannot start the VM worker: SecurityError', /background worker/],
+      ['the VM worker failed: oops', /^The Linux emulator stopped unexpectedly \(oops\)\. It is not your code/],
+      ['the emulator stopped: abort(42)', /^The Linux emulator stopped unexpectedly \(abort\(42\)\)/],
+      ['Linux stopped responding and was restarted.', /^Linux stopped responding and was restarted\. Run the tests again\.$/],
+      ['the guest went away', /^The guest went away\. Run the tests again\.$/],
+      ['', /not your code/],
+    ];
+    for (const [error, re] of cases) {
+      const text = vmErrorText(error);
+      assert.match(text, re, error);
+      complete(text);
+    }
+  });
+  test('the crashed summary uses them', () => {
+    const r = summaryText({ status: 'crashed', error: 'the emulator stopped: Failed to fetch', summary: { passed: 0, total: 9 } });
+    assert.equal(r.kind, 'error');
+    assert.match(r.text, /^Linux could not start because its files could not be downloaded\./);
+    assert.equal(summaryText({ status: 'crashed', error: VM_UNAVAILABLE_TEXT, summary: {} }).text, VM_UNAVAILABLE_TEXT);
+    complete(VM_UNAVAILABLE_TEXT);
+  });
+  test('the chip names the unavailable state', () => {
+    assert.match(vmStatusText('unavailable'), /not available in this browser/);
+  });
+});
+
+describe('storage problems', () => {
+  test('each kind has a message, and none means no message', () => {
+    assert.equal(storageProblemText(null), null);
+    assert.equal(storageProblemText({ kind: 'other' }), null);
+    assert.match(storageProblemText({ kind: 'newer' }), /newer version.*Reload/);
+    assert.match(storageProblemText({ kind: 'unsaved' }), /Export your progress/);
+    assert.match(storageProblemText({ kind: 'corrupt', backupKey: 'codeladder:v1:unreadable:x' }), /codeladder:v1:unreadable:x/);
+    assert.doesNotMatch(storageProblemText({ kind: 'corrupt', backupKey: null }), /copy/);
   });
 });
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { STORAGE_KEY, createProgress, mergeEntry, validateData } from '../src/progress.js';
+import { STORAGE_KEY, createProgress, mergeEntry, syncEntry, validateData } from '../src/progress.js';
 
 class MemoryStorage {
   constructor(initial = {}) {
@@ -157,7 +157,7 @@ describe('export and import', () => {
 
     const b = make();
     const res = b.importJSON(text);
-    assert.deepEqual(res, { added: 2, updated: 0, skipped: 0 });
+    assert.deepEqual(res, { added: 2, updated: 0, skipped: 0, saved: true });
     assert.equal(b.status('leap'), 'passed');
     assert.equal(b.getCode('leap'), 'bool leap_year(int y) { return y % 4 == 0; }');
     assert.equal(b.status('darts'), 'started');
@@ -224,5 +224,162 @@ describe('export and import', () => {
     const { data, skipped } = validateData({ version: 1, exercises: { leap: { status: 'started', code: big } } });
     assert.equal(skipped, 1);
     assert.deepEqual(data.exercises, {});
+  });
+});
+
+describe('progress shared between tabs', () => {
+  test('a stale tab does not overwrite what another tab saved', () => {
+    const storage = new MemoryStorage();
+    const tabB = make(storage); // opened first, never reloaded
+    const tabA = make(storage);
+    tabA.saveCode('copy-file', 'int main(void) { return 0; }');
+    tabA.recordRun('copy-file', true);
+    clock += 1000;
+    tabB.saveCode('append-log', 'x');
+    tabB.flush();
+    assert.deepEqual(Object.keys(stored(storage).exercises).sort(), ['append-log', 'copy-file']);
+    const fresh = make(storage);
+    assert.equal(fresh.status('copy-file'), 'passed');
+    assert.equal(fresh.getCode('copy-file'), 'int main(void) { return 0; }');
+    assert.equal(fresh.getCode('append-log'), 'x');
+    // The stale tab now knows about the other tab's work too.
+    assert.equal(tabB.status('copy-file'), 'passed');
+  });
+
+  test('the most recently changed code wins, and a reset is not undone', () => {
+    const storage = new MemoryStorage();
+    const tabA = make(storage);
+    const tabB = make(storage);
+    tabA.saveCode('leap', 'old');
+    tabA.flush();
+    clock += 1000;
+    tabB.sync();
+    tabB.clearCode('leap');
+    assert.equal(stored(storage).exercises.leap.code, undefined);
+    clock += 1000;
+    tabA.recordRun('darts', false); // tabA still has the old code in memory
+    assert.equal(stored(storage).exercises.leap.code, undefined);
+    assert.equal(tabA.getCode('leap'), undefined);
+    clock += 1000;
+    tabA.saveCode('leap', 'newest');
+    tabA.flush();
+    tabB.sync();
+    assert.equal(tabB.getCode('leap'), 'newest');
+  });
+
+  test('sync() pulls in other tabs\' changes and notifies subscribers', () => {
+    const storage = new MemoryStorage();
+    const tabA = make(storage);
+    const tabB = make(storage);
+    const seen = [];
+    tabB.subscribe((slug) => seen.push(slug));
+    assert.equal(tabB.sync(), false);
+    tabA.recordRun('leap', true);
+    assert.equal(tabB.status('leap'), 'not-started');
+    assert.equal(tabB.sync(), true);
+    assert.equal(tabB.status('leap'), 'passed');
+    assert.deepEqual(seen, [null]);
+  });
+
+  test('syncEntry keeps the better status and the newer code', () => {
+    const mine = { code: 'a', status: 'started', passedAt: null, runs: 3, updatedAt: '2026-01-02T00:00:00Z' };
+    const theirs = { status: 'passed', passedAt: '2026-01-01T00:00:00Z', runs: 1, updatedAt: '2026-01-03T00:00:00Z' };
+    const merged = syncEntry(mine, theirs);
+    assert.equal(merged.status, 'passed');
+    assert.equal(merged.runs, 3);
+    assert.equal('code' in merged, false);
+    assert.equal(syncEntry(theirs, mine).code, undefined);
+    assert.equal(syncEntry({ ...mine, updatedAt: '2026-01-04T00:00:00Z' }, theirs).code, 'a');
+  });
+});
+
+describe('stored progress this build cannot use', () => {
+  test('a document from a newer version is never overwritten', () => {
+    const raw = JSON.stringify({ version: 2, exercises: { 'copy-file': { code: 'mine', status: 'passed' } } });
+    const storage = new MemoryStorage({ [STORAGE_KEY]: raw });
+    const p = make(storage);
+    assert.deepEqual(p.problem(), { kind: 'newer' });
+    p.saveCode('append-log', 'x');
+    assert.equal(p.flush(), false);
+    p.recordRun('append-log', true);
+    assert.equal(storage.getItem(STORAGE_KEY), raw);
+    // This session still works in memory.
+    assert.equal(p.status('append-log'), 'passed');
+  });
+
+  test('a newer version written by another tab stops this tab from writing', () => {
+    const storage = new MemoryStorage();
+    const p = make(storage);
+    p.recordRun('leap', false);
+    const raw = JSON.stringify({ version: 3, exercises: {} });
+    storage.setItem(STORAGE_KEY, raw);
+    const seen = [];
+    p.subscribe((slug) => seen.push(slug));
+    p.sync();
+    assert.deepEqual(p.problem(), { kind: 'newer' });
+    assert.deepEqual(seen, [null]);
+    p.recordRun('leap', true);
+    assert.equal(storage.getItem(STORAGE_KEY), raw);
+  });
+
+  test('an unreadable document is backed up before anything is written', () => {
+    const storage = new MemoryStorage({ [STORAGE_KEY]: '{not json' });
+    const p = make(storage);
+    const problem = p.problem();
+    assert.equal(problem.kind, 'corrupt');
+    assert.match(problem.backupKey, /^codeladder:v1:unreadable:/);
+    assert.equal(storage.getItem(problem.backupKey), '{not json');
+    p.recordRun('leap', true);
+    assert.equal(stored(storage).exercises.leap.status, 'passed');
+    assert.equal(storage.getItem(problem.backupKey), '{not json');
+    assert.equal([...storage.map.keys()].filter((k) => k.includes('unreadable')).length, 1);
+  });
+});
+
+describe('failed writes', () => {
+  class FullStorage extends MemoryStorage {
+    constructor(limit) {
+      super();
+      this.limit = limit;
+    }
+    setItem(k, v) {
+      const size = [...this.map].reduce((n, [key, val]) => n + (key === k ? 0 : val.length), 0);
+      if (size + String(v).length > this.limit) throw new Error('QuotaExceededError');
+      super.setItem(k, v);
+    }
+  }
+
+  test('a write that does not fit is reported, and clears once a write succeeds', () => {
+    const storage = new FullStorage(2000);
+    const p = make(storage);
+    assert.equal(p.persistent, true);
+    const seen = [];
+    p.subscribe((slug) => seen.push(slug));
+    const big = JSON.stringify({ version: 1, exercises: { big: { code: 'x'.repeat(3000), status: 'started' } } });
+    const res = p.importJSON(big);
+    assert.equal(res.added, 1);
+    assert.equal(res.saved, false);
+    assert.deepEqual(p.problem(), { kind: 'unsaved' });
+    assert.ok(seen.includes(null));
+    p.recordRun('leap', true);
+    assert.equal(storage.getItem(STORAGE_KEY), null);
+    p.clearCode('big');
+    assert.equal(p.problem(), null);
+    assert.equal(stored(storage).exercises.leap.status, 'passed');
+  });
+});
+
+describe('slugs that are names of Object.prototype properties', () => {
+  test('constructor is an ordinary, unknown exercise', () => {
+    const p = make();
+    assert.equal(p.status('constructor'), 'not-started');
+    assert.equal(p.get('constructor'), null);
+    const res = p.importJSON(JSON.stringify({ version: 1, exercises: { constructor: { status: 'started' } } }));
+    assert.equal(res.added, 1);
+    assert.equal(res.updated, 0);
+    assert.equal(p.status('constructor'), 'started');
+    p.recordRun('constructor', true);
+    assert.equal(p.status('constructor'), 'passed');
+    assert.equal(typeof Object.prototype.constructor, 'function');
   });
 });

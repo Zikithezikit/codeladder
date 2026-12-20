@@ -41,9 +41,11 @@ exercises/<slug>/
 - `syscalls`: the functions the student calls, by their man-page names
   (`opendir`, `execvp`), not the kernel calls underneath (`getdents64`).
 - `difficulty`: 1 (easy) to 3 (hard).
-- `timeout_seconds`: wall-clock limit for the whole test run in the
-  browser guest (which is ~10-30x slower than a laptop). Per test the
-  harness allows half of it.
+- `timeout_seconds` (default 10): the time budget of a test run in the
+  browser guest (which is ~10-30x slower than a laptop). Each test may
+  run for half of it (at least 2 s) before it counts as hung; the job as
+  a whole gets `timeout_seconds` plus 15 s for compiling. See "Time
+  limits" in docs/ARCHITECTURE.md.
 - Optional `extra_files`: other files the tests need (e.g. a helper
   program source), relative to the exercise folder.
 

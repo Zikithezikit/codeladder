@@ -29,7 +29,7 @@ function fetchOnce(path, kind) {
 export async function loadIndex() {
   const index = await fetchOnce('exercises/index.json', 'json');
   if (!index.bySlug) {
-    index.bySlug = {};
+    index.bySlug = Object.create(null); // no inherited keys: #/ex/constructor is not an exercise
     for (const unit of index.units) for (const ex of unit.exercises) index.bySlug[ex.slug] = ex;
   }
   return index;

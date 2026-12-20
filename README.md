@@ -50,8 +50,16 @@ npm test                   # JavaScript unit tests
 npm run check              # every exercise: reference passes, stub fails cleanly (gcc + sanitizers)
 npm run vm:smoke -- --all  # every exercise in the browser's wasm Linux, headless in Node
 python3 tools/check_exercises.py --guest   # also in the native RISC-V guest (needs image/out, Docker)
-sh image/build.sh          # rebuild the Linux guest (Docker; pinned and reproducible)
+sh image/build.sh          # rebuild the Linux guest (Docker; versions pinned in image/packages.lock)
+sh image/build.sh sources  # pack the guest's complete corresponding source (see below)
 ```
+
+The guest's Alpine packages come from Alpine edge, which keeps only the
+newest revision of each package: once Alpine updates a pinned package,
+`sh image/build.sh` can no longer download it. The `sources` step saves
+the exact signed `.apk` files, and
+`sh image/build.sh --apk-dir=image/out/sources/apk` rebuilds the same
+guest from them, so keep that archive (see "Deploying").
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the site, the in-browser
   Linux, the runner and the mentor fit together.
@@ -59,12 +67,31 @@ sh image/build.sh          # rebuild the Linux guest (Docker; pinned and reprodu
 - [vendor/linux/SOURCES.md](vendor/linux/SOURCES.md): licenses and sources
   of the emulator, kernel and Linux userland.
 
+## Deploying
+
 The site is static and deploys to Cloudflare Pages from `main`
-(build command `npm run build`, output directory `dist`).
+(build command `npm run build`, output directory `dist`). The build is
+strict: it fails if an exercise, a mentor module, the VM worker or
+`vendor/linux/` is missing (`npm run build -- --allow-missing` makes a
+draft build that only warns).
+
+- Set `CODELADDER_SITE_URL` in the Pages build environment to the site's
+  address (default `https://codeladder.pages.dev`): it is written into
+  every downloaded exercise's README.
+- `vendor/linux/` contains GPL and LGPL software (the kernel, busybox,
+  TinyCC, strace, elfutils). Whenever a deploy serves a `vendor/linux/`
+  for the first time, keep its complete corresponding source available:
+  [vendor/linux/SOURCES.md](vendor/linux/SOURCES.md) links every upstream
+  source, and `sh image/build.sh sources` packs all of it into
+  `image/out/codeladder-linux-sources.tar` (about 200 MB), for example to
+  attach to a release of this repository.
 
 ## License
 
 MIT for CodeLadder itself (see [LICENSE](LICENSE)). The Linux guest in
 `vendor/linux/` bundles third-party software under its own licenses
 (TinyEMU: MIT; Linux: GPL-2.0; Alpine packages: various), listed with
-their sources in [vendor/linux/SOURCES.md](vendor/linux/SOURCES.md).
+their sources in [vendor/linux/SOURCES.md](vendor/linux/SOURCES.md) and
+with their license texts in `vendor/linux/licenses/`. The site's
+JavaScript bundles CodeMirror, Lezer and a few small helpers (all MIT);
+the build writes their license texts to `dist/THIRD_PARTY_LICENSES.txt`.

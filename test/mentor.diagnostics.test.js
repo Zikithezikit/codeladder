@@ -233,6 +233,19 @@ describe('TinyCC output (real messages from the guest)', () => {
     assert.match(one(tcc('sig_atomic')).hint.explanation, /pid_t|header/);
   });
 
+  test('the includes in the source sharpen missing-declaration hints', () => {
+    const out = "p.c: In function 'make_pipe':\n" +
+      "p.c:5:12: error: implicit declaration of function 'pipe2'; did you mean 'pipe'? [-Wimplicit-function-declaration]\n" +
+      '    5 |     return pipe2(fds, O_CLOEXEC);\n';
+    const src = '#include <fcntl.h>\n#include <unistd.h>\n\nint make_pipe(int fds[2]) {\n    return pipe2(fds, O_CLOEXEC);\n}\n';
+    const d = one(out, { sources: { 'p.c': src } });
+    assert.match(d.hint.title, /_GNU_SOURCE/);
+    assert.doesNotMatch(d.hint.explanation, /does not include/);
+    assert.match(one(out, { sources: { 'p.c': '#include <unistd.h>\n#define _GNU_SOURCE\n' + src } }).hint.explanation, /only after/);
+    assert.match(one(out, { sources: { 'p.c': src.replace('#include <unistd.h>\n', '') } }).hint.explanation, /does not include/);
+    assert.match(one(out).hint.fix, /#include <unistd\.h>/);
+  });
+
   test('sources are matched by file name, and a missing line is harmless', () => {
     const out = 'dir/struct_stat.c:2: error: initialization of incomplete type\n';
     assert.match(one(out, { sources: { 'struct_stat.c': source('struct_stat') } }).hint.fix, /sys\/stat\.h/);

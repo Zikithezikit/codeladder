@@ -69,6 +69,28 @@ static void test_stores_each_childs_code_at_its_index(void) {
     ASSERT_ERRNO(waitpid(-1, NULL, WNOHANG), ECHILD);
 }
 
+/* Append one byte to calls.txt for every call, whichever process makes it. */
+static int count_the_call(int index) {
+    int fd = open("calls.txt", O_WRONLY | O_CREAT | O_APPEND, 0644), ok;
+    if (fd == -1) {
+        return 99;
+    }
+    ok = write(fd, "x", 1) == 1;
+    close(fd);
+    return ok ? index : 99;
+}
+
+static void test_calls_work_once_in_each_child(void) {
+    int codes[4] = {-1, -1, -1, -1}, i;
+    int r = checked_run_children(4, count_the_call, codes);
+    ASSERT_EQ_INT(0, r);
+    for (i = 0; i < 4; ++i) {
+        ASSERT_EQ_INT(i, codes[i]);
+    }
+    /* One byte per child: work ran once in each child and never in the parent. */
+    ASSERT_FILE_EQ("calls.txt", "xxxx");
+}
+
 static void test_children_do_not_flush_the_parents_stdio_buffers(void) {
     int codes[3] = {-1, -1, -1}, r;
     FILE *log = fopen("log.txt", "w");
@@ -320,6 +342,8 @@ int main(void) {
     RUN_TEST(test_runs_one_child, "runs one child and collects its exit code");
     RUN_TEST(test_stores_each_childs_code_at_its_index,
              "stores each child's exit code at its index and leaves no zombies");
+    RUN_TEST(test_calls_work_once_in_each_child,
+             "calls work(i) once in each child and never in the parent");
     RUN_TEST(test_children_do_not_flush_the_parents_stdio_buffers,
              "children end with _exit, without flushing the parent's stdio buffers");
     RUN_TEST(test_reports_children_killed_by_signals,

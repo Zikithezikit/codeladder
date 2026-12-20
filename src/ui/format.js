@@ -28,6 +28,21 @@ export function parseRoute(hash) {
 }
 
 /**
+ * The element id an in-page link points at ('#main' -> 'main'), or null when
+ * the hash is an app route ('', '#', '#/...'). In-page links must not be
+ * treated as navigation: the router would show "Page not found".
+ */
+export function inPageAnchor(hash) {
+  const h = String(hash ?? '');
+  if (!h.startsWith('#') || h === '#' || h.startsWith('#/')) return null;
+  try {
+    return decodeURIComponent(h.slice(1));
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Where the site lives, for download links: the page's own base URL when
  * served over http(s), otherwise the production site.
  */
@@ -76,9 +91,72 @@ export function vmStatusText(status, { loadedBytes = 0, seconds = 0 } = {}) {
     case 'crashed':
       return 'Linux: stopped (restarts on the next run)';
     case 'unavailable':
-      return 'Linux: not available';
+      return 'Linux: not available in this browser';
     default:
       return 'Linux: not started';
+  }
+}
+
+/** Shown when the browser cannot run the emulator at all. */
+export const VM_UNAVAILABLE_TEXT =
+  'Linux cannot run in this browser: it needs WebAssembly and Web Workers, which are missing or turned off ' +
+  '(some security or lockdown modes do this). Try another browser, or work locally.';
+
+/** A complete sentence ending in punctuation. */
+function sentence(text) {
+  const t = String(text ?? '').trim();
+  if (!t) return '';
+  const first = t[0].toUpperCase() + t.slice(1);
+  return /[.!?]$/.test(first) ? first : `${first}.`;
+}
+
+/**
+ * Explain an error from the Linux VM (src/vm/client.js, src/runner/run.js)
+ * in complete sentences, with what the student can do about it.
+ */
+export function vmErrorText(error) {
+  const e = String(error ?? '').trim();
+  if (!e) return 'Linux stopped unexpectedly. It is not your code: run the tests again.';
+  if (e === VM_UNAVAILABLE_TEXT) return e;
+  if (/WebAssembly|wasm.*(compile|instantiat)|CompileError/i.test(e) && !/HTTP \d/.test(e)) {
+    return 'Linux could not start because this browser does not allow WebAssembly ' +
+      '(some security or lockdown modes turn it off). Try another browser, or work locally.';
+  }
+  if (/failed to fetch|networkerror|load failed|network|HTTP \d{3}/i.test(e)) {
+    return 'Linux could not start because its files could not be downloaded. ' +
+      'Check your internet connection and run the tests again.';
+  }
+  if (/cannot start the VM worker/i.test(e)) {
+    return 'Linux could not start in this browser (it could not start a background worker). ' +
+      'Run the tests again; if it keeps happening, try another browser or work locally.';
+  }
+  if (/did not finish booting in time/i.test(e)) {
+    return 'Linux did not finish booting in time. Run the tests again; closing other busy tabs can help.';
+  }
+  const detail = e.replace(/^(the emulator stopped|the VM worker failed):\s*/i, '');
+  if (detail !== e) return `The Linux emulator stopped unexpectedly (${detail.replace(/[.\s]+$/, '')}). It is not your code: run the tests again.`;
+  return `${sentence(e)} Run the tests again.`;
+}
+
+/**
+ * The warning shown when progress may not be saved, for
+ * progress.problem() (src/progress.js); null when there is nothing to say.
+ */
+export function storageProblemText(problem) {
+  switch (problem?.kind) {
+    case 'newer':
+      return 'Your saved progress was written by a newer version of CodeLadder. Reload the page to get it. ' +
+        'Until then, nothing you do on this page is saved.';
+    case 'unsaved':
+      return 'Your browser did not let CodeLadder save your latest progress (its storage may be full). ' +
+        'Export your progress to a file to keep it.';
+    case 'corrupt':
+      return problem.backupKey
+        ? 'The progress saved in this browser could not be read, so the ladder starts over. ' +
+          `A copy of the unreadable data was kept in this browser's local storage under "${problem.backupKey}".`
+        : 'The progress saved in this browser could not be read, so the ladder starts over.';
+    default:
+      return null;
   }
 }
 
@@ -106,8 +184,11 @@ export function summaryText(result, { timeoutSeconds } = {}) {
           ` (${passed} of ${plural(total, 'test')} passed before that).`,
       };
     case 'crashed':
+      if (result.outputFlood) {
+        return { kind: 'fail', text: 'Your program printed without end, so Linux had to be restarted. Look for a loop that never stops (and remove debug prints inside loops).' };
+      }
       return result.error
-        ? { kind: 'error', text: `${result.error} Run the tests again.` }
+        ? { kind: 'error', text: vmErrorText(result.error) }
         : { kind: 'fail', text: `The test program stopped before all tests finished (${passed} of ${total} passed).` };
     default:
       return { kind: 'error', text: 'Something went wrong while running the tests. It is not your code: please try again.' };
@@ -196,6 +277,9 @@ export function failureText(failure) {
       }
       return ['The test process ended before the test finished. Did your code call ', { code: 'exit' },
         ' or ', { code: '_exit' }, ' outside of a forked child?'];
+    case 'setup':
+      return ['The test could not prepare its files (', { code: expr }, ' failed', actual ? [' with ', { code: String(actual).replace(/^-1 /, '') }] : '',
+        '). This is usually not your code, unless it left many descriptors open or changed the permissions of the test directory.'].flat();
     case 'file': {
       const file = String(expr).replace(/^contents of /, '');
       if (actual === 'NULL') {
@@ -203,6 +287,9 @@ export function failureText(failure) {
       }
       const unreadable = /^UNREADABLE (\w+)/.exec(String(actual));
       if (unreadable) {
+        if (unreadable[1] === 'EISDIR') {
+          return ['Expected ', { code: file }, ' to be a file, but it is a directory.'];
+        }
         return ['The file ', { code: file }, ' exists, but the test cannot read it (', { code: unreadable[1] },
           '). Check the permission bits your code created it with.'];
       }

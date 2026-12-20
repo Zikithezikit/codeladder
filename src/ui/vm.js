@@ -4,7 +4,17 @@ import { LinuxVM } from '../vm/client.js';
 import { h } from './dom.js';
 import { vmStatusText } from './format.js';
 
-export function createVmController({ createVM } = {}) {
+/** Whether this browser can run the emulator (WebAssembly in a Web Worker). */
+export function browserCanRunVM(g = globalThis) {
+  return typeof g.WebAssembly === 'object' && g.WebAssembly !== null && typeof g.Worker === 'function';
+}
+
+/**
+ *   createVM:   factory for the LinuxVM (tests)
+ *   supported:  () => boolean, default browserCanRunVM; when false, status
+ *               is 'unavailable' and vm() returns null
+ */
+export function createVmController({ createVM, supported = createVM ? () => true : browserCanRunVM } = {}) {
   let vm = null;
   let status = 'idle';
   let loadedBytes = 0;
@@ -24,6 +34,12 @@ export function createVmController({ createVM } = {}) {
 
   function get() {
     if (vm) return vm;
+    if (status === 'unavailable') return null;
+    if (!supported()) {
+      status = 'unavailable';
+      emit();
+      return null;
+    }
     try {
       vm = createVM
         ? createVM()
@@ -89,9 +105,12 @@ export function createVmController({ createVM } = {}) {
 export function vmChip(ctrl) {
   const text = h('span', { class: 'vm-chip-text', 'aria-hidden': 'true' });
   const dot = h('span', { class: 'vm-chip-dot', 'aria-hidden': 'true' });
-  // Screen readers get the coarse state only, not every timer tick.
-  const sr = h('span', { class: 'visually-hidden', role: 'status' });
-  const el = h('span', { class: 'vm-chip' }, dot, text, sr);
+  // Screen readers can read the coarse state, not every timer tick. Only
+  // failures are announced: the run itself announces "Running the tests."
+  // and its result, so "running tests" and "ready" would be noise.
+  const sr = h('span', { class: 'visually-hidden' });
+  const alert = h('span', { class: 'visually-hidden', role: 'status' });
+  const el = h('span', { class: 'vm-chip' }, dot, text, sr, alert);
   let timer = null;
   const render = () => {
     const st = ctrl.state();
@@ -100,6 +119,8 @@ export function vmChip(ctrl) {
     text.textContent = label;
     const coarse = { loading: 'Linux: downloading...', booting: 'Linux: booting...' }[st.status] ?? label;
     if (sr.textContent !== coarse) sr.textContent = coarse;
+    const failure = st.status === 'crashed' || st.status === 'unavailable' ? label : '';
+    if (alert.textContent !== failure) alert.textContent = failure;
     if (st.status === 'ready' && st.bootSeconds) el.title = `Linux booted in ${st.bootSeconds.toFixed(1)} s`;
     else el.removeAttribute('title');
     const ticking = st.status === 'loading' || st.status === 'booting';

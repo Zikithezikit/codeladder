@@ -18,8 +18,7 @@ static void test_open_log_creates_a_missing_log_with_mode_0644(void) {
     struct stat st;
     int fd;
     umask(0); /* no bits removed: the file gets exactly the mode open was given */
-    fd = open_log("app.log");
-    ASSERT_SYSCALL(fd);
+    ASSERT_SYSCALL(fd = open_log("app.log"));
     ASSERT_SYSCALL(close(fd));
     ASSERT_SYSCALL(stat("app.log", &st));
     ASSERT_EQ_OCT(0644, st.st_mode & 0777);
@@ -27,8 +26,8 @@ static void test_open_log_creates_a_missing_log_with_mode_0644(void) {
 }
 
 static void test_open_log_opens_for_writing_in_append_mode(void) {
-    int fd = open_log("app.log"), flags;
-    ASSERT_SYSCALL(fd);
+    int fd, flags;
+    ASSERT_SYSCALL(fd = open_log("app.log"));
     flags = fcntl(fd, F_GETFL); /* the flags the descriptor was opened with */
     close(fd);
     ASSERT_SYSCALL(flags);
@@ -187,8 +186,8 @@ static void test_rejects_a_line_containing_a_newline(void) {
 }
 
 static void test_log_line_leaves_the_descriptor_open(void) {
-    int fd = open_log("app.log"), logged, still_open;
-    ASSERT_SYSCALL(fd);
+    int fd, logged, still_open;
+    ASSERT_SYSCALL(fd = open_log("app.log"));
     logged = log_line(fd, "hello");
     still_open = fcntl(fd, F_GETFD) != -1; /* fails with EBADF if fd was closed */
     if (still_open) {

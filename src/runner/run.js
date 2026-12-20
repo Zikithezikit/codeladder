@@ -15,7 +15,11 @@
 // extra fields the UI uses: result.raw (the whole job output),
 // result.error (internal errors), test.hint (crash/timeout explanation),
 // test.seconds (per-test time limit on timeouts), failure.errno
-// ({expected, actual} errno names) and failure.hint.
+// ({expected, actual} errno names, or the number as a string when the
+// harness could not name it), failure.hint, result.timeLimitSeconds (the
+// job's whole time limit, compile allowance included) and
+// result.outputFlood (the VM stalled under endless output from the code
+// under test, see runExercise).
 import { parseDiagnostics } from '../mentor/diagnostics.js';
 import { explainErrno, explainSignal, explainTimeout, explainWarning } from '../mentor/hints.js';
 
@@ -93,13 +97,39 @@ function diagnose(output, sources) {
 
 const ERRNO_RE = /\bE[A-Z0-9]{2,}\b/;
 
-/** Errno names in a syscall/errno failure: "-1 ENOENT" -> "ENOENT"; "-1 0" -> "0". */
+/**
+ * The errno in a syscall/errno/setup failure: "-1 ENOENT" -> "ENOENT";
+ * "-1 0" -> "0"; "-1 errno 99" (a value the harness does not name) -> 99,
+ * a number. Older harnesses printed "E?" for those: null.
+ */
 function errnoOf(value) {
   const s = String(value ?? '');
   const m = ERRNO_RE.exec(s);
   if (m) return m[0];
+  const n = /^-1 errno (\d+)$/.exec(s.trim());
+  if (n) return Number(n[1]);
   if (/^-1 0$/.test(s.trim())) return '0';
   return null;
+}
+
+/** A failure's errno: {name (a string, or the number as a string), hint}. */
+function errnoWithHint(errno) {
+  if (errno === null || errno === '0') return { name: errno, hint: null };
+  const hint = safeHint(explainErrno, errno);
+  if (typeof errno !== 'number') return { name: errno, hint };
+  // The mentor knows more names than the harness: take its name if it has one.
+  const named = /^errno-(E[A-Z0-9]+)$/.exec(hint?.id ?? '');
+  return { name: named ? named[1] : String(errno), hint };
+}
+
+/** The signal in a CRASH record: {number, name}, named by the mentor if the harness could not. */
+function signalOf(numberField, nameField) {
+  const number = Number(numberField) || 0;
+  const unnamed = !nameField || nameField === 'SIG?' || /^signal \d+$/.test(nameField);
+  if (!unnamed) return { signal: { number, name: nameField }, hint: safeHint(explainSignal, nameField) };
+  const hint = number ? safeHint(explainSignal, number) : null;
+  const named = /^signal-(SIG[A-Z0-9]+)$/.exec(hint?.id ?? '');
+  return { signal: { number, name: named ? named[1] : `signal ${number}` }, hint };
 }
 
 // -------------------------------------------------------------------- parsing
@@ -143,7 +173,6 @@ export function parseJobOutput(output, status, exercise = {}, source = null) {
   const compileLines = [];
   const preamble = [];
   let current = null; // the test whose output we are collecting
-  const ended = new Set(); // tests with a final record
   let done = null;
 
   const addOutput = (t, s) => {
@@ -188,13 +217,11 @@ export function parseJobOutput(output, status, exercise = {}, source = null) {
       case 'PASS': {
         const t = testFor(id);
         if (t.status !== 'fail') t.status = 'pass';
-        ended.add(id);
         break;
       }
       case 'FAIL': {
         const t = testFor(id);
         t.status = 'fail';
-        ended.add(id);
         const failure = {
           line: Number(f[3]) || 0,
           kind: f[4] ?? '',
@@ -204,11 +231,11 @@ export function parseJobOutput(output, status, exercise = {}, source = null) {
           errno: null,
           hint: null,
         };
-        if (failure.kind === 'syscall' || failure.kind === 'errno') {
-          const expected = errnoOf(failure.expected);
-          const actual = errnoOf(failure.actual);
-          failure.errno = { expected, actual };
-          if (actual && actual !== '0') failure.hint = safeHint(explainErrno, actual);
+        if (failure.kind === 'syscall' || failure.kind === 'errno' || failure.kind === 'setup') {
+          const expected = errnoWithHint(errnoOf(failure.expected)).name;
+          const actual = errnoWithHint(errnoOf(failure.actual));
+          failure.errno = { expected, actual: actual.name };
+          failure.hint = actual.hint;
         }
         if (!t.failure) t.failure = failure;
         break;
@@ -216,15 +243,14 @@ export function parseJobOutput(output, status, exercise = {}, source = null) {
       case 'CRASH': {
         const t = testFor(id);
         t.status = 'crash';
-        ended.add(id);
-        t.signal = { number: Number(f[3]) || 0, name: f[4] || `signal ${f[3]}` };
-        t.hint = safeHint(explainSignal, t.signal.name);
+        const { signal, hint } = signalOf(f[3], f[4]);
+        t.signal = signal;
+        t.hint = hint;
         break;
       }
       case 'TIMEOUT': {
         const t = testFor(id);
         t.status = 'timeout';
-        ended.add(id);
         t.seconds = Number(f[3]) || null;
         t.hint = safeHint(explainTimeout, t.seconds);
         break;
@@ -232,7 +258,7 @@ export function parseJobOutput(output, status, exercise = {}, source = null) {
       case 'WARN': {
         const t = testFor(id);
         const warnKind = f[3] ?? '';
-        t.warnings.push({ kind: warnKind, detail: f.slice(4).join(' '), hint: safeHint(explainWarning, warnKind) });
+        t.warnings.push({ kind: warnKind, detail: f.slice(4).join(' '), hint: safeHint(explainWarning, warnKind, f.slice(4).join(' ')) });
         break;
       }
       case 'DONE': {
@@ -317,6 +343,52 @@ export function parseJobOutput(output, status, exercise = {}, source = null) {
   return result;
 }
 
+// ------------------------------------------------------------- output flood
+
+/**
+ * Characters of output from a job that took the VM down above which the
+ * stall is blamed on the job's own output.
+ */
+export const FLOOD_CHARS = 256 * 1024;
+// What the guest kernel prints when console interrupts keep coming faster
+// than it can handle them, just before the console stalls.
+const KERNEL_IRQ_RE = /Disabling IRQ #\d+|irq \d+: nobody cared/;
+// A kernel console line ("[    7.039225] ..."), mixed into the job's output.
+const KERNEL_LINE_RE = /\[ *\d+\.\d{6}\] [^\n]*\n?/g;
+
+const FLOOD_HINT = {
+  id: 'output-flood',
+  title: 'Your program printed without end',
+  explanation:
+    'The test printed so much output that Linux in the browser stopped responding and had to be restarted. ' +
+    'This almost always means a loop that never ends and prints on every pass, for example a `read()` loop ' +
+    'that does not stop when `read()` returns `-1` or `0`, or a `printf()` left inside such a loop.',
+  fix:
+    'Make sure every loop ends: stop at end of file (`read()` returns `0`) and on errors (`-1`). ' +
+    'Remove debugging `printf()` calls from loops, or print only the first few times.',
+};
+
+/** Whether a VM crash came from the job printing without end. */
+function isOutputFlood(out, result) {
+  if (!out.crashed || !result.compile.ok) return false;
+  const text = String(out.output ?? '');
+  return KERNEL_IRQ_RE.test(text) || Boolean(out.truncated) || text.length >= FLOOD_CHARS;
+}
+
+/** Report a flood as the code under test's problem, not as a VM failure. */
+function markOutputFlood(result) {
+  result.outputFlood = true;
+  for (const t of result.tests) {
+    t.output = t.output.replace(KERNEL_LINE_RE, '');
+    if (t.status === 'crash' && !t.signal) t.hint = FLOOD_HINT;
+  }
+  if (result.preamble !== undefined) {
+    const preamble = result.preamble.replace(KERNEL_LINE_RE, '').trim();
+    if (preamble) result.preamble = preamble;
+    else delete result.preamble;
+  }
+}
+
 // ------------------------------------------------------------------------ run
 
 const nowMs = () => (globalThis.performance?.now ? performance.now() : Date.now());
@@ -325,6 +397,11 @@ const nowMs = () => (globalThis.performance?.now ? performance.now() : Date.now(
  * Compile and test `source` for `exercise` in the Linux guest.
  *   options.compileAllowanceSeconds  extra seconds for tcc (default 15)
  * Never throws: problems become status 'internal-error' or 'crashed'.
+ *
+ * Endless output from the code under test can stall the guest's console
+ * until the VM is restarted. That is reported as status 'crashed' with
+ * result.outputFlood and a hint on the test that was running, and without
+ * result.error, which would say the VM failed on its own.
  */
 export async function runExercise(vm, exercise, source, options = {}) {
   const started = nowMs();
@@ -346,9 +423,10 @@ export async function runExercise(vm, exercise, source, options = {}) {
     return empty('internal-error', err?.message ?? String(err));
   }
 
+  const timeLimitSeconds = (Number(exercise.timeout_seconds) || 10) + allowance;
   let out;
   try {
-    out = await vm.runJob({ files, timeoutSeconds: (Number(exercise.timeout_seconds) || 10) + allowance });
+    out = await vm.runJob({ files, timeoutSeconds: timeLimitSeconds });
   } catch (err) {
     return empty('crashed', err?.message ?? String(err));
   }
@@ -356,8 +434,11 @@ export async function runExercise(vm, exercise, source, options = {}) {
 
   const status = out.crashed ? -1 : Number(out.status);
   const result = parseJobOutput(out.output ?? '', status, exercise, source);
+  result.timeLimitSeconds = timeLimitSeconds;
   if (out.truncated) result.truncated = true;
-  if (out.crashed && !result.error) {
+  if (isOutputFlood(out, result)) {
+    markOutputFlood(result);
+  } else if (out.crashed && !result.error) {
     result.error = 'Linux stopped responding and was restarted.';
   }
   result.durationMs = Math.round(Number.isFinite(out.durationMs) ? out.durationMs : nowMs() - started);

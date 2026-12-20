@@ -114,6 +114,14 @@ describe('processes', () => {
     quiet('exit-in-child', fn('  pid_t pid = fork();\n  if (pid == -1) exit(1);\n  if (pid == 0) _exit(0);\n  return waitpid(pid, 0, 0);'));
     quiet('exit-in-child', fn('  pid_t pid = fork();\n  if (pid > 0) { waitpid(pid, 0, 0); exit(0); }\n  _exit(0);'));
     quiet('exit-in-child', fn('  if (fd < 0) exit(1);\n  return 0;'));
+    // The child in the else branch of a parent test.
+    fires('exit-in-child', fn('  pid_t pid = fork();\n  if (pid < 0) return -1;\n  if (pid > 0) {\n    return waitpid(pid, 0, 0);\n  } else {\n    execvp(path, &path);\n    exit(1);\n  }', 'int f(char *path)'), 8);
+    fires('exit-in-child', fn('  pid_t pid = fork();\n  if (pid != 0) { waitpid(pid, 0, 0); return 0; }\n  else exit(1);'));
+    fires('exit-in-child', fn('  pid_t pid = fork();\n  if (pid) {\n    waitpid(pid, 0, 0);\n    return 0;\n  }\n  exit(1);'), 7);
+    // `pid > 0` covers the child only once -1 was handled; an else-if chain is not the child.
+    quiet('exit-in-child', fn('  pid_t pid = fork();\n  if (pid > 0) { waitpid(pid, 0, 0); } else { perror("fork"); exit(1); }\n  return 0;'));
+    quiet('exit-in-child', fn('  pid_t pid = fork();\n  if (pid > 0) { waitpid(pid, 0, 0); }\n  else if (pid == 0) { _exit(0); }\n  else { perror("fork"); exit(1); }\n  return 0;'));
+    quiet('exit-in-child', fn('  pid_t pid = fork();\n  if (pid == -1) return -1;\n  if (pid) { waitpid(pid, 0, 0); }\n  exit(1);'));
   });
 
   test('exec-without-exit', () => {
@@ -127,6 +135,11 @@ describe('processes', () => {
       fn('  pid_t pid = fork();\n  if (pid == 0) {\n    execvp(path, &path);\n    die("exec");\n  }\n  return waitpid(pid, 0, 0);'));
     quiet('exec-without-exit', 'static void child_fail(void) { _exit(127); }\n' +
       fn('  pid_t pid = fork();\n  if (pid == 0) {\n    execvp(path, &path);\n    child_fail();\n  }\n  return waitpid(pid, 0, 0);'));
+    // The child is the code after a parent branch that returns.
+    fires('exec-without-exit', fn('  pid_t pid = fork();\n  if (pid == -1) return -1;\n  if (pid) {\n    return waitpid(pid, 0, 0);\n  }\n  execvp(path, &path);\n  return -1;', 'int f(char *path)'), 7);
+    fires('exec-without-exit', fn('  pid_t pid = fork();\n  if (pid == -1) return -1;\n  if (pid > 0) return pid;\n  execvp(path, &path);\n  return -1;', 'int f(char *path)'));
+    fires('exec-without-exit', fn('  pid_t pid = fork();\n  if (pid == -1) return -1;\n  if (pid > 0) {\n    waitpid(pid, 0, 0);\n  } else {\n    execvp(path, &path);\n    perror("exec");\n  }\n  return 0;', 'int f(char *path)'));
+    quiet('exec-without-exit', fn('  pid_t pid = fork();\n  if (pid == -1) return -1;\n  if (pid) {\n    return waitpid(pid, 0, 0);\n  }\n  execvp(path, &path);\n  _exit(127);', 'int f(char *path)'));
     // exec outside a recognizable child branch: no guessing.
     quiet('exec-without-exit', fn('  execvp(path, &path);\n  return -1;'));
   });
@@ -140,10 +153,22 @@ describe('processes', () => {
     fires('unchecked-result', fn('  else_label: connect(fd, 0, 0);\n  return 0;'));
     const f = fires('unchecked-result', fn('  fork();\n  return 0;'));
     assert.match(f.explanation, /returns twice/);
+    // mmap() fails with MAP_FAILED, not -1 or NULL.
+    const mm = fires('unchecked-result', fn('  mmap(path, 4096, PROT_READ, MAP_SHARED | MAP_FIXED, fd, 0);\n  return 0;'));
+    assert.match(mm.explanation, /MAP_FAILED/);
+    assert.match(mm.fix, /== MAP_FAILED/);
+    assert.doesNotMatch(mm.fix + mm.explanation, /== -1|-1, or NULL/);
     quiet('unchecked-result', fn('  char buf[16];\n  if (read(fd, buf, sizeof buf) == -1) return -1;\n  return 0;'));
     quiet('unchecked-result', fn('  char c;\n  (void)read(fd, &c, 1);\n  return 0;'));
     quiet('unchecked-result', fn('  close(fd);\n  unlink(path);\n  waitpid(-1, NULL, 0);\n  return 0;'));
     quiet('unchecked-result', fn('  ssize_t n = read(fd, path, 4);\n  return (int)n;'));
+    // The last operand of ?: is used, not discarded (only a label or case ends with ':').
+    quiet('unchecked-result', fn('  int fd2 = (fd & O_CREAT) ? open(path, fd, 0644) : open(path, fd);\n  return fd2;'));
+    quiet('unchecked-result', fn('  return fd == 0 ? (errno = ETIMEDOUT, -1) : (int)read(fd, path, 4);'));
+    quiet('unchecked-result', fn('  char small[256];\n  char *buf = fd + 1 <= (int)sizeof small ? small : malloc(fd + 1);\n  if (!buf) return -1;\n  return 0;'));
+    quiet('unchecked-result', fn('  char scratch[16];\n  ssize_t n = fd < 4 ? read(fd, path, 4)\n                     : read(fd, scratch, sizeof scratch);\n  return (int)n;'));
+    fires('unchecked-result', fn('  switch (fd) {\n  case 1: read(fd, path, 4); break;\n  default: fork();\n  }\n  return 0;'), 3);
+    fires('unchecked-result', fn('  switch (fd) {\n  default: fork();\n  }\n  return 0;'), 3);
   });
 
   test('fork-without-wait', () => {
@@ -165,6 +190,8 @@ describe('processes', () => {
     quiet('fork-unchecked', fn('  int st;\n  pid_t pid = fork();\n  if (pid == 0) _exit(0);\n  else if (pid > 0) waitpid(pid, &st, 0);\n  return 0;'));
     quiet('fork-unchecked', fn('  pid_t pid;\n  switch (pid = fork()) {\n  case -1: return -1;\n  case 0: _exit(0);\n  }\n  return waitpid(pid, 0, 0);'));
     quiet('fork-unchecked', fn('  pid_t pid = fork();\n  if (pid == 0) _exit(0);\n  return pid; /* -1 reaches the caller */'));
+    quiet('fork-unchecked', fn('  int st;\n  pid_t pid = fork();\n  if (pid == (pid_t)-1) return -1;\n  if (pid == 0) _exit(0);\n  waitpid(pid, &st, 0);\n  return st;'));
+    quiet('fork-unchecked', fn('  int st;\n  pid_t pid = fork();\n  if ((pid_t)-1 == pid) return -1;\n  if (pid == 0) _exit(0);\n  waitpid(pid, &st, 0);\n  return st;'));
   });
 
   test('stdio-before-fork', () => {
@@ -182,6 +209,10 @@ describe('processes', () => {
     quiet('raw-wait-status', fn('  int status;\n  waitpid(-1, &status, 0);\n  if (status == 0) return 0;\n  return 1;'));
     quiet('raw-wait-status', fn('  int status;\n  waitpid(-1, &status, 0);\n  return WIFEXITED(status) && WEXITSTATUS(status) == 1;'));
     quiet('raw-wait-status', fn('  int status = 1;\n  return status == 1;'));
+    // Overwritten with the decoded exit code: no longer a raw status.
+    quiet('raw-wait-status', fn('  int status;\n  if (waitpid(-1, &status, 0) < 0) return -1;\n  if (!WIFEXITED(status)) return -1;\n  status = WEXITSTATUS(status);\n  if (status == 127) return -2;\n  return status;'));
+    // ...until the next wait fills it again.
+    fires('raw-wait-status', fn('  int status;\n  waitpid(-1, &status, 0);\n  status = WEXITSTATUS(status);\n  waitpid(-1, &status, 0);\n  return status == 2;'), 6);
     const info = fires('manual-status-decode', fn('  int status;\n  waitpid(-1, &status, 0);\n  return (status >> 8) & 0xff;'));
     assert.equal(info.severity, 'info');
     fires('manual-status-decode', fn('  int status;\n  waitpid(-1, &status, 0);\n  return status / 256;'));
@@ -221,7 +252,19 @@ describe('pipes and descriptors', () => {
     const w = fires('pipe-end-not-closed', fn(`  int fds[2];\n  if (pipe(fds) == -1) return -1;\n${forkAndWait}  if (pid == 0) { close(fds[0]); _exit(0); }\n  return waitpid(pid, 0, 0);`));
     assert.match(w.explanation, /fds\[1\]/);
     assert.match(w.explanation, /end of file/);
-    quiet('pipe-end-not-closed', fn(`  int fds[2];\n  if (pipe(fds) == -1) return -1;\n${forkAndWait}  if (pid == 0) { close(fds[0]); _exit(0); }\n  close(fds[1]);\n  return waitpid(pid, 0, 0);`));
+    quiet('pipe-end-not-closed', fn(`  int fds[2];\n  if (pipe(fds) == -1) return -1;\n${forkAndWait}  if (pid == 0) { close(fds[0]); _exit(0); }\n  close(fds[0]);\n  close(fds[1]);\n  return waitpid(pid, 0, 0);`));
+    // The child closes an end, but the parent keeps its own copy.
+    const p = fires('pipe-end-not-closed', fn(`  int fds[2];\n  if (pipe(fds) == -1) return -1;\n${forkAndWait}  if (pid == 0) { close(fds[0]); _exit(0); }\n  close(fds[1]);\n  return waitpid(pid, 0, 0);`), 3);
+    assert.match(p.title, /parent/);
+    assert.match(p.explanation, /child closes `fds\[0\]`/);
+    const capture = fires('pipe-end-not-closed', fn(`  int p[2];\n  ssize_t n;\n  if (pipe(p) == -1) return -1;\n${forkAndWait}  if (pid == 0) {\n    dup2(p[1], 1);\n    close(p[0]);\n    close(p[1]);\n    execvp(path, &path);\n    _exit(127);\n  }\n  while ((n = read(p[0], path, 4)) > 0) {}\n  close(p[0]);\n  waitpid(pid, NULL, 0);\n  return n < 0 ? -1 : 0;`), 4);
+    assert.match(capture.explanation, /`p\[1\]` \(the write end\)/);
+    assert.match(capture.explanation, /end of file/);
+    quiet('pipe-end-not-closed', fn(`  int p[2];\n  if (pipe(p) == -1) return -1;\n${forkAndWait}  if (pid != 0) {\n    close(p[1]);\n    close(p[0]);\n    return waitpid(pid, 0, 0);\n  }\n  close(p[0]);\n  close(p[1]);\n  _exit(0);`));
+    // Closed through a helper, or wrapped in a FILE: the helper or fclose() closes it.
+    quiet('pipe-end-not-closed', 'static int xclose(int fd) { int e = errno; int r = close(fd); errno = e; return r; }\n' +
+      fn(`  int fd[2];\n  if (pipe(fd) == -1) return -1;\n${forkAndWait}  if (pid == 0) { xclose(fd[1]); _exit(0); }\n  xclose(fd[0]);\n  xclose(fd[1]);\n  return waitpid(pid, 0, 0);`));
+    quiet('pipe-end-not-closed', fn(`  int p[2];\n  FILE *in;\n  if (pipe(p) == -1) return -1;\n${forkAndWait}  if (pid == 0) { dup2(p[1], 1); close(p[1]); _exit(0); }\n  close(p[1]);\n  if ((in = fdopen(p[0], "r")) == NULL) return -1;\n  fclose(in);\n  return waitpid(pid, 0, 0);`));
     // Handed to a helper or aliased: the helper may close them.
     quiet('pipe-end-not-closed', fn(`  int fds[2];\n  if (pipe(fds) == -1) return -1;\n${forkAndWait}  close_both(fds);\n  return waitpid(pid, 0, 0);`));
     quiet('pipe-end-not-closed', fn(`  int fds[2];\n  if (pipe(fds) == -1) return -1;\n${forkAndWait}  int rd = fds[0];\n  close(rd);\n  close(fds[1]);\n  return waitpid(pid, 0, 0);`));
@@ -286,6 +329,21 @@ describe('reading and writing', () => {
       fn('  struct sigaction sa = {0};\n  sa.sa_handler = h;\n  return sigaction(SIGINT, &sa, NULL);'));
   });
 
+  test('partial-write-ignored', () => {
+    const f = fires('partial-write-ignored', fn('  if (write(fd, path, strlen(path)) == -1) {\n    return -1;\n  }\n  return 0;'), 2);
+    assert.equal(f.severity, 'info');
+    fires('partial-write-ignored', fn('  ssize_t n = write(fd, path, strlen(path));\n  if (n < 0)\n    return -1;\n  return 0;'), 2);
+    fires('partial-write-ignored', fn('  ssize_t n;\n  if ((n = send(fd, path, len, 0)) == -1) return -1;\n  return 0;', 'int f(int fd, char *path, size_t len)'));
+    fires('partial-write-ignored', fn('  if (-1 == write(fd, path, len)) return -1;\n  return 0;', 'int f(int fd, char *path, size_t len)'));
+    // The count is used, the write is in a loop, or it is one small fixed-size value.
+    quiet('partial-write-ignored', fn('  ssize_t n = write(fd, path, strlen(path));\n  if (n < 0) return -1;\n  if ((size_t)n != strlen(path)) return -1;\n  return 0;'));
+    quiet('partial-write-ignored', fn('  ssize_t n = write(fd, path, strlen(path));\n  if (n < 0) return -1;\n  return (int)n;'));
+    quiet('partial-write-ignored', fn('  if (write(fd, path, len) != (ssize_t)len) return -1;\n  return 0;', 'int f(int fd, char *path, size_t len)'));
+    quiet('partial-write-ignored', fn('  while (len > 0) {\n    ssize_t n = write(fd, path, len);\n    if (n < 0) return -1;\n    path += n;\n    len -= (size_t)n;\n  }\n  return 0;', 'int f(int fd, char *path, size_t len)'));
+    quiet('partial-write-ignored', fn('  int v = 1;\n  if (write(fd, &v, sizeof v) == -1) return -1;\n  if (write(fd, "x", 1) == -1) return -1;\n  return 0;'));
+    quiet('partial-write-ignored', fn('  return (int)write(fd, path, strlen(path));'));
+  });
+
   test('single-read', () => {
     const f = fires('single-read', fn('  char buf[256];\n  ssize_t n = read(fd, buf, sizeof buf);\n  if (n == -1) return -1;\n  return buf[0];'), 3);
     assert.equal(f.severity, 'info');
@@ -312,6 +370,11 @@ describe('reading and writing', () => {
     fires('read-terminator-overflow', fn('  char buf[64];\n  ssize_t n;\n  n = read(fd, buf, sizeof(buf));\n  if (n < 0) return -1;\n  buf[n] = 0;\n  return buf[0];'));
     quiet('read-terminator-overflow', fn('  char buf[64];\n  ssize_t n = read(fd, buf, sizeof buf - 1);\n  if (n < 0) return -1;\n  buf[n] = \'\\0\';\n  return buf[0];'));
     quiet('read-terminator-overflow', fn('  char buf[64];\n  ssize_t n = read(fd, buf, sizeof buf);\n  if (n < 0 || n == sizeof buf - 1) return -1;\n  buf[n] = 0;\n  return buf[0];'));
+    // A full buffer is rejected before the terminator is stored.
+    for (const guard of ['n == sizeof buf', 'n >= (ssize_t)sizeof buf', 'sizeof buf == n', '(size_t)n == sizeof(buf)', 'sizeof (buf) <= n']) {
+      quiet('read-terminator-overflow', fn(`  char buf[32];\n  ssize_t n = read(fd, buf, sizeof buf);\n  if (n < 0) return -1;\n  if (${guard}) { errno = EOVERFLOW; return -1; }\n  buf[n] = '\\0';\n  return (int)strtol(buf, NULL, 10);`));
+    }
+    fires('read-terminator-overflow', fn('  char buf[32], other[8];\n  ssize_t n = read(fd, buf, sizeof buf);\n  if (n < 0 || n == sizeof other) return -1;\n  buf[n] = 0;\n  return buf[0];'));
   });
 
   test('sizeof-pointer', () => {
@@ -428,6 +491,15 @@ describe('threads', () => {
     fires('mutex-return-while-locked', fn('  pthread_mutex_lock(&a->lock);\n  if (a->balance < 0)\n    return -1;\n  a->balance--;\n  pthread_mutex_unlock(&a->lock);\n  return 0;', 'int f(struct account *a)'), 4);
     quiet('mutex-return-while-locked', fn('  pthread_mutex_lock(&a->lock);\n  if (a->balance < 0) {\n    pthread_mutex_unlock(&a->lock);\n    return -1;\n  }\n  a->balance--;\n  pthread_mutex_unlock(&a->lock);\n  return 0;', 'int f(struct account *a)'));
     quiet('mutex-return-while-locked', fn('  int r;\n  pthread_mutex_lock(&a->lock);\n  r = a->balance;\n  pthread_mutex_unlock(&a->lock);\n  return r;', 'int f(struct account *a)'));
+    // Returning because the lock itself failed: the mutex is not held there.
+    quiet('mutex-return-while-locked', fn('  int err, r;\n  err = pthread_mutex_lock(&a->lock);\n  if (err != 0) {\n    errno = err;\n    return -1;\n  }\n  r = a->balance;\n  pthread_mutex_unlock(&a->lock);\n  return r;', 'int f(struct account *a)'));
+    quiet('mutex-return-while-locked', fn('  long r;\n  if (pthread_mutex_lock(&a->lock) != 0)\n    return -1;\n  r = a->balance;\n  pthread_mutex_unlock(&a->lock);\n  return r;', 'long f(struct account *a)'));
+    quiet('mutex-return-while-locked', fn('  int err, r;\n  if ((err = pthread_mutex_lock(&a->lock))) { errno = err; return -1; }\n  r = a->balance;\n  pthread_mutex_unlock(&a->lock);\n  return r;', 'int f(struct account *a)'));
+    quiet('mutex-return-while-locked', fn('  int r;\n  int err = pthread_mutex_lock(&a->lock);\n  if (err) return -err;\n  r = a->balance;\n  pthread_mutex_unlock(&a->lock);\n  return r;', 'int f(struct account *a)'));
+    // A later failure while the lock is held still counts.
+    fires('mutex-return-while-locked', fn('  int err = pthread_mutex_lock(&a->lock);\n  if (err != 0) return -1;\n  if (a->balance < 0) return -1;\n  pthread_mutex_unlock(&a->lock);\n  return 0;', 'int f(struct account *a)'), 4);
+    fires('mutex-return-while-locked', fn('  int err = pthread_mutex_lock(&a->lock);\n  if (err != 0) return -1;\n  err = check(a);\n  if (err != 0) return -1;\n  pthread_mutex_unlock(&a->lock);\n  return 0;', 'int f(struct account *a)'), 5);
+    fires('mutex-return-while-locked', fn('  if (pthread_mutex_lock(&a->lock) == 0) {\n    if (a->balance < 0) return -1;\n    pthread_mutex_unlock(&a->lock);\n  }\n  return 0;', 'int f(struct account *a)'), 3);
   });
 });
 
@@ -441,6 +513,9 @@ describe('sockets', () => {
     quiet('port-byte-order', fn('  struct sockaddr_in a = {0};\n  a.sin_port = 0;\n  a.sin_addr.s_addr = INADDR_ANY;\n  return 0;', 'int f(void)'));
     quiet('port-byte-order', fn('  struct sockaddr_in a = {0};\n  a.sin_port = other->sin_port;\n  return 0;', 'int f(struct sockaddr_in *other)'));
     quiet('port-byte-order', fn('  struct sockaddr_in a = {0};\n  a.sin_port = p;\n  return 0;', 'int f(in_port_t p)'));
+    // Already converted into the variable.
+    quiet('port-byte-order', fn('  struct sockaddr_in a = {0};\n  uint16_t nport = htons(port);\n  a.sin_port = nport;\n  return 0;', 'int f(uint16_t port)'));
+    quiet('port-byte-order', fn('  struct sockaddr_in a = {0};\n  unsigned short nport;\n  nport = htons((unsigned short)port);\n  a.sin_port = nport;\n  return 0;', 'int f(int port)'));
   });
 
   test('accept-len-uninitialized', () => {

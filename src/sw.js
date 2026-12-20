@@ -1,12 +1,25 @@
 // Service worker: makes later visits start without the network.
 //
 // - /linux/* (emulator, kernel, root filesystem): cache-first, in a cache
-//   named after a hash of vendor/linux, so a new guest gets a fresh cache
-//   and old and new files are never mixed.
+//   named after a hash of vendor/linux. The VM worker asks for every guest
+//   file with ?v=<that hash> (src/vm/worker.js). A request for another
+//   Linux build is refused with 409 and never served from this cache or
+//   the network: after a deploy, a tab that still runs the old Linux would
+//   otherwise get files of the new build under the same names (the root
+//   filesystem names its files by sequential ids). The page then restarts
+//   Linux with the new build (src/vm/client.js).
+//   Once Linux is in use, the rest of the guest (boot files and the whole
+//   root filesystem) is cached in the background, so a later visit can
+//   boot and compile offline even if the first visit loaded some files
+//   before this worker controlled the page.
 // - App shell, /exercises/*, /harness/*: stale-while-revalidate, in a cache
-//   named after the build id.
+//   named after the build id. Install caches the shell and every
+//   exercise's files (about 0.5 MB), so any exercise opens offline.
 // - /dl/* (downloads) and anything else: straight to the network.
-// - Old caches are deleted on activate.
+// - Old caches are deleted on activate. A new version takes over open tabs
+//   at once (skipWaiting); those tabs may still run the previous build's
+//   app code, which is the usual single-page-app version skew, except for
+//   Linux, which is guarded as described above.
 //
 // tools/build.mjs replaces the two placeholders below.
 const BUILD_ID = '__BUILD_ID__';
@@ -15,30 +28,69 @@ const LINUX_VERSION = '__LINUX_VERSION__';
 const PREFIX = 'codeladder-';
 const LINUX_CACHE = `${PREFIX}linux-${LINUX_VERSION}`;
 const APP_CACHE = `${PREFIX}app-${BUILD_ID}`;
+// Keep in sync with src/vm/worker.js.
+const STALE_HEADER = 'X-CodeLadder-Stale-Linux';
 
 // Paths are relative to the service worker's scope (the site root on
 // Cloudflare Pages, but the site also works under a sub-path).
 const SCOPE = new URL(self.registration.scope).pathname; // ends with '/'
-const scoped = (p) => SCOPE + p.replace(/^\//, '');
+const scoped = (p) => new URL(SCOPE + p.replace(/^\//, ''), self.location.origin).pathname;
 
 const SHELL = ['/', '/app.js', '/styles.css', '/vm-worker.js', '/favicon.svg', '/harness/ladder.h', '/exercises/index.json'];
+// Guest files outside rootfs/files that a boot needs.
+const LINUX_BOOT = ['vm.cfg', 'tinyemu.js', 'tinyemu.wasm', 'bbl64.bin', 'kernel-riscv64.bin', 'rootfs/head'];
+const LINUX_FILL_DELAY = 10000; // ms: let the first boot have the network first
+const MAX_GUEST_FILES = 0x10000;
+
+/** Run fn over items, at most `limit` at a time. Never rejects. */
+async function eachLimited(items, limit, fn) {
+  let next = 0;
+  const lane = async () => {
+    while (next < items.length) {
+      const item = items[next++];
+      try {
+        await fn(item);
+      } catch {
+        // offline or missing: the runtime cache fills later
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, lane));
+}
+
+async function precache(cache, paths, mode) {
+  await eachLimited(paths, 6, async (p) => {
+    const url = scoped(p);
+    const res = await fetch(url, { cache: mode });
+    if (res.status === 200 && !res.redirected) await cache.put(url, res);
+  });
+}
+
+/** The files the exercise pages load (src/ui/data.js, loadExercise). */
+function exerciseFiles(index) {
+  const out = [];
+  for (const unit of index?.units ?? []) {
+    for (const ex of unit.exercises ?? []) {
+      const names = ['README.html', ...Object.values(ex.files ?? {}), ...(ex.extra_files ?? [])];
+      for (const name of names) if (typeof name === 'string') out.push(`/exercises/${ex.slug}/${name}`);
+    }
+  }
+  return out;
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
       const cache = await caches.open(APP_CACHE);
-      // One by one, so a single missing file does not fail the install.
-      await Promise.all(
-        SHELL.map(async (p) => {
-          const url = scoped(p);
-          try {
-            const res = await fetch(url, { cache: 'reload' });
-            if (res.status === 200 && !res.redirected) await cache.put(url, res);
-          } catch {
-            // offline during install: the runtime cache fills later
-          }
-        }),
-      );
+      await precache(cache, SHELL, 'reload');
+      // The first visit loads its exercise before this worker controls the
+      // page, so that would never be cached; cache them all now.
+      try {
+        const res = await cache.match(scoped('/exercises/index.json'));
+        if (res) await precache(cache, exerciseFiles(await res.json()), 'no-cache');
+      } catch {
+        // no index: the runtime cache fills later
+      }
       await self.skipWaiting();
     })(),
   );
@@ -56,6 +108,10 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+function guestUrl(rel) {
+  return new URL(scoped(`/linux/${rel}`), self.location.origin).href;
+}
+
 async function cacheFirst(request, cacheName) {
   const cache = await caches.open(cacheName);
   const hit = await cache.match(request, { ignoreSearch: true });
@@ -69,6 +125,46 @@ async function cacheFirst(request, cacheName) {
     await cache.put(url.href, res.clone());
   }
   return res;
+}
+
+// Cache what the guest has not fetched through this worker yet: the boot
+// files and every root filesystem file (rootfs/head's NextFileID, in hex,
+// is one past the last file id). Once per worker start.
+let linuxFill = null;
+
+async function fillLinuxCache() {
+  await new Promise((resolve) => setTimeout(resolve, LINUX_FILL_DELAY));
+  const cache = await caches.open(LINUX_CACHE);
+  const headUrl = guestUrl('rootfs/head');
+  const res = await fetch(headUrl, { cache: 'no-cache' });
+  if (res.status !== 200 || res.redirected) return;
+  const head = await res.clone().text();
+  const cached = await cache.match(headUrl);
+  // A different head: the site was deployed again since this worker
+  // started, and the network no longer has this cache's files.
+  if (cached && (await cached.text()) !== head) return;
+  if (!cached) await cache.put(headUrl, res);
+  const next = parseInt(/^NextFileID:\s*([0-9a-f]+)\s*$/im.exec(head)?.[1] ?? '', 16);
+  const files = [];
+  for (let id = 1; id < Math.min(next || 0, MAX_GUEST_FILES); id++) {
+    files.push(`rootfs/files/${id.toString(16).padStart(16, '0')}`);
+  }
+  await eachLimited([...LINUX_BOOT, ...files], 2, async (rel) => {
+    const url = guestUrl(rel);
+    if (await cache.match(url)) return;
+    const r = await fetch(url, { cache: 'no-cache' });
+    if (r.status === 200 && !r.redirected) await cache.put(url, r);
+  });
+}
+
+let updateChecked = false;
+
+function staleLinux() {
+  return new Response('This Linux build is no longer on the site.', {
+    status: 409,
+    statusText: 'Conflict',
+    headers: { 'Content-Type': 'text/plain', [STALE_HEADER]: '1', 'Cache-Control': 'no-store' },
+  });
 }
 
 async function staleWhileRevalidate(event, request, cacheName, key = request) {
@@ -97,7 +193,23 @@ self.addEventListener('fetch', (event) => {
   const rel = `/${url.pathname.slice(SCOPE.length)}`;
 
   if (rel.startsWith('/linux/')) {
+    const version = url.searchParams.get('v');
+    if (version && version !== LINUX_VERSION) {
+      event.respondWith(staleLinux());
+      // If this worker is the outdated side, let its successor take over.
+      if (!updateChecked) {
+        updateChecked = true;
+        event.waitUntil(self.registration.update().catch(() => {}));
+      }
+      return;
+    }
     event.respondWith(cacheFirst(request, LINUX_CACHE));
+    if (!linuxFill) {
+      linuxFill = fillLinuxCache().catch(() => {
+        linuxFill = null; // try again on a later request
+      });
+      event.waitUntil(linuxFill);
+    }
     return;
   }
   // The app uses hash routes, so the shell is always "/". (Cloudflare Pages

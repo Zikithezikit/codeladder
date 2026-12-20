@@ -1,6 +1,6 @@
 // The ladder: units in order, each exercise a rung, with progress.
 import { loadIndex, orderedExercises } from './data.js';
-import { announce, h, icon } from './dom.js';
+import { h, icon } from './dom.js';
 
 const STATUS_LABEL = {
   passed: 'Done',
@@ -60,7 +60,7 @@ function rung(meta, number, status) {
   );
 }
 
-function progressTools(ctx, rerender) {
+function progressTools(ctx) {
   const { progress } = ctx;
   const fileInput = h('input', {
     type: 'file',
@@ -76,13 +76,13 @@ function progressTools(ctx, rerender) {
     if (!file) return;
     try {
       if (file.size > 5_000_000) throw new Error('The file is too large.');
-      const { added, updated, skipped } = progress.importJSON(await file.text());
+      const { added, updated, skipped, saved } = progress.importJSON(await file.text());
       let text = `Imported: ${added} new exercise${added === 1 ? '' : 's'}, ${updated} updated.`;
       if (skipped) text += ` ${skipped} invalid entr${skipped === 1 ? 'y was' : 'ies were'} skipped.`;
+      if (!saved) text += ' Your browser could not save the result, so it lasts only until you close this tab.';
+      // The message is a status region: screen readers announce it.
       message.textContent = text;
-      message.className = 'tools-message ok';
-      announce(text);
-      rerender();
+      message.className = saved ? 'tools-message ok' : 'tools-message error';
     } catch (err) {
       message.textContent = `Import failed: ${err.message}`;
       message.className = 'tools-message error';
@@ -177,6 +177,18 @@ export async function renderHome(root, ctx) {
   // The tools section stays in place across re-renders so its status
   // message survives an import.
   const content = h('div', { class: 'home-content' });
-  root.replaceChildren(content, progressTools(ctx, () => render()));
+  root.replaceChildren(content, progressTools(ctx));
   render();
+  // Progress can change in another tab (progress.sync() on 'storage').
+  // Re-render only when a status changed, so keyboard focus is not lost to
+  // a mere autosave elsewhere.
+  const statuses = () => orderedExercises(index).map((e) => progress.status(e.slug)).join();
+  let shown = statuses();
+  const unsubscribe = progress.subscribe(() => {
+    const now = statuses();
+    if (now === shown) return;
+    shown = now;
+    render();
+  });
+  return unsubscribe;
 }

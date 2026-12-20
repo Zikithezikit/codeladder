@@ -194,7 +194,7 @@ ids('stdint.h', `
 `);
 ids('limits.h', `
   INT_MAX INT_MIN UINT_MAX LONG_MAX LONG_MIN ULONG_MAX LLONG_MAX LLONG_MIN CHAR_BIT
-  SSIZE_MAX PATH_MAX NAME_MAX PIPE_BUF OPEN_MAX
+  SSIZE_MAX PATH_MAX NAME_MAX PIPE_BUF
 `);
 ids('time.h', 'CLOCK_MONOTONIC CLOCK_REALTIME CLOCK_PROCESS_CPUTIME_ID time_t clockid_t timer_t CLOCKS_PER_SEC');
 ids('sys/time.h', 'ITIMER_REAL ITIMER_VIRTUAL ITIMER_PROF');
@@ -239,6 +239,18 @@ const ALSO = {
   SEEK_END: ['unistd.h'],
   basename: ['string.h'],
 };
+
+// Names the C library declares only when `_GNU_SOURCE` is defined before the
+// first #include (glibc, and musl for some of them): Linux extensions.
+const GNU_ONLY = new Set(`
+  pipe2 dup3 accept4 execvpe ppoll memrchr mremap splice tee sched_getaffinity
+  sched_setaffinity sighandler_t O_PATH O_TMPFILE POLLRDHUP
+`.trim().split(/\s+/));
+
+/** Does `name` need `#define _GNU_SOURCE` before the first #include? */
+export function needsGnuSource(name) {
+  return GNU_ONLY.has(name);
+}
 
 /** Header (without <>) that declares the function `name`, or null. */
 export function headerForFunction(name) {

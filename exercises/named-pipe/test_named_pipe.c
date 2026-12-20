@@ -13,6 +13,18 @@
 
 #include "named_pipe.h"
 
+/* Checks a result saved earlier, so the test could clean up before
+ * asserting. ASSERT_SYSCALL sets errno to 0 before it evaluates its argument,
+ * so it would report errno 0 for a saved result; this reports the errno saved
+ * right after the call, under the call's own text. */
+#define ASSERT_SAVED_SYSCALL(result, saved_errno, call_text)                \
+    do {                                                                     \
+        if ((long long)(result) == -1) {                                     \
+            ladder_report_syscall(__LINE__, (call_text), (saved_errno));     \
+            return;                                                          \
+        }                                                                    \
+    } while (0)
+
 /* Start a child that sends msg with fifo_send and exits with 0 on success. */
 static pid_t start_sender(const char *path, const char *msg, size_t len) {
     pid_t pid = fork();
@@ -112,15 +124,17 @@ static void test_fifo_send_writes_to_a_waiting_reader_and_closes(void) {
     char buf[64];
     size_t total = 0;
     ssize_t n;
-    int reader;
+    int reader, err;
     ASSERT_SYSCALL(mkfifo("chat", 0600));
     /* A reader that does not block, so the whole test fits in one process. */
     ASSERT_SYSCALL(reader = open("chat", O_RDONLY | O_NONBLOCK));
+    errno = 0;
     n = fifo_send("chat", "ping\n", 5);
+    err = errno;
     if (n == -1) {
         close(reader);
     }
-    ASSERT_SYSCALL(n);
+    ASSERT_SAVED_SYSCALL(n, err, "fifo_send(\"chat\", \"ping\\n\", 5)");
     /* read() returns 0 only after every writer closed the FIFO. If the
      * writer is still open, this non-blocking read fails with EAGAIN. */
     while ((n = read(reader, buf + total, sizeof buf - total)) > 0) {
@@ -135,13 +149,15 @@ static void test_fifo_receive_reads_from_another_process(void) {
     char buf[64];
     ssize_t n;
     pid_t writer;
-    int writer_status, before;
+    int writer_status, before, err;
     ASSERT_SYSCALL(mkfifo("chat", 0600));
     before = count_open_fds();
     writer = start_plain_writer("chat", "hello from the other side\n");
+    errno = 0;
     n = fifo_receive("chat", buf, sizeof buf);
+    err = errno;
     writer_status = finish_child(writer, n != -1);
-    ASSERT_SYSCALL(n);
+    ASSERT_SAVED_SYSCALL(n, err, "fifo_receive(\"chat\", buf, sizeof buf)");
     ASSERT_EQ_MEM("hello from the other side\n", 26, buf, n);
     ASSERT_EQ_INT(0, writer_status);
     /* fifo_receive closed the FIFO again. */
@@ -193,11 +209,13 @@ static void test_fifo_send_waits_for_a_reader(void) {
 static void test_send_and_receive_work_together_either_side_creates(void) {
     char buf[64];
     ssize_t n;
-    int fifo_send_status;
+    int fifo_send_status, err;
     pid_t sender = start_sender("chat", "who made the fifo?", 18);
+    errno = 0;
     n = fifo_receive("chat", buf, sizeof buf);
+    err = errno;
     fifo_send_status = finish_child(sender, n != -1);
-    ASSERT_SYSCALL(n);
+    ASSERT_SAVED_SYSCALL(n, err, "fifo_receive(\"chat\", buf, sizeof buf)");
     ASSERT_EQ_MEM("who made the fifo?", 18, buf, n);
     ASSERT_EQ_INT(0, fifo_send_status);
 }

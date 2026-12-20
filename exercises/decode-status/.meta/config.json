@@ -2,7 +2,7 @@
   "slug": "decode-status",
   "title": "Decode a Wait Status",
   "unit": "processes",
-  "difficulty": 2,
+  "difficulty": 1,
   "concepts": ["wait status", "WIFEXITED", "WIFSIGNALED", "WCOREDUMP", "WIFSTOPPED", "WIFCONTINUED", "signals"],
   "syscalls": ["waitpid"],
   "files": {

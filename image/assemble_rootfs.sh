@@ -9,6 +9,11 @@
 # lists instead of resolving the newest packages. REPOS_OUT: write
 # "name repository" for every installed package (for SOURCES.md).
 # SOURCE_DATE_EPOCH: if set, every file's mtime is set to it.
+# APK_DIR: if set (needs LOCK), install the signed .apk files in it that
+# LOCK names (<name>-<version>.apk, as saved by fetch_sources.sh) instead
+# of downloading them, so the guest can be rebuilt after Alpine edge has
+# dropped the pinned revisions. APK_DIR/repos.txt, if present, is copied
+# to REPOS_OUT.
 set -eu
 root="$1"
 lock="${2:-}"
@@ -23,10 +28,32 @@ if [ -n "$lock" ] && [ -s "$lock" ]; then
   packages="$(grep -v '^#' "$lock" | grep .)"
   echo "installing the versions pinned in $(basename "$lock")"
 fi
+if [ -n "${APK_DIR:-}" ]; then
+  [ -n "$lock" ] && [ -s "$lock" ] || { echo "APK_DIR needs a lock file" >&2; exit 1; }
+  files=""
+  for pin in $packages; do
+    f="$APK_DIR/${pin%%=*}-${pin#*=}.apk"
+    [ -f "$f" ] || { echo "missing $f" >&2; exit 1; }
+    files="$files $f"
+  done
+  packages="$files"
+  # No repositories: nothing is downloaded, and apk must be told that
+  # packages without one are fine.
+  repos="--force-non-repository"
+  echo "installing from $APK_DIR (no download)"
+fi
 mkdir -p "$root"
 # shellcheck disable=SC2086
 apk add --root "$root" --arch riscv64 --initdb --no-scripts --no-cache \
   --keys-dir /usr/share/apk/keys/riscv64 $repos $packages
+
+if [ -n "${APK_DIR:-}" ]; then
+  # Make apk's records match an install from the mirror, so both ways
+  # give the same tree: the world file pins versions (not file hashes),
+  # and the repository index lists noarch packages under riscv64.
+  grep -v '^#' "$lock" | grep . > "$root/etc/apk/world"
+  sed -i 's/^A:noarch$/A:riscv64/' "$root/lib/apk/db/installed"
+fi
 
 # What busybox's install script would do: one symlink per applet.
 while read -r path; do
@@ -63,7 +90,9 @@ if [ -n "${SOURCE_DATE_EPOCH:-}" ]; then
   find "$root" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
 fi
 
-if [ -n "$repos_out" ]; then
+if [ -n "$repos_out" ] && [ -n "${APK_DIR:-}" ] && [ -f "$APK_DIR/repos.txt" ]; then
+  cp "$APK_DIR/repos.txt" "$repos_out"
+elif [ -n "$repos_out" ]; then
   : > "$repos_out"
   for repo in main community; do
     wget -qO- "$mirror/$repo/riscv64/APKINDEX.tar.gz" | tar -xzO APKINDEX \

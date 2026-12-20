@@ -8,7 +8,7 @@ import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 register('./fixtures/mentor-stub-hooks.mjs', import.meta.url);
-const { runExercise, parseJobOutput, runScript, buildJobFiles, perTestTimeout, COMPILE_ALLOWANCE_SECONDS } =
+const { runExercise, parseJobOutput, runScript, buildJobFiles, perTestTimeout, COMPILE_ALLOWANCE_SECONDS, FLOOD_CHARS } =
   await import('../src/runner/run.js');
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -63,6 +63,12 @@ const run = async (name) => {
 
 const byId = (result, id) => result.tests.find((t) => t.id === id);
 
+/** A fixture recorded with another exercise: parsed with the tests its START records name. */
+const parseFixture = (name) => {
+  const f = fixture(name);
+  return parseJobOutput(f.output, f.status, {}, f.source);
+};
+
 describe('job files', () => {
   test('run.sh matches RUN_SH in tools/check_exercises.py', () => {
     const py = fs.readFileSync(path.join(ROOT, 'tools', 'check_exercises.py'), 'utf8');
@@ -100,6 +106,12 @@ describe('job files', () => {
     assert.equal(vm.jobs[0].timeoutSeconds, 10 + COMPILE_ALLOWANCE_SECONDS);
     assert.ok(vm.jobs[0].files['run.sh'].includes('LADDER_TIMEOUT=5 ./test'));
   });
+
+  test('the result names the job time limit, not just the exercise limit', async () => {
+    const { result } = await run('job-timeout');
+    assert.equal(result.status, 'timeout');
+    assert.equal(result.timeLimitSeconds, 10 + COMPILE_ALLOWANCE_SECONDS);
+  });
 });
 
 describe('recorded guest outputs', () => {
@@ -126,7 +138,7 @@ describe('recorded guest outputs', () => {
     const first = byId(result, 'test_copies_a_small_file');
     assert.equal(first.status, 'fail');
     assert.deepEqual(first.failure, {
-      line: 12,
+      line: 13,
       kind: 'syscall',
       expr: 'copy_file("in.txt", "out.txt")',
       expected: 'success',
@@ -246,7 +258,64 @@ describe('recorded guest outputs', () => {
     assert.equal(small.actual, '"hello, world"');
     const big = byId(result, 'test_copies_a_file_larger_than_one_read').failure;
     assert.deepEqual([big.kind, big.expected, big.actual], ['int', '1048583', '1048326']);
-    assert.equal(byId(result, 'test_copies_binary_data_with_zero_bytes').failure.kind, 'mem');
+    const mem = byId(result, 'test_copies_binary_data_with_zero_bytes').failure;
+    assert.equal(mem.kind, 'mem');
+    assert.equal(mem.line, 56);
+    // bytes from 0x7f up are escaped by the harness, so records stay ASCII
+    assert.equal(mem.expected, '"A\\x00B\\x00\\x00\\n\\xffC"');
+    assert.equal(mem.actual, '"A\\x00B\\x00\\x00\\n\\xff"');
+  });
+
+  test('unreadable destination (mode 0222): UNREADABLE EACCES, and an oct failure for the mode', async () => {
+    const { result } = await run('unreadable');
+    assert.equal(result.status, 'failed');
+    assert.deepEqual(result.summary, { passed: 4, failed: 5, total: 9 });
+    const small = byId(result, 'test_copies_a_small_file').failure;
+    assert.deepEqual([small.kind, small.expected, small.actual], ['file', '"hello, world\\n"', 'UNREADABLE EACCES']);
+    const mode = byId(result, 'test_creates_the_destination_with_mode_0644').failure;
+    assert.deepEqual([mode.kind, mode.expr, mode.expected, mode.actual], ['oct', 'st.st_mode & 0777', '0644', '0222']);
+    const big = byId(result, 'test_copies_a_file_larger_than_one_read').failure;
+    assert.deepEqual([big.kind, big.expected, big.actual], ['notnull', 'not NULL', 'NULL']);
+  });
+
+  test('a directory where a file should be: UNREADABLE EISDIR, not an empty file', () => {
+    const r = parseFixture('rewrites-first-chunk');
+    const f = byId(r, 'test_writes_an_empty_message').failure;
+    assert.deepEqual([f.kind, f.expr, f.expected, f.actual], ['file', 'contents of "empty.txt"', '""', 'UNREADABLE EISDIR']);
+  });
+
+  test('values over 160 bytes: a window around the first difference, lengths and offset', () => {
+    const r = parseFixture('rewrites-first-chunk');
+    assert.deepEqual(r.summary, { passed: 10, failed: 2, total: 12 });
+    const f = byId(r, 'test_writes_a_long_message_without_adding_anything').failure;
+    assert.equal(f.kind, 'file');
+    assert.match(f.expected, /^\.\.\."[a-z]{112}"\.\.\. \(200000 bytes\)$/);
+    assert.match(f.actual, /^\.\.\."[a-z]{112}"\.\.\. \(200000 bytes\), first difference at byte 4096$/);
+    // the window starts 48 bytes before the difference: the first 48 bytes agree
+    assert.equal(f.expected.slice(4, 52), f.actual.slice(4, 52));
+    assert.notEqual(f.expected.slice(52, 53), f.actual.slice(52, 53));
+  });
+
+  test('tcp-echo without htonl(): EADDRNOTAVAIL named, with its hint', () => {
+    const r = parseFixture('tcp-byte-order');
+    assert.equal(r.status, 'failed');
+    assert.deepEqual(r.summary, { passed: 1, failed: 11, total: 12 });
+    const listen = byId(r, 'test_listens_on_a_port_the_kernel_picks').failure;
+    assert.equal(listen.kind, 'syscall');
+    assert.equal(listen.actual, '-1 EADDRNOTAVAIL');
+    assert.deepEqual(listen.errno, { expected: null, actual: 'EADDRNOTAVAIL' });
+    assert.equal(listen.hint.id, 'errno-EADDRNOTAVAIL');
+    const refused = byId(r, 'test_connect_fails_with_econnrefused').failure;
+    assert.deepEqual([refused.kind, refused.expected, refused.actual], ['str', '"ECONNREFUSED"', '"ENETUNREACH"']);
+  });
+
+  test('a write loop that never ends: SIGXFSZ from the guest\'s ulimit -f, named', () => {
+    const r = parseFixture('file-size-limit');
+    assert.deepEqual(r.summary, { passed: 11, failed: 1, total: 12 });
+    const t = byId(r, 'test_writes_a_long_message_without_adding_anything');
+    assert.equal(t.status, 'crash');
+    assert.deepEqual(t.signal, { number: 25, name: 'SIGXFSZ' });
+    assert.equal(t.hint.id, 'signal-SIGXFSZ');
   });
 });
 
@@ -321,6 +390,46 @@ describe('parseJobOutput edge cases', () => {
     assert.equal(r.status, 'passed');
   });
 
+  const failOf = (actual, kind = 'syscall', expected = 'success') =>
+    parseJobOutput(ok + rec('START', 'a', 'A') + rec('FAIL', 'a', 1, kind, 'f()', expected, actual) + rec('DONE', 0, 1), 1, {})
+      .tests[0].failure;
+  const crashOf = (...fields) =>
+    parseJobOutput(ok + rec('START', 'a', 'A') + rec('CRASH', 'a', ...fields) + rec('DONE', 0, 1), 1, {}).tests[0];
+
+  test('an errno the harness cannot name ("errno <n>") is passed to the mentor as a number', () => {
+    const f = failOf('-1 errno 200');
+    // the stand-in mentor has no name for 200, so the number is kept
+    assert.deepEqual(f.errno, { expected: null, actual: '200' });
+    assert.equal(f.hint.id, 'errno-200');
+    assert.deepEqual(failOf('-1 errno 200', 'errno', '-1 ENOENT').errno, { expected: 'ENOENT', actual: '200' });
+  });
+
+  test('"E?" from older harnesses: no errno, no hint', () => {
+    const f = failOf('-1 E?');
+    assert.deepEqual(f.errno, { expected: null, actual: null });
+    assert.equal(f.hint, null);
+  });
+
+  test('setup failures (the harness could not prepare the test) keep their errno', () => {
+    const f = failOf('-1 EMFILE', 'setup');
+    assert.equal(f.kind, 'setup');
+    assert.equal(f.expr, 'f()');
+    assert.deepEqual(f.errno, { expected: null, actual: 'EMFILE' });
+    assert.equal(f.hint.id, 'errno-EMFILE');
+  });
+
+  test('signals the harness cannot name are explained by number', () => {
+    for (const name of ['SIG?', 'signal 25', '']) {
+      const t = crashOf(25, name);
+      assert.equal(t.status, 'crash');
+      assert.equal(t.hint.id, 'signal-25', name); // the stand-in mentor was asked for 25
+      assert.deepEqual(t.signal, { number: 25, name: 'signal 25' }, name);
+    }
+    const rt = crashOf(36, 'SIGRTMIN+2');
+    assert.deepEqual(rt.signal, { number: 36, name: 'SIGRTMIN+2' });
+    assert.equal(rt.hint.id, 'signal-SIGRTMIN+2');
+  });
+
   test('unknown errno names get no hint (mentor returns null)', () => {
     const out = ok + rec('START', 'a', 'A') + rec('FAIL', 'a', 1, 'syscall', 'f()', 'success', '-1 EWEIRD') + rec('DONE', 0, 1);
     assert.equal(parseJobOutput(out, 1, {}).tests[0].failure.hint, null);
@@ -337,6 +446,51 @@ describe('parseJobOutput edge cases', () => {
     const vm = { runJob: async () => ({ status: -1, output: '', crashed: true, timedOut: false, durationMs: 5 }) };
     const r = await runExercise(vm, exercise, 'x');
     assert.equal(r.status, 'crashed');
+    assert.match(r.error, /restarted/);
+    assert.equal(r.outputFlood, undefined);
+  });
+
+  // What the real VM gave for an endless printf() loop: about 850 KB of the
+  // loop's output, then the guest kernel's console message, then silence
+  // until the client restarted the VM.
+  const flooded = (lines, tail = '[    7.039225] Disabling IRQ #1\n') =>
+    ok + rec('START', TESTS[0].id, TESTS[0].description) + rec('PASS', TESTS[0].id) +
+    rec('START', TESTS[1].id, TESTS[1].description) + 'read returned -1\n'.repeat(lines) + tail;
+  const crashedWith = (output, extra = {}) =>
+    runExercise({ runJob: async () => ({ status: -1, output, crashed: true, timedOut: false, durationMs: 50000, ...extra }) },
+      exercise, 'x');
+
+  test('a VM stall under endless output is the code under test\'s problem, not a VM error', async () => {
+    const r = await crashedWith(flooded(1000));
+    assert.equal(r.status, 'crashed');
+    assert.equal(r.error, undefined);
+    assert.equal(r.outputFlood, true);
+    assert.equal(byId(r, TESTS[0].id).status, 'pass');
+    const t = byId(r, TESTS[1].id);
+    assert.equal(t.status, 'crash');
+    assert.equal(t.hint.id, 'output-flood');
+    assert.doesNotMatch(t.output, /Disabling IRQ/); // kernel console lines are not the test's output
+    assert.match(t.output, /^read returned -1\n/);
+    assert.match(r.raw, /Disabling IRQ #1/);
+  });
+
+  test('a flood is also recognized by its size or by truncated output alone', async () => {
+    const lines = Math.ceil(FLOOD_CHARS / 'read returned -1\n'.length);
+    const big = await crashedWith(flooded(lines, ''));
+    assert.equal(big.outputFlood, true);
+    assert.equal(big.error, undefined);
+    const truncated = await crashedWith(flooded(10, ''), { truncated: true });
+    assert.equal(truncated.outputFlood, true);
+    assert.equal(truncated.truncated, true);
+    // a small output without the kernel message is an ordinary VM failure
+    const small = await crashedWith(flooded(10, ''));
+    assert.equal(small.outputFlood, undefined);
+    assert.match(small.error, /restarted/);
+  });
+
+  test('a stall before the tests ran (compiling) is never blamed on the code', async () => {
+    const r = await crashedWith(`@@COMPILE\n${'x'.repeat(FLOOD_CHARS)}\n[    7.0] Disabling IRQ #1\n`);
+    assert.equal(r.outputFlood, undefined);
     assert.match(r.error, /restarted/);
   });
 });

@@ -8,7 +8,7 @@ Write `run_children`: start several worker processes at once, then collect every
 int run_children(int n, int (*work)(int index), int codes[]);
 ```
 
-- Start `n` children with `fork`, one after the other, without waiting in between. Child `i` calls `work(i)` and ends with `_exit(work(i))`, so the value `work` returns is its exit code. Use `_exit`, not `exit`: the children must not flush the copies of the parent's stdio buffers they inherited.
+- Start `n` children with `fork`, one after the other, without waiting in between. Child `i` ends with `_exit(work(i))`: it calls `work(i)` once and uses the return value as its exit code. Use `_exit`, not `exit`: the children must not flush the copies of the parent's stdio buffers they inherited.
 - Remember each child's pid: child `i`'s result belongs in `codes[i]`.
 - Once all are started, wait for them with `waitpid(-1, &status, 0)`, which returns whichever child ends next. Find its index by its pid and store in `codes[index]`:
   - its exit code if it exited;

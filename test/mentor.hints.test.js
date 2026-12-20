@@ -8,7 +8,7 @@ import {
   explainErrno, explainSignal, explainWarning, explainTimeout, explainDiagnostic,
   ERRNO_NAMES, SIGNAL_NAMES,
 } from '../src/mentor/hints.js';
-import { headerForFunction, headerForIdentifier, headerForStruct } from '../src/mentor/headers.js';
+import { headerForFunction, headerForIdentifier, headerForStruct, needsGnuSource } from '../src/mentor/headers.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const ladderH = readFileSync(join(here, '..', 'harness', 'ladder.h'), 'utf8');
@@ -77,6 +77,22 @@ describe('explainErrno', () => {
     assert.match(explainErrno('EFAULT').explanation, /NULL|pointer/);
   });
 
+  test('explanations match what Linux really reports', () => {
+    // unlink() of a directory is EISDIR on Linux, not EPERM.
+    assert.doesNotMatch(explainErrno('EPERM').explanation + explainErrno('EPERM').fix, /unlink|rmdir/);
+    assert.match(explainErrno('EISDIR').explanation, /unlink/);
+    // accept() on a stream socketpair is EINVAL; only datagram sockets give EOPNOTSUPP.
+    assert.doesNotMatch(explainErrno('EOPNOTSUPP').explanation, /accept\(\)` on a socketpair/);
+    assert.match(explainErrno('EOPNOTSUPP').explanation, /SOCK_DGRAM/);
+    assert.match(explainErrno('EINVAL').explanation, /not listening/);
+    // Writing after shutdown(SHUT_WR) gives EPIPE.
+    assert.match(explainErrno('EPIPE').explanation, /SHUT_WR/);
+    assert.match(explainErrno('ESHUTDOWN').explanation, /EPIPE/);
+    // rmdir() of another process's working directory succeeds on Linux.
+    assert.doesNotMatch(explainErrno('EBUSY').explanation, /current directory/);
+    assert.match(explainErrno('EBUSY').explanation, /mount point/);
+  });
+
   test('unknown names and odd input get the generic fallback', () => {
     for (const x of ['EFOOBAR', 'E9999', 9999, '', undefined, null, '0']) {
       const h = isHint(explainErrno(x), String(x));
@@ -120,6 +136,20 @@ describe('explainSignal', () => {
     assert.match(explainSignal(9).title, /SIGKILL \(9\)/);
   });
 
+  test('titles say what the signal did, and texts fit the RISC-V guest', () => {
+    assert.match(explainSignal('SIGSEGV').title, /^Killed by SIGSEGV/);
+    assert.match(explainSignal('SIGCHLD').title, /^Received SIGCHLD/);
+    assert.match(explainSignal('SIGCONT').title, /^Received SIGCONT/);
+    assert.match(explainSignal('SIGSTOP').title, /^Stopped by SIGSTOP/);
+    assert.match(explainSignal('SIGTSTP').title, /^Stopped by SIGTSTP/);
+    // A function that falls off its end does not trap in C.
+    assert.doesNotMatch(explainSignal('SIGILL').explanation, /without a value/);
+    assert.match(explainSignal('SIGILL').explanation, /x86/);
+    assert.match(explainSignal('SIGTRAP').explanation, /ebreak/);
+    assert.match(explainSignal('SIGFPE').explanation, /RISC-V/);
+    assert.match(explainSignal('SIGBUS').explanation, /RISC-V/);
+  });
+
   test('unknown signals get the generic fallback', () => {
     for (const x of ['SIG?', 'SIGRTMIN+3', 40, '', undefined]) {
       const h = isHint(explainSignal(x), String(x));
@@ -135,6 +165,13 @@ describe('explainWarning', () => {
     assert.match(file.title, /4/);
     assert.match(file.explanation, /out\.txt/);
     assert.match(file.fix, /close\(\)/);
+    // The harness sees a path: it may be a FILE or a DIR, so name every close call.
+    assert.match(file.explanation, /a file or directory/);
+    assert.match(file.fix, /fclose\(\)/);
+    assert.match(file.fix, /closedir\(\)/);
+    const marked = isHint(explainWarning('fd-leak', '3 -> /work/job/tmp/ladder-lRxwUS/dir/'), 'marked dir');
+    assert.match(marked.explanation, /a directory/);
+    assert.match(marked.fix, /^Call `closedir\(\)`/);
     const pipe = isHint(explainWarning('fd-leak', '5 -> pipe:[1234]'), 'pipe');
     assert.match(pipe.explanation, /pipe end/);
     assert.match(pipe.fix, /pipe\(\)/);
@@ -222,6 +259,42 @@ describe('explainDiagnostic', () => {
     assert.equal(explainDiagnostic("';' expected (got 'x')", null).id, 'diag-expected-token');
   });
 
+  test('include-not-found tells the exercise header from system headers', () => {
+    for (const file of ['signal_counter.h', 'signal_countr.h', 'string_utils.h', 'copy_flie.h', 'time_helpers.h']) {
+      assert.match(explainDiagnostic(`include file '${file}' not found`).explanation, /exercise's own header/, file);
+    }
+    for (const file of ['signal.h', 'string.h', 'stdlib.h', 'pthread.h', 'sys/wait.h', 'unistd.h']) {
+      assert.match(explainDiagnostic(`include file '${file}' not found`).explanation, /angle brackets/, file);
+    }
+  });
+
+  test('a header that is included but needs a feature-test macro', () => {
+    const why = (name, ctx) => explainDiagnostic(`implicit declaration of function '${name}'`, ctx);
+    const gnu = why('pipe2', { includes: ['fcntl.h', 'unistd.h'] });
+    assert.match(gnu.title, /_GNU_SOURCE/);
+    assert.match(gnu.explanation, /which this file includes/);
+    assert.doesNotMatch(gnu.explanation, /does not include/);
+    assert.match(gnu.fix, /#define _GNU_SOURCE/);
+    assert.match(why('memrchr', { includes: ['string.h'], gnuSource: 'late' }).explanation, /only after an `#include`/);
+    // Defined early, still missing: no point in repeating the same advice.
+    assert.doesNotMatch(why('memrchr', { includes: ['string.h'], gnuSource: 'early' }).title, /needs _GNU_SOURCE/);
+    // Without the include, or without the source: the missing-include hint as before.
+    assert.match(why('pipe2', { includes: ['fcntl.h'] }).explanation, /does not include/);
+    assert.match(why('pipe2').fix, /#include <unistd\.h>/);
+    assert.match(explainDiagnostic("'O_PATH' undeclared", { includes: ['fcntl.h'] }).fix, /_GNU_SOURCE/);
+    assert.match(explainDiagnostic("'sighandler_t' undeclared", { includes: ['signal.h'] }).title, /_GNU_SOURCE/);
+    assert.match(explainDiagnostic("'O_PATH' undeclared").fix, /#include <fcntl\.h>/);
+    for (const h of [gnu, why('pipe2', { includes: ['unistd.h'], gnuSource: 'late' }), why('fork', { includes: ['unistd.h'] })]) isHint(h, h.title);
+  });
+
+  test('names no header provides', () => {
+    const gets = isHint(explainDiagnostic("implicit declaration of function 'gets'"), 'gets');
+    assert.match(gets.fix, /fgets/);
+    const openMax = isHint(explainDiagnostic("'OPEN_MAX' undeclared", { includes: ['limits.h'] }), 'OPEN_MAX');
+    assert.match(openMax.fix, /sysconf\(_SC_OPEN_MAX\)/);
+    assert.doesNotMatch(openMax.fix, /#include <limits\.h>/);
+  });
+
   test('gcc decorations are ignored', () => {
     assert.equal(explainDiagnostic('implicit declaration of function \u2018fork\u2019 [-Wimplicit-function-declaration]').id,
       'diag-implicit-declaration');
@@ -249,5 +322,8 @@ describe('header tables', () => {
     assert.equal(headerForStruct('stat'), 'sys/stat.h');
     assert.equal(headerForStruct('sockaddr_un'), 'sys/un.h');
     assert.equal(headerForStruct('my_struct'), null);
+    assert.equal(headerForIdentifier('OPEN_MAX'), null); // Linux does not define it
+    assert.equal(needsGnuSource('pipe2'), true);
+    assert.equal(needsGnuSource('pipe'), false);
   });
 });

@@ -15,7 +15,7 @@
     "image": "sh image/build.sh"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",

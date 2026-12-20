@@ -15,8 +15,7 @@
 static int db = -1;
 
 static void with_db(void (*body)(void)) {
-    db = open("records.db", O_RDWR | O_CREAT | O_TRUNC, 0644);
-    ASSERT_SYSCALL(db);
+    ASSERT_SYSCALL(db = open("records.db", O_RDWR | O_CREAT | O_TRUNC, 0644));
     body();
     close(db);
 }

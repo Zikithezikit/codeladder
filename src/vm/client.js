@@ -15,6 +15,22 @@ import { createTar } from './tar.js';
 const DEFAULT_BOOT_TIMEOUT = 300; // seconds, including downloads
 const WATCHDOG_GRACE = 20;        // seconds beyond the job's own time limit
 const DOWNLOAD_GRACE = 120;       // extra seconds while the guest waits on downloads
+const UPDATE_RESTART_INTERVAL = 60000; // ms: at most one restart per site update
+
+// The health probe (_probe): /bin/true needs a fork, echo is a builtin.
+const PROBE_OK = 'codeladder-probe-ok';
+const PROBE_SCRIPT = `/bin/true && echo ${PROBE_OK}\n`;
+const PROBE_TIMEOUT = 5; // seconds
+
+/**
+ * A result that can also mean the guest is broken: the archive could not
+ * be unpacked (254, e.g. the guest's /tmp is full), the time limit killed
+ * the job (processes it left behind may survive the agent's cleanup), or
+ * the shell could not fork.
+ */
+function suspect(result) {
+  return result.status === 254 || result.status === 137 || /can't fork/.test(result.output);
+}
 
 export class LinuxVM {
   /**
@@ -63,7 +79,6 @@ export class LinuxVM {
   /** Boot the machine. Resolves when the guest agent says CLREADY. */
   boot() {
     if (this._bootPromise) return this._bootPromise;
-    const generation = ++this._generation;
     this._bootPromise = new Promise((resolve, reject) => {
       this._bootResolve = resolve;
       this._bootReject = reject;
@@ -75,7 +90,11 @@ export class LinuxVM {
     this._phase = 'loading';
     this._setStatus('loading');
     this._progress();
+    this._startWorker(++this._generation);
+    return this._bootPromise;
+  }
 
+  _startWorker(generation) {
     const parser = new ConsoleParser({
       onReady: () => this._onReady(generation),
       onPong: (id) => {
@@ -100,7 +119,7 @@ export class LinuxVM {
       worker = this._createWorker();
     } catch (e) {
       this._fail(generation, `cannot start the VM worker: ${e?.message ?? e}`);
-      return this._bootPromise;
+      return;
     }
     this._worker = worker;
     worker.onmessage = (e) => {
@@ -129,7 +148,10 @@ export class LinuxVM {
           this.log.push(msg.text + '\n');
           break;
         case 'fatal':
-          this._fail(generation, `the emulator stopped: ${msg.message}`);
+          if (msg.stale && this._restartForUpdate()) break;
+          this._fail(generation, msg.stale
+            ? 'the site was updated while Linux was running: reload the page'
+            : `the emulator stopped: ${msg.message}`);
           break;
       }
     };
@@ -140,6 +162,7 @@ export class LinuxVM {
     };
 
     const bootTimeout = (this.options.bootTimeoutSeconds ?? DEFAULT_BOOT_TIMEOUT) * 1000;
+    clearTimeout(this._bootTimer);
     this._bootTimer = setTimeout(() => {
       if (generation === this._generation && this.status !== 'ready' && this.status !== 'busy') {
         this._fail(generation, 'Linux did not finish booting in time');
@@ -152,7 +175,32 @@ export class LinuxVM {
       moduleUrl: this.options.moduleUrl ? String(this.options.moduleUrl) : undefined,
       memoryMB: this.options.memoryMB ?? 192,
     });
-    return this._bootPromise;
+  }
+
+  /**
+   * The service worker refused a guest file because the site was deployed
+   * again with a different Linux (src/vm/worker.js, LINUX_VERSION). Start a
+   * fresh worker, which comes from the new build, and keep the boot
+   * promise callers already hold. A job in flight is lost and run again by
+   * runJob. Returns false (give up) if this already happened a moment ago.
+   */
+  _restartForUpdate() {
+    const t = now();
+    if (this._lastUpdateRestart !== undefined && t - this._lastUpdateRestart < UPDATE_RESTART_INTERVAL) return false;
+    this._lastUpdateRestart = t;
+    this._restart('the site was updated: restarting Linux');
+    return true;
+  }
+
+  /** Reboot now; a boot still pending settles with the new machine. */
+  _restart(reason) {
+    const resolve = this._bootResolve;
+    const reject = this._bootReject;
+    this._bootResolve = this._bootReject = null; // so _teardown does not reject them
+    this._teardown(reason, { lost: true });
+    const booted = this.boot();
+    if (resolve) booted.then(resolve, reject);
+    return booted;
   }
 
   /**
@@ -168,6 +216,11 @@ export class LinuxVM {
    *   stopped answering and was rebooted, or the emulator failed) have
    *   status -1 and whatever output arrived. Rejects only if the machine
    *   cannot boot at all.
+   *
+   *   After a result that can mean the guest itself is broken (see
+   *   suspect()), a tiny probe job checks it; if the probe fails, the
+   *   machine is rebooted and the job, unless it hit its time limit, runs
+   *   once more on the fresh machine.
    */
   runJob({ files, timeoutSeconds = 10 }) {
     const run = this._queue.then(() => this._runJob(files, timeoutSeconds));
@@ -224,6 +277,41 @@ export class LinuxVM {
   }
 
   async _runJob(files, timeoutSeconds) {
+    let { result, lost } = await this._exec(files, timeoutSeconds);
+    if (lost) {
+      // Lost to a restart onto a new Linux build (_restartForUpdate).
+      ({ result } = await this._exec(files, timeoutSeconds));
+    } else if (!result.crashed && suspect(result)) {
+      const probe = await this._probe();
+      if (!probe.healthy) {
+        // (A probe that crashed was already rebooted by the watchdog.)
+        if (!probe.crashed) this._restart('the guest could not run jobs any more');
+        this.lastError = 'the guest could not run jobs any more';
+        // A timeout is a real result; anything else may be the broken guest's.
+        if (result.status !== 137) ({ result } = await this._exec(files, timeoutSeconds));
+      }
+    }
+    if (this.status === 'busy') this._setStatus('ready');
+    return result;
+  }
+
+  /**
+   * Can the guest still run a job? A wedged guest (its /tmp full, so jobs
+   * cannot be imported; or processes the agent could not kill holding
+   * every process slot of the student user) answers every job with the
+   * same failure until it is rebooted. The probe needs a fork, like any
+   * real job.
+   */
+  async _probe() {
+    const { result } = await this._exec({ 'run.sh': PROBE_SCRIPT }, PROBE_TIMEOUT);
+    return {
+      healthy: !result.crashed && result.status === 0 && result.output.includes(PROBE_OK),
+      crashed: result.crashed,
+    };
+  }
+
+  /** One job on the machine as it is (boots it if needed). */
+  async _exec(files, timeoutSeconds) {
     if (this.status === 'crashed' || this.status === 'idle' || !this._bootPromise) {
       if (this.status === 'crashed') this._teardown('restarting after a crash');
       await this.boot();
@@ -267,7 +355,7 @@ export class LinuxVM {
     });
   }
 
-  _finishJob(job, { status, output, crashed = false, truncated = false }) {
+  _finishJob(job, { status, output, crashed = false, truncated = false, lost = false }) {
     if (this._job !== job) return;
     clearTimeout(job.timer);
     this._job = null;
@@ -277,14 +365,16 @@ export class LinuxVM {
         ? this._parser.jobOutput.join('') : '';
       truncated = Boolean(this._parser?.truncated);
     }
-    if (!crashed && this.status === 'busy') this._setStatus('ready');
     job.resolve({
-      status,
-      output,
-      timedOut: status === 137,
-      crashed,
-      truncated,
-      durationMs: Math.round(now() - job.started),
+      result: {
+        status,
+        output,
+        timedOut: status === 137,
+        crashed,
+        truncated,
+        durationMs: Math.round(now() - job.started),
+      },
+      lost,
     });
   }
 
@@ -327,10 +417,11 @@ export class LinuxVM {
     this._bootPromise = null;
   }
 
-  _teardown(reason) {
+  /** lost: a job in flight is to be run again (see _runJob). */
+  _teardown(reason, { lost = false } = {}) {
     this._generation++;
     clearTimeout(this._bootTimer);
-    if (this._job) this._finishJob(this._job, { status: -1, crashed: true });
+    if (this._job) this._finishJob(this._job, { status: -1, crashed: true, lost });
     if (this._bootReject) {
       this._bootReject(new Error(reason));
       this._bootResolve = this._bootReject = null;

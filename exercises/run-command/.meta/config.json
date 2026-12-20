@@ -4,7 +4,7 @@
   "unit": "processes",
   "difficulty": 2,
   "concepts": ["fork()", "execvp()", "waitpid()", "PATH search", "exit status 127", "_exit()", "EINTR"],
-  "syscalls": ["fork", "execve", "waitpid", "_exit"],
+  "syscalls": ["fork", "execvp", "waitpid", "_exit"],
   "files": {
     "solution": "run_command.c",
     "header": "run_command.h",

@@ -8,18 +8,25 @@ import zlib from 'node:zlib';
 import { after, before, describe, test } from 'node:test';
 
 import {
+  ALLOW_MISSING_DEFAULT,
   BuildError,
   ROOT,
+  allowMissingFrom,
   buildAll,
+  bundledPackages,
   collectExercises,
   createTar,
   decodeCString,
+  downloadReadme,
   extractTests,
   gzipDeterministic,
   makefileFor,
+  perTestSeconds,
   renderMarkdown,
+  thirdPartyLicenses,
   writeExercises,
 } from '../tools/build.mjs';
+import { perTestTimeout } from '../src/runner/run.js';
 
 /** Minimal ustar reader: [{name, type, mode, uid, gid, mtime, data}]. */
 function readTar(buf) {
@@ -247,6 +254,32 @@ describe('downloads', () => {
       .includes('DEPS = $(TESTS) $(SOLUTION) $(HEADER) ladder.h x.txt'), true);
   });
 
+  test('Makefile: _GNU_SOURCE survives a CFLAGS override, in both compile rules', () => {
+    const mk = entries.find((e) => e.name === 'copy-file/Makefile').data.toString();
+    assert.match(mk, /^override CPPFLAGS \+= -D_GNU_SOURCE$/m);
+    const rules = mk.split('\n').filter((l) => l.startsWith('\t$(CC)'));
+    assert.equal(rules.length, 2);
+    for (const r of rules) assert.match(r, /^\t\$\(CC\) \$\(CPPFLAGS\) \$\(CFLAGS\) /);
+  });
+
+  test('Makefile: LADDER_TIMEOUT is the per-test limit the website uses', () => {
+    const meta = (t) => ({ title: 't', files: { solution: 'a.c', header: 'a.h', test: 'test_a.c' }, extra_files: [], timeout_seconds: t });
+    for (const t of [1, 2, 3, 4, 5, 9, 10, 11, 15, 20, 30, 45, 60, 600]) {
+      assert.equal(perTestSeconds(meta(t)), perTestTimeout(meta(t)), `timeout_seconds ${t}`);
+      assert.match(makefileFor(meta(t)), new RegExp(`^LADDER_TIMEOUT \\?= ${perTestTimeout(meta(t))}$`, 'm'));
+    }
+    const mk = entries.find((e) => e.name === 'copy-file/Makefile').data.toString();
+    assert.match(mk, /^LADDER_TIMEOUT \?= 5$/m); // copy-file: timeout_seconds 10
+  });
+
+  test('README: LADDER_ONLY is explained as a partial run', () => {
+    const readme = downloadReadme('# T\n', {
+      slug: 's', files: { solution: 'a.c', header: 'a.h', test: 'test_a.c' }, tests: [{ id: 'test_x' }],
+    }, 'https://example.test');
+    assert.match(readme, /`LADDER_ONLY=test_x \.\/test_a` runs only that test/);
+    assert.match(readme, /without `LADDER_ONLY` set/);
+  });
+
   test('tarballs and gzip are byte-for-byte reproducible', () => {
     const again = tmp('codeladder-dl2-');
     writeExercises(fixtureRoot(), again, { allowMissing: true, siteUrl: 'https://example.test' });
@@ -271,6 +304,96 @@ describe('downloads', () => {
   });
 });
 
+describe('third-party licenses', () => {
+  test('bundledPackages finds each package root and its license files', () => {
+    const cwd = tmp('codeladder-nm-');
+    const pkg = (dir, json, files = {}) => {
+      fs.mkdirSync(path.join(cwd, dir), { recursive: true });
+      fs.writeFileSync(path.join(cwd, dir, 'package.json'), JSON.stringify(json));
+      for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(cwd, dir, name), text);
+    };
+    pkg('node_modules/@scope/a', { name: '@scope/a', version: '1.0.0', license: 'MIT', repository: { url: 'git+https://example.test/a.git' } },
+      { LICENSE: 'MIT text\n', 'README.md': 'not a license' });
+    // A nested package.json without a name (e.g. dist/package.json with
+    // only "type") is not the package root.
+    pkg('node_modules/@scope/a/dist', { type: 'module' });
+    fs.writeFileSync(path.join(cwd, 'node_modules/@scope/a/dist/index.js'), '');
+    pkg('node_modules/b', { name: 'b', version: '2.0.0', license: 'ISC' }, { 'LICENSE.md': 'ISC text' });
+    fs.writeFileSync(path.join(cwd, 'node_modules/b/index.js'), '');
+    pkg('node_modules/c', { name: 'c', version: '3.0.0' });
+    fs.writeFileSync(path.join(cwd, 'node_modules/c/index.js'), '');
+    const packages = bundledPackages([
+      'src/main.js', 'node_modules/b/index.js', 'node_modules/@scope/a/dist/index.js', 'node_modules/c/index.js',
+    ], cwd);
+    assert.deepEqual(packages.map((p) => [p.name, p.version, p.license, p.files.map((f) => f[0])]), [
+      ['@scope/a', '1.0.0', 'MIT', ['LICENSE']],
+      ['b', '2.0.0', 'ISC', ['LICENSE.md']],
+      ['c', '3.0.0', 'unknown', []],
+    ]);
+    assert.equal(packages[0].homepage, 'https://example.test/a');
+    const text = thirdPartyLicenses(packages.slice(0, 2));
+    assert.match(text, /^- @scope\/a 1\.0\.0 \(MIT\)$/m);
+    assert.match(text, /--- LICENSE\n\nMIT text\n/);
+    assert.match(text, /linux\/SOURCES\.md/);
+  });
+});
+
+describe('build modes', () => {
+  test('strict by default; --allow-missing relaxes it; --strict wins', () => {
+    assert.equal(ALLOW_MISSING_DEFAULT, false);
+    assert.equal(allowMissingFrom(new Set(), {}), false);
+    assert.equal(allowMissingFrom(new Set(['--allow-missing']), {}), true);
+    assert.equal(allowMissingFrom(new Set(), { CODELADDER_ALLOW_MISSING: '1' }), true);
+    assert.equal(allowMissingFrom(new Set(['--allow-missing', '--strict']), {}), false);
+    assert.equal(allowMissingFrom(new Set(['--allow-missing']), { CODELADDER_STRICT: '1' }), false);
+  });
+
+  test('a strict build needs vendor/linux and the VM worker', async () => {
+    const root = fixtureRoot({ units: { track: 'linux-c', units: [{ id: 'file-io', title: 'File I/O', exercises: ['copy-file'] }] } });
+    for (const name of ['src', 'public', 'index.html']) fs.symlinkSync(path.join(ROOT, name), path.join(root, name));
+    const outDir = path.join(root, 'dist');
+    await assert.rejects(buildAll({ root, outDir, allowMissing: false, quiet: true }), (err) =>
+      err instanceof BuildError && /vendor\/linux/.test(err.message));
+    // With a guest but without the worker.
+    const src = path.join(root, 'src-copy');
+    fs.cpSync(path.join(ROOT, 'src'), src, { recursive: true });
+    fs.rmSync(path.join(src, 'vm', 'worker.js'));
+    fs.unlinkSync(path.join(root, 'src'));
+    fs.renameSync(src, path.join(root, 'src'));
+    fs.mkdirSync(path.join(root, 'vendor', 'linux'), { recursive: true });
+    await assert.rejects(buildAll({ root, outDir, allowMissing: false, quiet: true }), (err) =>
+      err instanceof BuildError && /worker\.js/.test(err.message));
+  });
+});
+
+describe('vendor/linux licenses', () => {
+  const dir = path.join(ROOT, 'vendor', 'linux');
+  const sources = fs.readFileSync(path.join(dir, 'SOURCES.md'), 'utf8');
+
+  test('SOURCES.md links only license files that exist, and every one of them', () => {
+    const linked = new Set([...sources.matchAll(/\(licenses\/([^)\s]+)\)/g)].map((m) => m[1]));
+    const shipped = fs.readdirSync(path.join(dir, 'licenses'));
+    assert.deepEqual([...linked].sort(), [...shipped].sort());
+    for (const name of ['GPL-2.0.txt', 'LGPL-2.1.txt', 'GPL-3.0.txt', 'LGPL-3.0.txt', 'linux-COPYING.txt']) {
+      assert.ok(shipped.includes(name), name);
+    }
+    assert.match(fs.readFileSync(path.join(dir, 'licenses', 'GPL-2.0.txt'), 'utf8'), /GNU GENERAL PUBLIC LICENSE\s+Version 2, June 1991/);
+  });
+
+  test('vendor/linux/licenses is image/licenses (what image/build.sh copies)', () => {
+    const a = path.join(ROOT, 'image', 'licenses');
+    const names = fs.readdirSync(a).sort();
+    assert.deepEqual(fs.readdirSync(path.join(dir, 'licenses')).sort(), names);
+    for (const n of names) assert.deepEqual(fs.readFileSync(path.join(dir, 'licenses', n)), fs.readFileSync(path.join(a, n)), n);
+  });
+
+  test('strace is listed under its real license, and the source is described', () => {
+    assert.match(sources, /^\| strace \| [^|]+ \| LGPL-2\.1-or-later/m);
+    assert.match(sources, /^## Corresponding source$/m);
+    assert.match(sources, /image\/build\.sh sources/);
+  });
+});
+
 describe('full build', () => {
   test('bundles, static files, service worker versions', async () => {
     // A copy of the repo whose exercises are just copy-file, so the test
@@ -281,9 +404,15 @@ describe('full build', () => {
     const { buildId, linuxVersion, count } = await buildAll({ root, outDir, allowMissing: true, quiet: true });
     assert.equal(count, 1);
     for (const f of ['index.html', 'app.js', 'styles.css', 'sw.js', '_headers', 'favicon.svg', 'harness/ladder.h',
-      'exercises/index.json', 'exercises/copy-file/README.html', 'dl/copy-file.tar.gz']) {
+      'exercises/index.json', 'exercises/copy-file/README.html', 'dl/copy-file.tar.gz', 'THIRD_PARTY_LICENSES.txt']) {
       assert.ok(fs.existsSync(path.join(outDir, f)), f);
     }
+    const third = fs.readFileSync(path.join(outDir, 'THIRD_PARTY_LICENSES.txt'), 'utf8');
+    for (const name of ['@codemirror/view', '@codemirror/state', '@lezer/common', '@lezer/highlight', 'style-mod', 'crelt',
+      'w3c-keyname', '@marijn/find-cluster-break']) {
+      assert.match(third, new RegExp(`^- ${name.replace(/[/.]/g, '\\$&')} \\S+ \\(MIT\\)$`, 'm'), name);
+    }
+    assert.ok((third.match(/Permission is hereby granted/g) ?? []).length >= 8);
     if (fs.existsSync(path.join(ROOT, 'src', 'vm', 'worker.js'))) assert.ok(fs.existsSync(path.join(outDir, 'vm-worker.js')));
     const sw = fs.readFileSync(path.join(outDir, 'sw.js'), 'utf8');
     assert.ok(sw.includes(`'${buildId}'`));

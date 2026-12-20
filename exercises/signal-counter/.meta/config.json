@@ -4,7 +4,7 @@
   "unit": "signals",
   "difficulty": 2,
   "concepts": ["sigaction()", "signal handlers", "volatile sig_atomic_t", "async-signal safety", "SA_RESTART", "pending signals"],
-  "syscalls": ["sigaction", "kill", "sigprocmask"],
+  "syscalls": ["sigaction", "sigemptyset"],
   "files": {
     "solution": "signal_counter.c",
     "header": "signal_counter.h",

@@ -188,18 +188,25 @@ class Guest:
     """The website's Linux guest, booted with native TinyEMU in Docker.
 
     The job inbox (a host temp dir) is mounted over the guest's /tmp, which
-    is where the website imports job archives too.
+    is where the website imports job archives too. Copying the guest's
+    root file system into the container makes the inbox (and whatever the
+    guest leaves in it) owned by root, so it lives in a temp dir of our
+    own and close() empties it through Docker.
     """
+
+    IMAGE = "debian:bookworm"
 
     def __init__(self, vm_dir: Path):
         self.vm_dir = vm_dir.resolve()
-        self.inbox = Path(tempfile.mkdtemp(prefix="ladder-inbox-"))
+        self.workdir = Path(tempfile.mkdtemp(prefix="ladder-guest-"))
+        self.inbox = self.workdir / "inbox"
+        self.inbox.mkdir()
         os.chmod(self.inbox, 0o1777)
         self.proc = subprocess.Popen(
             ["docker", "run", "--rm", "-i",
              "-v", f"{self.vm_dir}:/vm:ro",
              "-v", f"{self.inbox}:/run/vm/rootfs/tmp",
-             "debian:bookworm", "sh", "-c",
+             self.IMAGE, "sh", "-c",
              "cp -a /vm/. /run/vm/ && cd /run/vm && exec ./temu vm.cfg"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         self.buf = b""
@@ -246,7 +253,18 @@ class Guest:
 
     def close(self):
         self.proc.kill()
-        shutil.rmtree(self.inbox, ignore_errors=True)
+        self.proc.wait()
+        remove_root_owned(self.workdir, "inbox", self.IMAGE)
+        shutil.rmtree(self.workdir, ignore_errors=True)
+        if self.workdir.exists():
+            print(f"warning: could not remove {self.workdir}", file=sys.stderr)
+
+
+def remove_root_owned(parent: Path, name: str, image: str) -> None:
+    """rm -rf parent/name as root, in a container (for files the guest made)."""
+    subprocess.run(["docker", "run", "--rm", "-v", f"{parent}:/x", image,
+                    "rm", "-rf", f"/x/{name}"],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
 
 
 def guest_job(slug: str, config: dict, solution: Path) -> tuple[dict, int]:

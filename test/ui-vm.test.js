@@ -1,0 +1,33 @@
+// Tests for the VM controller of the UI (src/ui/vm.js): what happens when
+// the browser cannot run the emulator.
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+
+import { browserCanRunVM, createVmController } from '../src/ui/vm.js';
+
+describe('VM controller', () => {
+  test('detects whether the browser can run the emulator', () => {
+    assert.equal(browserCanRunVM({}), false);
+    assert.equal(browserCanRunVM({ WebAssembly: {}, Worker: undefined }), false);
+    assert.equal(browserCanRunVM({ WebAssembly: null, Worker() {} }), false);
+    assert.equal(browserCanRunVM({ WebAssembly: {}, Worker() {} }), true);
+  });
+
+  test('without WebAssembly or workers the status is unavailable and vm() is null', () => {
+    const ctrl = createVmController({ supported: () => false });
+    const seen = [];
+    ctrl.subscribe((st) => seen.push(st.status));
+    ctrl.warmUp();
+    assert.equal(ctrl.vm(), null);
+    assert.equal(ctrl.state().status, 'unavailable');
+    assert.deepEqual(seen, ['unavailable']);
+  });
+
+  test('an injected VM is used as is', () => {
+    const fake = { boot: () => Promise.resolve() };
+    const ctrl = createVmController({ createVM: () => fake });
+    assert.equal(ctrl.vm(), fake);
+    ctrl.warmUp();
+    assert.equal(ctrl.state().status, 'idle');
+  });
+});

@@ -55,8 +55,7 @@ static void test_describes_a_directory(void) {
     ASSERT_EQ_OCT(0750, info.permissions);
 
     info = sentinel();
-    fd = open("folder", O_RDONLY);
-    ASSERT_SYSCALL(fd);
+    ASSERT_SYSCALL(fd = open("folder", O_RDONLY));
     r = file_info_fd(fd, &info);
     close(fd);
     ASSERT_EQ_INT(0, r);
@@ -115,14 +114,12 @@ static void test_describes_an_open_file_descriptor(void) {
     struct file_info info = sentinel();
     int fd, r;
     /* Write one byte at offset 1 MiB: the size counts the hole too. */
-    fd = open("sparse.bin", O_WRONLY | O_CREAT | O_TRUNC, 0600);
-    ASSERT_SYSCALL(fd);
+    ASSERT_SYSCALL(fd = open("sparse.bin", O_WRONLY | O_CREAT | O_TRUNC, 0600));
     ASSERT_SYSCALL(lseek(fd, 1024 * 1024, SEEK_SET));
     ASSERT_EQ_INT(1, write(fd, "!", 1));
     ASSERT_SYSCALL(close(fd));
 
-    fd = open("sparse.bin", O_RDONLY);
-    ASSERT_SYSCALL(fd);
+    ASSERT_SYSCALL(fd = open("sparse.bin", O_RDONLY));
     r = file_info_fd(fd, &info);
     close(fd);
     ASSERT_EQ_INT(0, r);
@@ -144,8 +141,8 @@ static void test_fails_for_a_missing_path(void) {
 
 static void test_fails_with_ebadf_for_a_closed_descriptor(void) {
     struct file_info info = sentinel();
-    int fd = open(".", O_RDONLY);
-    ASSERT_SYSCALL(fd);
+    int fd;
+    ASSERT_SYSCALL(fd = open(".", O_RDONLY));
     ASSERT_SYSCALL(close(fd));
     ASSERT_ERRNO(file_info_fd(fd, &info), EBADF);
     ASSERT_EQ_INT(-42, info.size);

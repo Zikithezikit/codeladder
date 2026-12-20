@@ -1,8 +1,8 @@
 // CodeLadder app entry: router, shared state, service worker.
-import { createProgress } from './progress.js';
-import { h } from './ui/dom.js';
+import { STORAGE_KEY, createProgress } from './progress.js';
+import { announce, h } from './ui/dom.js';
 import { renderExercise } from './ui/exercise.js';
-import { parseRoute } from './ui/format.js';
+import { inPageAnchor, parseRoute, storageProblemText } from './ui/format.js';
 import { renderHome } from './ui/home.js';
 import { renderAbout, renderLocal, renderNotFound } from './ui/pages.js';
 import { createVmController } from './ui/vm.js';
@@ -36,7 +36,9 @@ async function route() {
     }
     cleanup = null;
   }
-  const r = parseRoute(location.hash);
+  // A page opened at an in-page anchor such as #main shows the ladder.
+  const anchor = inPageAnchor(location.hash);
+  const r = anchor !== null && document.getElementById(anchor) ? { name: 'home' } : parseRoute(location.hash);
   setActiveNav(r.name === 'exercise' ? 'home' : r.name);
   document.body.dataset.route = r.name;
   const view = h('div', { class: 'view' });
@@ -75,7 +77,70 @@ async function route() {
   route.loaded = true;
 }
 
-window.addEventListener('hashchange', route);
+/** Move focus to an element on the current page (skip link, README anchors). */
+function focusAnchor(id) {
+  const target = document.getElementById(id);
+  if (!target) return false;
+  if (!target.matches('a[href], button, input, select, textarea, [tabindex]')) target.setAttribute('tabindex', '-1');
+  target.focus({ preventScroll: true });
+  target.scrollIntoView({ block: 'start' });
+  return true;
+}
+
+// Links like the "Skip to content" link (#main) point into the page. The
+// router owns the hash, so they must not change it: that would replace the
+// page with "Page not found".
+document.addEventListener('click', (event) => {
+  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const link = event.target instanceof Element ? event.target.closest('a[href^="#"]') : null;
+  if (!link) return;
+  const id = inPageAnchor(link.getAttribute('href'));
+  if (id !== null && focusAnchor(id)) event.preventDefault();
+});
+
+window.addEventListener('hashchange', () => {
+  // A hash like #main typed or restored from history: scroll, do not route.
+  const id = inPageAnchor(location.hash);
+  if (id !== null && focusAnchor(id)) return;
+  route();
+});
+
+// ---- progress shared with other tabs, and storage problems ----
+window.addEventListener('storage', (event) => {
+  if (event.key === null || event.key === STORAGE_KEY) ctx.progress.sync();
+});
+
+const banner = document.getElementById('storage-banner');
+let bannerText = null;
+let dismissed = null;
+function updateBanner({ quiet = false } = {}) {
+  if (!banner) return;
+  const text = storageProblemText(ctx.progress.problem());
+  if (text === bannerText) return;
+  bannerText = text;
+  if (!text || text === dismissed) {
+    banner.hidden = true;
+    banner.replaceChildren();
+    return;
+  }
+  banner.replaceChildren(
+    h('p', null, text),
+    h('button', {
+      type: 'button',
+      class: 'button button-small',
+      onclick: () => {
+        dismissed = text;
+        banner.hidden = true;
+        main.focus({ preventScroll: true });
+      },
+    }, 'Dismiss'));
+  banner.hidden = false;
+  // A problem that appears while the student works is announced; one found
+  // at startup is simply shown above the page.
+  if (!quiet) announce(text);
+}
+ctx.progress.subscribe(() => updateBanner());
+updateBanner({ quiet: true });
 window.addEventListener('pagehide', () => ctx.progress.flush());
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') ctx.progress.flush();

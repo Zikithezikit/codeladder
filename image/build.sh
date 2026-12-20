@@ -1,7 +1,7 @@
 #!/bin/sh
 # Build the CodeLadder Linux guest from pinned sources, with Docker.
 #
-#   image/build.sh [--update-lock] [STEP ...]
+#   image/build.sh [--update-lock] [--apk-dir=DIR] [STEP ...]
 #
 # Steps (default: all of them, in this order):
 #   fetch   download TinyEMU and Bellard's RISC-V Linux disk image tarballs
@@ -9,14 +9,27 @@
 #           image/out/src and apply image/patches/*.patch to TinyEMU
 #   rootfs  assemble the riscv64 Alpine root file system in image/out/rootfs
 #           with the package versions pinned in image/packages.lock
-#           (--update-lock: resolve the newest edge packages and rewrite it)
+#           (--update-lock: resolve the newest edge packages and rewrite it;
+#           --apk-dir=DIR: install the .apk files saved by the sources step,
+#           e.g. image/out/sources/apk, instead of downloading them: Alpine
+#           edge keeps only the newest revision of each package, so a pin
+#           stops resolving once Alpine updates that package)
 #   native  build the native temu and build_filelist; image/out/native/ is a
 #           complete VM directory (temu, bbl64.bin, kernel-riscv64.bin,
 #           vm.cfg, rootfs/), the default of tools/check_exercises.py --guest
 #   web     build TinyEMU for the web with emscripten (image/out/web)
 #   webfs   turn the root file system into TinyEMU's 9p-over-HTTP tree
 #           (image/out/webfs: head + files/<id>)
-#   vendor  copy the web build into vendor/linux/ and write SOURCES.md
+#   vendor  copy the web build and image/licenses/ into vendor/linux/ and
+#           write SOURCES.md
+#   sources (not run by default) collect the complete corresponding source
+#           of the guest in image/out/sources/ and pack it as
+#           image/out/codeladder-linux-sources.tar: the kernel tree, the
+#           TinyEMU and disk image tarballs, every Alpine package's recipe
+#           and upstream sources (checked against the recipe's sha512sums),
+#           the exact signed .apk files, and this directory. Publish that
+#           tarball with every vendor/linux/ that is deployed (see
+#           vendor/linux/SOURCES.md).
 #
 # Needs: docker, curl, tar, patch, awk and sha256sum (or shasum).
 # image/out/ is git-ignored; vendor/linux/ is committed.
@@ -34,6 +47,12 @@ TINYEMU_SHA256=be8351f2121819b3172fcedce5cb1826fa12c87da1b7ed98f269d3e802a05555
 DISKIMAGE=diskimage-linux-riscv-2018-09-23
 DISKIMAGE_URL="https://bellard.org/tinyemu/$DISKIMAGE.tar.gz"
 DISKIMAGE_SHA256=808ecc1b32efdd76103172129b77b46002a616dff2270664207c291e4fde9e14
+# The kernel source the disk image's kernel was built from (with the
+# disk image's patches/riscv-linux.diff and patches/config_linux_riscv64).
+LINUX_COMMIT=a3b1e7acc6a181e04e9a943942084395df4498dd
+LINUX_TARBALL="riscv-linux-$LINUX_COMMIT.tar.gz"
+LINUX_URL="https://github.com/riscvarchive/riscv-linux/archive/$LINUX_COMMIT.tar.gz"
+LINUX_SHA256=cd7d190fcd20ee3a326329374a67c9e2839393669aa283def2a2ee0daeee9020
 
 # Container images, pinned by digest.
 ALPINE_IMAGE="alpine:edge@sha256:2dea97a48e36f00d50cb2bb9dda99384da355affd1e2041e85dcf20321d9cc83"
@@ -49,12 +68,14 @@ WEBFS_MAX_MB=256
 
 UID_GID="$(id -u):$(id -g)"
 update_lock=0
+apk_dir=""
 steps=""
 for arg in "$@"; do
   case "$arg" in
     --update-lock) update_lock=1 ;;
-    fetch|rootfs|native|web|webfs|vendor) steps="$steps $arg" ;;
-    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
+    --apk-dir=?*) apk_dir="$(cd "${arg#--apk-dir=}" && pwd)" || exit 2 ;;
+    fetch|rootfs|native|web|webfs|vendor|sources) steps="$steps $arg" ;;
+    -h|--help) sed -n '2,/^set -eu$/p' "$0" | sed '$d'; exit 0 ;;
     *) echo "unknown argument: $arg" >&2; exit 2 ;;
   esac
 done
@@ -62,6 +83,10 @@ done
 
 log() { printf '\n== %s\n' "$*"; }
 die() { echo "error: $*" >&2; exit 1; }
+
+if [ -n "$apk_dir" ] && [ "$update_lock" = 1 ]; then
+  die "--apk-dir installs the pinned versions: it does not go with --update-lock"
+fi
 
 sha256() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
@@ -108,7 +133,12 @@ step_rootfs() {
   out_rm "$OUT/rootfs"
   lockarg=""
   if [ "$update_lock" = 0 ] && [ -s "$LOCK" ]; then lockarg=/image/packages.lock; fi
-  docker run --rm -e SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" \
+  set --
+  if [ -n "$apk_dir" ]; then
+    [ -n "$lockarg" ] || die "--apk-dir needs image/packages.lock"
+    set -- -e APK_DIR=/apk -v "$apk_dir:/apk:ro"
+  fi
+  docker run --rm -e SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" "$@" \
     -v "$HERE:/image:ro" -v "$OUT:/out" "$ALPINE_IMAGE" \
     sh -c "sh /image/assemble_rootfs.sh /out/rootfs '$lockarg' /out/apk-repos.txt && chown $UID_GID /out/apk-repos.txt"
   installed="$OUT/rootfs/lib/apk/db/installed"
@@ -198,9 +228,70 @@ step_vendor() {
   cp "$OUT/src/$DISKIMAGE/bbl64.bin" "$OUT/src/$DISKIMAGE/kernel-riscv64.bin" "$VENDOR/"
   cp "$HERE/vm.cfg" "$VENDOR/vm.cfg"
   cp -R "$OUT/webfs" "$VENDOR/rootfs"
+  rm -rf "${VENDOR:?}/licenses"
+  cp -R "$HERE/licenses" "$VENDOR/licenses"
   chmod -R u+rwX,go+rX,go-w "$VENDOR"
   write_sources > "$VENDOR/SOURCES.md"
   echo "vendor/linux: $(find "$VENDOR" -type f | wc -l) files, $(du -sh "$VENDOR" | cut -f1)"
+}
+
+step_sources() {
+  log "sources: the corresponding source of the guest"
+  installed="$OUT/rootfs/lib/apk/db/installed"
+  [ -f "$installed" ] && [ -f "$OUT/apk-repos.txt" ] || die "run the rootfs step first"
+  mkdir -p "$OUT/dl"
+  fetch_pinned "$TINYEMU_URL" "$TINYEMU_SHA256" "$OUT/dl/$TINYEMU.tar.gz"
+  fetch_pinned "$DISKIMAGE_URL" "$DISKIMAGE_SHA256" "$OUT/dl/$DISKIMAGE.tar.gz"
+  fetch_pinned "$LINUX_URL" "$LINUX_SHA256" "$OUT/dl/$LINUX_TARBALL"
+  out_rm "$OUT/sources"
+  mkdir -p "$OUT/sources/upstream"
+  docker run --rm -v "$HERE:/image:ro" -v "$OUT:/out" "$ALPINE_IMAGE" sh -c "
+    sh /image/fetch_sources.sh /out/rootfs/lib/apk/db/installed /out/apk-repos.txt \
+      /image/packages.lock /out/sources && chown -R $UID_GID /out/sources"
+  cp "$OUT/dl/$TINYEMU.tar.gz" "$OUT/dl/$DISKIMAGE.tar.gz" "$OUT/dl/$LINUX_TARBALL" "$OUT/sources/upstream/"
+  # This repository's part: the build scripts, patches and guest files.
+  tar -C "$ROOT" --exclude=image/out -cf "$OUT/sources/codeladder-image.tar" image
+  write_sources_readme > "$OUT/sources/README"
+  (
+    cd "$OUT/sources" || exit 1
+    find . -type f ! -name SHA256SUMS | LC_ALL=C sort | while read -r f; do
+      echo "$(sha256 "$f")  ${f#./}"
+    done > SHA256SUMS
+  ) || die "cannot write $OUT/sources/SHA256SUMS"
+  rm -f "$OUT/codeladder-linux-sources.tar"
+  tar -C "$OUT" -cf "$OUT/codeladder-linux-sources.tar" sources
+  echo "$OUT/codeladder-linux-sources.tar: $(du -h "$OUT/codeladder-linux-sources.tar" | cut -f1)"
+}
+
+write_sources_readme() {
+  cat <<EOF
+Complete corresponding source of the CodeLadder Linux guest (vendor/linux/),
+collected by image/build.sh sources. See vendor/linux/SOURCES.md.
+
+upstream/$LINUX_TARBALL
+    Linux 4.15 for RISC-V (riscv-linux git $LINUX_COMMIT). The kernel
+    binary is this tree with patches/riscv-linux.diff applied, built with
+    patches/config_linux_riscv64; both are in upstream/$DISKIMAGE.tar.gz
+    (see patches/readme.txt there).
+upstream/$DISKIMAGE.tar.gz
+    Fabrice Bellard's disk image: the kernel and boot loader binaries
+    used as they are, with their patches and build configurations.
+upstream/$TINYEMU.tar.gz
+    TinyEMU; image/patches/ in codeladder-image.tar is applied to it.
+aports/<repository>/<origin>/
+    Alpine's build recipe (APKBUILD) and patches for every package in the
+    guest, at the aports commit its binary was built from.
+distfiles/
+    The upstream source archives those recipes name, checked against the
+    recipes' sha512sums.
+apk/
+    The exact signed riscv64 binary packages installed in the guest
+    (image/build.sh --apk-dir=... rebuilds the guest from them).
+codeladder-image.tar
+    CodeLadder's image/ directory: how the guest is assembled.
+SHA256SUMS
+    Checksums of all of the above.
+EOF
 }
 
 write_sources() {
@@ -208,26 +299,18 @@ write_sources() {
 # vendor/linux: sources and licenses
 
 This directory is generated by \`image/build.sh\` (see \`image/\` for the
-build recipe and the patches) and served to browsers as \`/linux/\`.
+build recipe and the patches) and served to browsers as \`/linux/\`. The
+full license texts are in [\`licenses/\`](licenses/), listed under
+"License texts" below.
 
 | File | What | License | Source |
 |------|------|---------|--------|
-| \`tinyemu.js\`, \`tinyemu.wasm\` | TinyEMU 2019-12-21 by Fabrice Bellard, compiled with emscripten 7.0.5 (\`emscripten/emsdk:7.0.5\`) with the patches in \`image/patches/\` | MIT (\`MIT-LICENSE.txt\` in the source) | <$TINYEMU_URL> (sha256 \`$TINYEMU_SHA256\`) |
-| \`bbl64.bin\` | riscv-pk Berkeley Boot Loader, git ac2c910b18c3e36cfd85080472e78ad2fe484325 with TinyEMU's \`riscv-pk.diff\` | BSD-3-Clause | \`patches/\` in <$DISKIMAGE_URL> (sha256 \`$DISKIMAGE_SHA256\`); upstream <https://github.com/riscv-software-src/riscv-pk> |
-| \`kernel-riscv64.bin\` | Linux 4.15 (riscv-linux git a3b1e7acc6a181e04e9a943942084395df4498dd) with TinyEMU's \`riscv-linux.diff\` and \`config_linux_riscv64\` | GPL-2.0 | the same tarball: \`patches/riscv-linux.diff\`, \`patches/config_linux_riscv64\`, \`patches/readme.txt\`; upstream <https://github.com/riscv/riscv-linux> and <https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tag/?h=v4.15> |
+| \`tinyemu.js\`, \`tinyemu.wasm\` | TinyEMU 2019-12-21 by Fabrice Bellard, compiled with emscripten 7.0.5 (\`emscripten/emsdk:7.0.5\`) with the patches in \`image/patches/\` | MIT ([\`licenses/tinyemu-MIT-LICENSE.txt\`](licenses/tinyemu-MIT-LICENSE.txt)) | <$TINYEMU_URL> (sha256 \`$TINYEMU_SHA256\`) |
+| \`bbl64.bin\` | riscv-pk Berkeley Boot Loader, git ac2c910b18c3e36cfd85080472e78ad2fe484325 with TinyEMU's \`riscv-pk.diff\` | BSD-3-Clause ([\`licenses/riscv-pk-LICENSE.txt\`](licenses/riscv-pk-LICENSE.txt)) | \`patches/\` in <$DISKIMAGE_URL> (sha256 \`$DISKIMAGE_SHA256\`); upstream <https://github.com/riscv-software-src/riscv-pk> |
+| \`kernel-riscv64.bin\` | Linux 4.15 (riscv-linux git $LINUX_COMMIT) with TinyEMU's \`riscv-linux.diff\` and \`config_linux_riscv64\` | GPL-2.0-only ([\`licenses/linux-COPYING.txt\`](licenses/linux-COPYING.txt)) | see "Corresponding source" below: the kernel tree <$LINUX_URL> (sha256 \`$LINUX_SHA256\`) and, in the disk image tarball above, \`patches/riscv-linux.diff\`, \`patches/config_linux_riscv64\` and \`patches/readme.txt\` |
 | \`vm.cfg\` | TinyEMU machine configuration (\`image/vm.cfg\`) | MIT (this repository) | this repository |
 | \`rootfs/\` | the guest's root file system in TinyEMU's 9p-over-HTTP format (\`rootfs/head\`, \`rootfs/files/<id>\`; file 1 is the file list), made by TinyEMU's \`build_filelist\` from the Alpine packages below plus \`image/guest/\` | per package, below | below |
-
-TinyEMU, MIT License: Copyright (c) 2016-2019 Fabrice Bellard. Permission
-is hereby granted, free of charge, to any person obtaining a copy of this
-software and associated documentation files (the "Software"), to deal in
-the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions: The above
-copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED
-"AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED.
+| \`licenses/\` | the license texts listed below | each file's own | copied from the upstream sources |
 
 ## Alpine Linux packages (edge, riscv64)
 
@@ -235,19 +318,24 @@ Installed by \`image/assemble_rootfs.sh\` from
 <https://dl-cdn.alpinelinux.org/alpine/edge/>, versions pinned in
 \`image/packages.lock\`. Removed after installation: man pages, docs and
 \`/usr/lib/libc.a\`. Each package's build recipe (APKBUILD) and patches are
-in Alpine's aports repository at the commit listed; binary packages and
-their sources are linked from <https://pkgs.alpinelinux.org/>.
+in Alpine's aports repository at the commit listed. The license is the
+one in the package's metadata, except where noted.
 
 | Package | Version | License | Recipe (aports) |
 |---------|---------|---------|-----------------|
 EOF
   awk -F: -v repos="$OUT/apk-repos.txt" '
-    BEGIN { while ((getline line < repos) > 0) { split(line, a, " "); repo[a[1]] = a[2] } }
+    BEGIN {
+      while ((getline line < repos) > 0) { split(line, a, " "); repo[a[1]] = a[2] }
+      # Licenses where the Alpine metadata is out of date (checked
+      # against the upstream source).
+      fix["strace"] = "LGPL-2.1-or-later (upstream COPYING; the Alpine metadata says BSD-3-Clause)"
+    }
     function flush() {
       if (p == "") return
       r = (p in repo) ? repo[p] : "main"
       url = "https://gitlab.alpinelinux.org/alpine/aports/-/tree/" c "/" r "/" o
-      printf "| %s | %s | %s | [%s/%s @ %s](%s) |\n", p, v, l, r, o, substr(c, 1, 12), url
+      printf "| %s | %s | %s | [%s/%s @ %s](%s) |\n", p, v, (p in fix) ? fix[p] : l, r, o, substr(c, 1, 12), url
       p = ""
     }
     /^P:/ { flush(); p = substr($0, 3) }
@@ -257,6 +345,50 @@ EOF
     /^c:/ { c = substr($0, 3) }
     END { flush() }
   ' "$OUT/rootfs/lib/apk/db/installed"
+  cat <<EOF
+
+## License texts
+
+Copied from the upstream sources into \`image/licenses/\` (and from there
+into \`licenses/\` here). Update them when \`image/packages.lock\` changes.
+
+| File | Applies to |
+|------|------------|
+| [\`GPL-2.0.txt\`](licenses/GPL-2.0.txt) | alpine-baselayout, alpine-baselayout-data; libdw and libelf (GPL-2.0-or-later option); the GPL-2.0-or-later parts of xz-libs and zstd-libs |
+| [\`linux-COPYING.txt\`](licenses/linux-COPYING.txt) | the kernel: GPL-2.0 with the note on user programs |
+| [\`busybox-LICENSE.txt\`](licenses/busybox-LICENSE.txt) | busybox, busybox-binsh: GPL-2.0-only |
+| [\`LGPL-2.1.txt\`](licenses/LGPL-2.1.txt) | tcc, tcc-libs, strace; the LGPL-2.1-or-later parts of xz-libs |
+| [\`strace-COPYING.txt\`](licenses/strace-COPYING.txt) | strace's copyright notice |
+| [\`GPL-3.0.txt\`](licenses/GPL-3.0.txt), [\`LGPL-3.0.txt\`](licenses/LGPL-3.0.txt) | libdw, libelf (elfutils) |
+| [\`musl-COPYRIGHT.txt\`](licenses/musl-COPYRIGHT.txt) | musl, musl-dev: MIT |
+| [\`musl-fts-COPYING.txt\`](licenses/musl-fts-COPYING.txt) | musl-fts: BSD-3-Clause |
+| [\`bzip2-LICENSE.txt\`](licenses/bzip2-LICENSE.txt) | libbz2 |
+| [\`xz-COPYING.txt\`](licenses/xz-COPYING.txt), [\`xz-COPYING.0BSD.txt\`](licenses/xz-COPYING.0BSD.txt) | xz-libs (liblzma: 0BSD) |
+| [\`zlib-LICENSE.txt\`](licenses/zlib-LICENSE.txt) | zlib |
+| [\`zstd-LICENSE.txt\`](licenses/zstd-LICENSE.txt) | zstd-libs: BSD-3-Clause (or GPL-2.0-or-later) |
+| [\`tinyemu-MIT-LICENSE.txt\`](licenses/tinyemu-MIT-LICENSE.txt) | \`tinyemu.js\`, \`tinyemu.wasm\` |
+| [\`riscv-pk-LICENSE.txt\`](licenses/riscv-pk-LICENSE.txt) | \`bbl64.bin\` |
+
+## Corresponding source
+
+The kernel, busybox, alpine-baselayout, TinyCC (tcc, tcc-libs), strace,
+elfutils (libdw, libelf) and parts of xz-libs and zstd-libs are under the
+GNU GPL or LGPL. Their complete corresponding source is:
+
+- the kernel: the riscv-linux tree at $LINUX_COMMIT
+  (<$LINUX_URL>, sha256 \`$LINUX_SHA256\`) with
+  \`patches/riscv-linux.diff\` applied and built with
+  \`patches/config_linux_riscv64\`, both from the disk image tarball above;
+- each Alpine package: its recipe and patches at the aports commit listed
+  above, and the upstream archives the recipe names (the recipe pins
+  their sha512 sums).
+
+\`image/build.sh sources\` downloads and checks all of it, adds the exact
+binary packages and CodeLadder's own \`image/\` directory, and packs it
+as \`codeladder-linux-sources.tar\` with a \`SHA256SUMS\` list, so the
+complete source of this exact guest can be reproduced even if the
+upstream links above change.
+EOF
 }
 
 for s in $steps; do

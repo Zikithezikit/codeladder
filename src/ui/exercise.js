@@ -5,7 +5,7 @@ import { runExercise } from '../runner/run.js';
 import { loadExercise, loadIndex, nextExercise } from './data.js';
 import { announce, h, icon } from './dom.js';
 import { runLint } from './feedback.js';
-import { downloadUrl, localCommand } from './format.js';
+import { VM_UNAVAILABLE_TEXT, downloadUrl, localCommand, summaryText } from './format.js';
 import { difficultyBadge } from './home.js';
 import { renderResults } from './results.js';
 import { createTerminal } from './terminal.js';
@@ -199,7 +199,7 @@ export async function renderExercise(root, slug, ctx) {
       testFile: test,
       jumpableFiles,
       onJump: jumpTo,
-      timeoutSeconds: ex.timeout_seconds,
+      timeoutSeconds: result?.timeLimitSeconds ?? ex.timeout_seconds,
       nextLink: nextLink(),
     }));
   };
@@ -236,6 +236,10 @@ export async function renderExercise(root, slug, ctx) {
   // ---- running ----
   let disposed = false;
   let running = false;
+  // Another tab may record a pass for this exercise.
+  const unsubscribeProgress = progress.subscribe((changed) => {
+    if (!running && (changed === null || changed === slug)) updateNextSlot();
+  });
   async function runTests() {
     if (running || disposed) return;
     running = true;
@@ -255,18 +259,18 @@ export async function renderExercise(root, slug, ctx) {
         : 'Waiting for Linux to boot, then compiling and running the tests...'));
     announce('Running the tests.');
     let result;
+    const failed = (status, error) => ({
+      status,
+      error,
+      compile: { ok: false, output: '', diagnostics: [] },
+      tests: [],
+      summary: { passed: 0, failed: 0, total: ex.tests.length },
+    });
     try {
       const vm = ctx.vm.vm();
-      if (!vm) throw new Error('The Linux VM could not be started in this browser.');
-      result = await runExercise(vm, ex, source);
+      result = vm ? await runExercise(vm, ex, source) : failed('crashed', VM_UNAVAILABLE_TEXT);
     } catch (err) {
-      result = {
-        status: 'internal-error',
-        error: err?.message ?? String(err),
-        compile: { ok: false, output: '', diagnostics: [] },
-        tests: [],
-        summary: { passed: 0, failed: 0, total: ex.tests.length },
-      };
+      result = failed('internal-error', err?.message ?? String(err));
     }
     running = false;
     if (disposed) return;
@@ -282,12 +286,8 @@ export async function renderExercise(root, slug, ctx) {
     runButton.disabled = false;
     runLabel.textContent = 'Run tests';
     results.setAttribute('aria-busy', 'false');
-    const { passed = 0, total = 0 } = result.summary ?? {};
-    announce(result.status === 'passed'
-      ? 'All tests passed!'
-      : result.status === 'compile-error'
-        ? 'Your code did not compile.'
-        : `${passed} of ${total} tests passed.`);
+    // The same sentence the results panel starts with.
+    announce(summaryText(result, { timeoutSeconds: result?.timeLimitSeconds ?? ex.timeout_seconds }).text);
   }
 
   runButton.addEventListener('click', runTests);
@@ -315,6 +315,7 @@ export async function renderExercise(root, slug, ctx) {
     disposed = true;
     clearTimeout(lintTimer);
     document.removeEventListener('keydown', onKey);
+    unsubscribeProgress();
     chip.dispose();
     terminal.dispose();
     progress.flush();
