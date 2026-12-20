@@ -51,7 +51,9 @@ export function renderAbout(root) {
       h('li', null, link('https://marked.js.org/', 'marked'), ' (at build time): MIT'),
       h('li', null, 'CodeLadder itself: MIT')),
     h('p', { class: 'small' }, 'Where to get the source of every component of the Linux guest: ',
-      h('a', { href: 'linux/SOURCES.md' }, 'linux/SOURCES.md'), ' (it links each license text in linux/licenses/). License texts of the JavaScript libraries: ',
+      h('a', { href: 'linux/SOURCES.md' }, 'linux/SOURCES.md'), ' (it links each license text in linux/licenses/). ',
+      'The complete corresponding source of each deployed guest, in one archive, is attached to the project\'s ',
+      link(`${REPO}/releases`, 'releases'), '. License texts of the JavaScript libraries: ',
       h('a', { href: 'THIRD_PARTY_LICENSES.txt' }, 'THIRD_PARTY_LICENSES.txt'), '.'),
   ));
 }

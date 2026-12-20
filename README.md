@@ -83,8 +83,10 @@ draft build that only warns).
   for the first time, keep its complete corresponding source available:
   [vendor/linux/SOURCES.md](vendor/linux/SOURCES.md) links every upstream
   source, and `sh image/build.sh sources` packs all of it into
-  `image/out/codeladder-linux-sources.tar` (about 200 MB), for example to
-  attach to a release of this repository.
+  `image/out/codeladder-linux-sources.tar` (about 200 MB). Attach it,
+  with its `SHA256SUMS`, to a release of this repository named after the
+  guest's hash (`linux-<hash>`, printed by `npm run build`); see
+  [Releases](https://github.com/Zikithezikit/codeladder/releases).
 
 ## License
 
