@@ -1,0 +1,1 @@
+local_size_t.c:2: error: 'size_t' undeclared

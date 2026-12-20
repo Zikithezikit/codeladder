@@ -1,0 +1,224 @@
+// Pure text helpers for the UI (no DOM), unit-tested in test/ui-format.test.js.
+//
+// Rich text is returned as an array of segments: plain strings and
+// {code: '...'} for inline code. src/ui/results.js turns them into nodes.
+
+/* global __SITE_URL__ */
+export const SITE_URL = typeof __SITE_URL__ !== 'undefined' ? __SITE_URL__ : 'https://codeladder.pages.dev';
+
+const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/** '#/ex/copy-file' -> {name: 'exercise', slug: 'copy-file'} */
+export function parseRoute(hash) {
+  const path = String(hash ?? '').replace(/^#\/?/, '').replace(/\/+$/, '');
+  const [first, second, ...rest] = path.split('/');
+  if (!first) return { name: 'home' };
+  if (first === 'ex' && second && rest.length === 0) {
+    let slug = second;
+    try {
+      slug = decodeURIComponent(second);
+    } catch {
+      return { name: 'not-found' };
+    }
+    return SLUG_RE.test(slug) ? { name: 'exercise', slug } : { name: 'not-found' };
+  }
+  if (first === 'about' && !second) return { name: 'about' };
+  if (first === 'local' && !second) return { name: 'local' };
+  return { name: 'not-found' };
+}
+
+/**
+ * Where the site lives, for download links: the page's own base URL when
+ * served over http(s), otherwise the production site.
+ */
+export function siteBase(baseURI = globalThis.document?.baseURI) {
+  try {
+    const url = new URL('.', baseURI);
+    if (url.protocol === 'https:' || url.protocol === 'http:') return url.href.replace(/\/$/, '');
+  } catch {
+    // fall through
+  }
+  return SITE_URL;
+}
+
+export function downloadUrl(slug, base = siteBase()) {
+  return `${base}/dl/${slug}.tar.gz`;
+}
+
+/** The one-liner shown in the "Work locally" box. */
+export function localCommand(slug, base = siteBase()) {
+  return `curl -fsSL ${downloadUrl(slug, base)} | tar xz && cd ${slug} && make test`;
+}
+
+export function formatBytes(n) {
+  const v = Number(n) || 0;
+  if (v < 1024) return `${v} B`;
+  if (v < 1024 * 1024) return `${(v / 1024).toFixed(0)} KB`;
+  return `${(v / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/**
+ * The VM status chip text.
+ *   status: LinuxVM status ('idle' | 'loading' | 'booting' | 'ready' | 'busy' | 'crashed')
+ *   info:   {loadedBytes, seconds}
+ */
+export function vmStatusText(status, { loadedBytes = 0, seconds = 0 } = {}) {
+  const t = `${seconds.toFixed(1)} s`;
+  switch (status) {
+    case 'loading':
+      return loadedBytes > 0 ? `Linux: downloading ${formatBytes(loadedBytes)}... ${t}` : `Linux: starting... ${t}`;
+    case 'booting':
+      return loadedBytes > 0 ? `Linux: booting... ${t} (${formatBytes(loadedBytes)})` : `Linux: booting... ${t}`;
+    case 'ready':
+      return 'Linux: ready';
+    case 'busy':
+      return 'Linux: running tests...';
+    case 'crashed':
+      return 'Linux: stopped (restarts on the next run)';
+    case 'unavailable':
+      return 'Linux: not available';
+    default:
+      return 'Linux: not started';
+  }
+}
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** One-line summary of a run result: {kind: 'ok'|'fail'|'error', text}. */
+export function summaryText(result, { timeoutSeconds } = {}) {
+  const { passed = 0, total = 0 } = result?.summary ?? {};
+  switch (result?.status) {
+    case 'passed': {
+      const warned = (result.tests ?? []).filter((t) => t.warnings?.length).length;
+      const all = total === 1 ? 'The test passed' : `All ${total} tests passed`;
+      return warned
+        ? { kind: 'ok', text: `${all}, but ${warned === 1 ? 'one test' : `${warned} tests`} left resources behind: see the warnings below.` }
+        : { kind: 'ok', text: `${all}. Well done!` };
+    }
+    case 'failed':
+      return { kind: 'fail', text: `${passed} of ${plural(total, 'test')} passed.` };
+    case 'compile-error':
+      return { kind: 'fail', text: 'Your code did not compile, so the tests did not run. Fix the errors below and run again.' };
+    case 'timeout':
+      return {
+        kind: 'fail',
+        text: `The tests were stopped after ${timeoutSeconds ? `${timeoutSeconds} seconds` : 'the time limit'}` +
+          ` (${passed} of ${plural(total, 'test')} passed before that).`,
+      };
+    case 'crashed':
+      return result.error
+        ? { kind: 'error', text: `${result.error} Run the tests again.` }
+        : { kind: 'fail', text: `The test program stopped before all tests finished (${passed} of ${total} passed).` };
+    default:
+      return { kind: 'error', text: 'Something went wrong while running the tests. It is not your code: please try again.' };
+  }
+}
+
+/** "/work/job/tmp/ladder-AbC123/in.txt" -> "in.txt" (relative to the test's directory). */
+export function tidyPath(text) {
+  return String(text ?? '').replace(/\/work\/job\/tmp\/ladder-[\w]+\//g, '').replace(/\/work\/job\//g, '');
+}
+
+export function warningText(w) {
+  const detail = tidyPath(w.detail);
+  switch (w.kind) {
+    case 'fd-leak': {
+      const m = /^(\d+) -> (.*)$/.exec(detail);
+      return m
+        ? ['File descriptor ', { code: m[1] }, ' was left open', m[2] ? [' (', { code: m[2] }, ')'] : '', '.'].flat()
+        : ['A file descriptor was left open: ', { code: detail }, '.'];
+    }
+    case 'zombie':
+      return ['Child process ', { code: detail }, ' exited but was never waited for (a zombie).'];
+    case 'child-running':
+      return ['A child process was still running when the test ended.'];
+    default:
+      return [`${w.kind}: `, { code: detail }];
+  }
+}
+
+const WARNING_TITLES = {
+  'fd-leak': 'Leaked file descriptors',
+  zombie: 'Zombie processes',
+  'child-running': 'Child processes left running',
+};
+
+export function warningTitle(kind) {
+  return WARNING_TITLES[kind] ?? kind;
+}
+
+function errnoPhrase(name) {
+  if (!name) return null;
+  if (name === '0') return ['errno ', { code: '0' }, ' (no error was set)'];
+  return ['errno ', { code: name }];
+}
+
+/** "-1 ENOENT" / "3" / "-1 0" -> a description of what the call did. */
+function outcome(value, errnoName) {
+  const v = String(value ?? '').trim();
+  if (/^-1\b/.test(v)) {
+    const e = errnoPhrase(errnoName);
+    return e ? ['returned ', { code: '-1' }, ' with ', ...e] : ['returned ', { code: '-1' }];
+  }
+  return ['returned ', { code: v || '?' }, ' (no error)'];
+}
+
+/**
+ * What went wrong in a failed test, as segments. `failure` comes from
+ * @@LADDER FAIL (docs/ARCHITECTURE.md): {line, kind, expr, expected, actual, errno}.
+ */
+export function failureText(failure) {
+  if (!failure) return [];
+  const { kind, expr, expected, actual } = failure;
+  const e = failure.errno ?? {};
+  switch (kind) {
+    case 'syscall': {
+      if (e.actual === '0') {
+        return [{ code: expr }, ' should have succeeded, but it returned ', { code: '-1' },
+          ' without an error: ', { code: 'errno' }, ' was ', { code: '0' },
+          ', so no system call failed. (The starting stub returns ', { code: '-1' }, ' until you write the function.)'];
+      }
+      return [{ code: expr }, ' should have succeeded, but it ', ...outcome(actual, e.actual), '.'];
+    }
+    case 'errno':
+      return [{ code: expr }, ' should have failed with ', { code: '-1' }, ' and ', ...(errnoPhrase(e.expected) ?? [{ code: expected }]),
+        ', but it ', ...outcome(actual, e.actual), '.'];
+    case 'bool':
+      return ['Expected ', { code: expr }, ` to be ${expected}, but it was ${actual}.`];
+    case 'null':
+      return ['Expected ', { code: expr }, ' to be ', { code: 'NULL' }, ', but it was not.'];
+    case 'notnull':
+      return ['Expected ', { code: expr }, ' to be a valid pointer, but it was ', { code: 'NULL' }, '.'];
+    case 'exit':
+      if (/^exit\(\d+\)$/.test(actual)) {
+        return ['Your code called ', { code: actual }, ', which ended the whole test process. ',
+          'Functions report errors by returning a value; only a program\'s main (or a forked child) should exit.'];
+      }
+      return ['The test process ended before the test finished. Did your code call ', { code: 'exit' },
+        ' or ', { code: '_exit' }, ' outside of a forked child?'];
+    case 'file': {
+      const file = String(expr).replace(/^contents of /, '');
+      if (actual === 'NULL') {
+        return ['Expected the file ', { code: file }, ' to exist, but there is no such file.'];
+      }
+      const unreadable = /^UNREADABLE (\w+)/.exec(String(actual));
+      if (unreadable) {
+        return ['The file ', { code: file }, ' exists, but the test cannot read it (', { code: unreadable[1] },
+          '). Check the permission bits your code created it with.'];
+      }
+      return ['The file ', { code: file }, ' does not hold the expected contents.'];
+    }
+    case 'int':
+    case 'oct':
+    case 'str':
+    case 'mem':
+      return [{ code: expr }, ' does not have the value the test expected:'];
+    default:
+      return ['Expected ', { code: expected }, ' but got ', { code: actual }, ' for ', { code: expr }, '.'];
+  }
+}
+
+/** Whether a failure has expected/actual values worth showing side by side. */
+export function showsValues(failure) {
+  return Boolean(failure) && ['int', 'oct', 'str', 'mem', 'file'].includes(failure.kind);
+}

@@ -1,0 +1,2 @@
+implicit_socket.c:2: warning: implicit declaration of function 'socket'
+implicit_socket.c:4: warning: implicit declaration of function 'socketpair'

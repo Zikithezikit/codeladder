@@ -4,3 +4,4 @@ dist/
 .problem-specifications/
 *.wasm.tmp
 .DS_Store
+image/out/

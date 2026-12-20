@@ -1,0 +1,1 @@
+error_directive.c:1: error: #error "this exercise needs Linux"

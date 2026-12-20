@@ -19,6 +19,7 @@ int copy_file(const char *src, const char *dst);
 - `write` may also write fewer bytes than you asked for. A correct copy keeps writing until the whole chunk is out.
 - Calling `close` on an error path can overwrite `errno`. Save it first (`int saved = errno;`) and restore it before returning.
 - Opening a directory with `O_RDONLY` works; the error (`EISDIR`) only shows up when you `read` from it.
+- The mode you pass to `open` with `O_CREAT` is filtered by the process's umask. The tests set the umask to `0`, so the new file gets exactly the mode you pass: use `0644`.
 
 ## Useful man pages
 

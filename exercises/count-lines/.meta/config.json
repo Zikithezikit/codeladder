@@ -1,0 +1,15 @@
+{
+  "slug": "count-lines",
+  "title": "Count Lines",
+  "unit": "file-io",
+  "difficulty": 2,
+  "concepts": ["read() loop", "fixed-size buffer", "state across reads", "who owns a descriptor", "errno"],
+  "syscalls": ["open", "read", "close"],
+  "files": {
+    "solution": "count_lines.c",
+    "header": "count_lines.h",
+    "test": "test_count_lines.c",
+    "example": ".meta/example.c"
+  },
+  "timeout_seconds": 20
+}

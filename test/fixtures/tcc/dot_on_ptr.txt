@@ -1,0 +1,1 @@
+dot_on_ptr.c:3: error: struct or union expected

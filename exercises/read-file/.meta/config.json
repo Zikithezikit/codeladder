@@ -1,0 +1,15 @@
+{
+  "slug": "read-file",
+  "title": "Read a Whole File",
+  "unit": "file-io",
+  "difficulty": 2,
+  "concepts": ["read()", "short reads", "end of file", "growing a buffer with realloc", "errno"],
+  "syscalls": ["open", "read", "close"],
+  "files": {
+    "solution": "read_file.c",
+    "header": "read_file.h",
+    "test": "test_read_file.c",
+    "example": ".meta/example.c"
+  },
+  "timeout_seconds": 30
+}

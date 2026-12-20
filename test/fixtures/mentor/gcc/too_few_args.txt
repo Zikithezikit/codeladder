@@ -1,0 +1,8 @@
+too_few_args.c: In function ‘f’:
+too_few_args.c:4:17: error: too few arguments to function ‘read’; expected 3, have 2
+    4 |     return (int)read(fd, buf);
+      |                 ^~~~
+In file included from too_few_args.c:1:
+/usr/include/unistd.h:371:16: note: declared here
+  371 | extern ssize_t read (int __fd, void *__buf, size_t __nbytes) __wur
+      |                ^~~~

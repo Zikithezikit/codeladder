@@ -1,0 +1,47 @@
+build_filelist: visit directory entries in sorted order, so that file
+IDs (and the generated tree) do not depend on the order readdir returns.
+
+--- a/build_filelist.c
++++ b/build_filelist.c
+@@ -116,23 +116,21 @@
+ void scan_dir(ScanState *s, const char *path)
+ {
+     FILE *f = s->f;
+-    DIR *dirp;
+-    struct dirent *de;
++    struct dirent **namelist;
++    int i, count;
+     const char *name;
+     struct stat st;
+     char *path1;
+     uint32_t mode, v;
+ 
+-    dirp = opendir(path);
+-    if (!dirp) {
++    /* sorted, so that file IDs do not depend on the directory order */
++    count = scandir(path, &namelist, NULL, alphasort);
++    if (count < 0) {
+         perror(path);
+         exit(1);
+     }
+-    for(;;) {
+-        de = readdir(dirp);
+-        if (!de)
+-            break;
+-        name = de->d_name;
++    for(i = 0; i < count; i++) {
++        name = namelist[i]->d_name;
+         if (!strcmp(name, ".") || !strcmp(name, ".."))
+             continue;
+         path1 = compose_path(path, name);
+@@ -196,7 +194,9 @@
+         free(path1);
+     }
+ 
+-    closedir(dirp);
++    for(i = 0; i < count; i++)
++        free(namelist[i]);
++    free(namelist);
+     fprintf(f, ".\n"); /* end of directory */
+ }
+ 

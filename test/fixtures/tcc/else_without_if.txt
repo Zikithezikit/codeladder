@@ -1,0 +1,1 @@
+else_without_if.c:3: error: expression expected before 'else'

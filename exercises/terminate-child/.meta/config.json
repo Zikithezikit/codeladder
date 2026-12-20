@@ -1,0 +1,15 @@
+{
+  "slug": "terminate-child",
+  "title": "Terminate a Child",
+  "unit": "signals",
+  "difficulty": 2,
+  "concepts": ["kill()", "SIGTERM", "SIGKILL", "grace periods", "waitpid(WNOHANG)", "pid reuse"],
+  "syscalls": ["kill", "waitpid", "nanosleep", "clock_gettime"],
+  "files": {
+    "solution": "terminate_child.c",
+    "header": "terminate_child.h",
+    "test": "test_terminate_child.c",
+    "example": ".meta/example.c"
+  },
+  "timeout_seconds": 30
+}

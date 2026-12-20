@@ -1,0 +1,2 @@
+atoi_ptr.c:3: warning: assignment makes pointer from integer without a cast
+atoi_ptr.c:3: warning: cast between pointer and integer of different size

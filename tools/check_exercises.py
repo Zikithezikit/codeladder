@@ -164,6 +164,20 @@ def check_host(slug: str, config: dict) -> list[str]:
             errors.append(f"{slug}: stub {err}")
         elif res["done"] is None:
             errors.append(f"{slug}: stub's test run never finished (exit {res['exit']})")
+        else:
+            errors += stub_problems(slug, res, "on the host")
+    return errors
+
+
+def stub_problems(slug: str, res: dict, where: str) -> list[str]:
+    """The untouched stub must fail cleanly: some test fails, none hangs."""
+    errors = []
+    if res["passed"] == res["started"]:
+        errors.append(f"{slug}: the stub passes every test {where}")
+    hangs = [f for f in res["failed"] if f.startswith("TIMEOUT")]
+    if hangs:
+        errors.append(f"{slug}: the stub makes tests hang {where} (students wait for the "
+                      f"time limit on their first run):\n  " + "\n  ".join(hangs))
     return errors
 
 
@@ -235,20 +249,38 @@ class Guest:
         shutil.rmtree(self.inbox, ignore_errors=True)
 
 
-def check_guest(guest: Guest, slug: str, config: dict) -> list[str]:
+def guest_job(slug: str, config: dict, solution: Path) -> tuple[dict, int]:
     ex = EXERCISES / slug
     files = config["files"]
     timeout = int(config.get("timeout_seconds", 10))
     job = {
         files["test"]: (ex / files["test"]).read_bytes(),
         files["header"]: (ex / files["header"]).read_bytes(),
-        files["solution"]: (ex / files["example"]).read_bytes(),
+        files["solution"]: solution.read_bytes(),
         "ladder.h": HARNESS.read_bytes(),
         "run.sh": RUN_SH.format(test=files["test"], solution=files["solution"],
                                 per_test=max(2, timeout // 2)).encode(),
     }
     for extra in config.get("extra_files", []):
         job[Path(extra).name] = (ex / extra).read_bytes()
+    return job, timeout
+
+
+def check_guest(guest: Guest, slug: str, config: dict) -> list[str]:
+    ex = EXERCISES / slug
+    files = config["files"]
+    job, timeout = guest_job(slug, config, ex / files["solution"])
+    out = guest.run(job, timeout * 4)
+    if "@@COMPILED 0" not in out:
+        return [f"{slug}: the stub does not compile with tcc in the guest:\n{out[-3000:]}"]
+    res = parse(out)
+    if res["done"] is None:
+        return [f"{slug}: the stub's test run never finished in the guest:\n{out[-2000:]}"]
+    errors = stub_problems(slug, res, "in the guest")
+    if errors:
+        return errors
+
+    job, timeout = guest_job(slug, config, ex / files["example"])
     out = guest.run(job, timeout * 4)
     if "@@COMPILED 0" not in out:
         return [f"{slug}: reference solution does not compile with tcc in the guest:\n"

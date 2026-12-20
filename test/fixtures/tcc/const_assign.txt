@@ -1,0 +1,1 @@
+const_assign.c:3: warning: assignment of read-only location

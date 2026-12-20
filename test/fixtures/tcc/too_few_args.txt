@@ -1,0 +1,1 @@
+too_few_args.c:4: error: too few arguments to function

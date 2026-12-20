@@ -1,0 +1,2 @@
+wait_macros.c:2: warning: implicit declaration of function 'WIFEXITED'
+wait_macros.c:2: warning: implicit declaration of function 'WEXITSTATUS'

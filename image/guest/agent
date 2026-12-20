@@ -10,7 +10,8 @@
 #         ...whatever run.sh prints...
 #         <RS>CLEND <id> <exit status>
 #       where <RS> is the ASCII record separator (0x1e). Exit status 137
-#       means the time limit killed it.
+#       means the time limit killed it; 254 means the archive was missing
+#       or could not be unpacked.
 #   PING <id>   replies <RS>CLPONG <id> (the page uses it to detect boot)
 stty -echo -icrnl 2>/dev/null
 RS=$(printf '\036')
@@ -23,11 +24,13 @@ while IFS=' ' read -r cmd id limit rest; do
     RUN)
       rm -rf /work/job
       mkdir -p /work/job
-      if ! tar -xf "/tmp/job-$id.tar" -C /work/job 2>/dev/null; then
+      tar -xf "/tmp/job-$id.tar" -C /work/job 2>/dev/null
+      unpacked=$?
+      rm -f "/tmp/job-$id.tar"
+      if [ "$unpacked" != 0 ]; then
         printf '%sCLBEGIN %s\n%sCLEND %s 254\n' "$RS" "$id" "$RS" "$id"
         continue
       fi
-      rm -f "/tmp/job-$id.tar"
       chown -R student:student /work/job
       printf '%sCLBEGIN %s\n' "$RS" "$id"
       cd /work/job

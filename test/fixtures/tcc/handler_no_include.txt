@@ -1,0 +1,2 @@
+handler_no_include.c:4: warning: implicit declaration of function 'signal'
+handler_no_include.c:4: error: 'SIGINT' undeclared

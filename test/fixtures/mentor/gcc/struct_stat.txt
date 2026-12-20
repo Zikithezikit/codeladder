@@ -1,0 +1,10 @@
+struct_stat.c: In function ‘f’:
+struct_stat.c:2:17: error: storage size of ‘st’ isn’t known
+    2 |     struct stat st;
+      |                 ^~
+struct_stat.c:3:9: error: implicit declaration of function ‘stat’ [-Wimplicit-function-declaration]
+    3 |     if (stat(path, &st) == -1) return -1;
+      |         ^~~~
+struct_stat.c:2:17: warning: unused variable ‘st’ [-Wunused-variable]
+    2 |     struct stat st;
+      |                 ^~

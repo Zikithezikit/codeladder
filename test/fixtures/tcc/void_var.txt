@@ -1,0 +1,1 @@
+void_var.c:2: error: declaration of void object

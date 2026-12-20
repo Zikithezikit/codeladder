@@ -1,0 +1,7 @@
+{
+ "case": "compile-error",
+ "source": "#include <fcntl.h>\n#include \"copy_file.h\"\n\nint copy_file(const char *src, const char *dst) {\n    int fd = open(src, O_RDONLY)\n    char buf[16];\n    read(fd, buf, sizeof buf);\n    return undefined_thing;\n}\n",
+ "status": 0,
+ "output": "@@COMPILE\ncopy_file.c:6: error: ';' expected (got 'char')\n@@COMPILED 1\n\n",
+ "note": "Recorded from the native RISC-V guest (tools/check_exercises.py Guest) with exercises/copy-file, per-test timeout 5 s."
+}

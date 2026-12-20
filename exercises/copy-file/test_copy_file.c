@@ -1,10 +1,11 @@
+#include "ladder.h"
+
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include "ladder.h"
 #include "copy_file.h"
 
 static void test_copies_a_small_file(void) {
@@ -65,11 +66,11 @@ static void test_replaces_the_old_contents_of_the_destination(void) {
 
 static void test_creates_the_destination_with_mode_0644(void) {
     struct stat st;
-    umask(022);
+    umask(0); /* no bits removed: the file gets exactly the mode open was given */
     ladder_write_file("in.txt", "x");
     ASSERT_SYSCALL(copy_file("in.txt", "out.txt"));
     ASSERT_SYSCALL(stat("out.txt", &st));
-    ASSERT_EQ_INT(0644, st.st_mode & 0777);
+    ASSERT_EQ_OCT(0644, st.st_mode & 0777);
 }
 
 static void test_fails_with_enoent_when_the_source_is_missing(void) {

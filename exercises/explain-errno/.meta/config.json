@@ -1,0 +1,15 @@
+{
+  "slug": "explain-errno",
+  "title": "Explain errno",
+  "unit": "robust-io",
+  "difficulty": 1,
+  "concepts": ["errno", "error numbers", "strerror()", "perror()", "saving errno", "standard error"],
+  "syscalls": ["open", "close", "write"],
+  "files": {
+    "solution": "explain_errno.c",
+    "header": "explain_errno.h",
+    "test": "test_explain_errno.c",
+    "example": ".meta/example.c"
+  },
+  "timeout_seconds": 10
+}

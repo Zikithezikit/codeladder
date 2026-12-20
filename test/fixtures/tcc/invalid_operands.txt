@@ -1,0 +1,1 @@
+invalid_operands.c:5: error: invalid operand types for binary operation

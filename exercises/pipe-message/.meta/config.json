@@ -1,0 +1,15 @@
+{
+  "slug": "pipe-message",
+  "title": "Send a Message Through a Pipe",
+  "unit": "ipc",
+  "difficulty": 2,
+  "concepts": ["pipe()", "fork()", "closing unused pipe ends", "end of file on a pipe", "waitpid()"],
+  "syscalls": ["pipe", "fork", "read", "write", "close", "waitpid", "_exit"],
+  "files": {
+    "solution": "pipe_message.c",
+    "header": "pipe_message.h",
+    "test": "test_pipe_message.c",
+    "example": ".meta/example.c"
+  },
+  "timeout_seconds": 20
+}

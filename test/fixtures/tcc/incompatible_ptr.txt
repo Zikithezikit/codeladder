@@ -1,0 +1,2 @@
+incompatible_ptr.c:8: warning: assignment from incompatible pointer type
+incompatible_ptr.c:9: warning: assignment from incompatible pointer type

@@ -1,0 +1,1 @@
+undeclared_var.c:2: error: 'i' undeclared

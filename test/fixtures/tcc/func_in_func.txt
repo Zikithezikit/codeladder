@@ -1,0 +1,1 @@
+func_in_func.c:2: error: cannot use local functions

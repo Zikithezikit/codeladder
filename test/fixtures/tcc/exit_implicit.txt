@@ -1,0 +1,2 @@
+exit_implicit.c:2: warning: implicit declaration of function 'exit'
+exit_implicit.c:3: warning: function might return no value: 'f'

@@ -1,0 +1,2 @@
+char_string.c:2: warning: assignment makes pointer from integer without a cast
+char_string.c:3: warning: pointer/integer mismatch in comparison

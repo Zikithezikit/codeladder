@@ -1,0 +1,2 @@
+arg_int_to_ptr.c:3: warning: assignment makes pointer from integer without a cast
+arg_int_to_ptr.c:3: warning: cast between pointer and integer of different size

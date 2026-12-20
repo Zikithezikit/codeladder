@@ -1,0 +1,1 @@
+sol_with_main.c:4: error: 'main' defined twice

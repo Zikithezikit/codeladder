@@ -1,0 +1,1 @@
+cmp_ptr_int.c:3: warning: pointer/integer mismatch in comparison

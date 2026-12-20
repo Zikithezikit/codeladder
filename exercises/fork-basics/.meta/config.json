@@ -1,0 +1,15 @@
+{
+  "slug": "fork-basics",
+  "title": "Fork Basics",
+  "unit": "processes",
+  "difficulty": 1,
+  "concepts": ["fork()", "getpid()", "getppid()", "_exit()", "waitpid()", "process IDs"],
+  "syscalls": ["fork", "getpid", "getppid", "_exit", "waitpid"],
+  "files": {
+    "solution": "fork_basics.c",
+    "header": "fork_basics.h",
+    "test": "test_fork_basics.c",
+    "example": ".meta/example.c"
+  },
+  "timeout_seconds": 15
+}

@@ -1,0 +1,2 @@
+In file included from hdr_err.c:2:
+hdr_bad.h:3: error: ';' expected (got 'int')

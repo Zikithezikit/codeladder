@@ -1,0 +1,15 @@
+{
+  "slug": "shared-counter",
+  "title": "A Counter Shared Between Processes",
+  "unit": "ipc",
+  "difficulty": 3,
+  "concepts": ["mmap(MAP_SHARED | MAP_ANONYMOUS)", "memory shared across fork()", "process-shared semaphore", "race conditions", "munmap()"],
+  "syscalls": ["mmap", "munmap", "fork", "futex"],
+  "files": {
+    "solution": "shared_counter.c",
+    "header": "shared_counter.h",
+    "test": "test_shared_counter.c",
+    "example": ".meta/example.c"
+  },
+  "timeout_seconds": 20
+}

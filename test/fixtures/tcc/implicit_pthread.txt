@@ -1,0 +1,1 @@
+implicit_pthread.c:3: error: 'pthread_t' undeclared

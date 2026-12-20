@@ -1,0 +1,15 @@
+{
+  "slug": "append-log",
+  "title": "Append to a Log",
+  "unit": "file-io",
+  "difficulty": 2,
+  "concepts": ["O_APPEND", "file offsets", "atomic appends", "one write() per record", "EINVAL"],
+  "syscalls": ["open", "write", "close"],
+  "files": {
+    "solution": "append_log.c",
+    "header": "append_log.h",
+    "test": "test_append_log.c",
+    "example": ".meta/example.c"
+  },
+  "timeout_seconds": 20
+}

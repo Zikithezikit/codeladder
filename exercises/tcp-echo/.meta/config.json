@@ -1,0 +1,15 @@
+{
+  "slug": "tcp-echo",
+  "title": "TCP Echo Server",
+  "unit": "sockets",
+  "difficulty": 3,
+  "concepts": ["socket()", "bind()", "listen()", "accept()", "connect()", "getsockname()", "SO_REUSEADDR", "byte order", "ECONNREFUSED"],
+  "syscalls": ["socket", "setsockopt", "bind", "listen", "getsockname", "accept", "connect", "send", "recv", "close"],
+  "files": {
+    "solution": "tcp_echo.c",
+    "header": "tcp_echo.h",
+    "test": "test_tcp_echo.c",
+    "example": ".meta/example.c"
+  },
+  "timeout_seconds": 30
+}

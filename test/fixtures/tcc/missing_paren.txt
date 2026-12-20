@@ -1,0 +1,1 @@
+missing_paren.c:2: error: ')' expected (got '{')

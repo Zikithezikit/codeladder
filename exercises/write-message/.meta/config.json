@@ -1,0 +1,15 @@
+{
+  "slug": "write-message",
+  "title": "Write a Message",
+  "unit": "file-io",
+  "difficulty": 1,
+  "concepts": ["file descriptors", "open()", "O_CREAT and its mode", "umask", "write()", "close()", "errno"],
+  "syscalls": ["open", "write", "close"],
+  "files": {
+    "solution": "write_message.c",
+    "header": "write_message.h",
+    "test": "test_write_message.c",
+    "example": ".meta/example.c"
+  },
+  "timeout_seconds": 10
+}

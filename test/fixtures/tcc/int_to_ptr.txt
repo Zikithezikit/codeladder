@@ -1,0 +1,3 @@
+int_to_ptr.c:5: warning: assignment makes pointer from integer without a cast
+int_to_ptr.c:5: warning: cast between pointer and integer of different size
+int_to_ptr.c:6: warning: assignment makes pointer from integer without a cast

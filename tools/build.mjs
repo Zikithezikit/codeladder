@@ -1,0 +1,718 @@
+#!/usr/bin/env node
+// Build the static site into dist/ (deployed by Cloudflare Pages).
+//
+//   node tools/build.mjs            production build
+//   node tools/build.mjs --dev      unminified, service worker disabled in the page
+//   node tools/build.mjs --strict   every exercise listed in units.json must exist
+//
+// Exercises listed in exercises/units.json whose folder does not exist yet
+// (or has no .meta/config.json yet) are skipped with a warning while the
+// track is being written. Set CODELADDER_STRICT=1 (or pass --strict, or
+// flip ALLOW_MISSING_DEFAULT below) to turn that into an error. A folder
+// that exists but is malformed always fails the build.
+//
+// Output (see docs/ARCHITECTURE.md):
+//   dist/index.html, dist/app.js, dist/styles.css, dist/vm-worker.js (+ maps)
+//   dist/sw.js                        service worker with build and Linux versions
+//   dist/linux/                       copy of vendor/linux (the guest)
+//   dist/harness/ladder.h
+//   dist/exercises/index.json         track, units, exercise metadata, test lists
+//   dist/exercises/<slug>/            README.md, README.html, stub, header, tests, extra files
+//   dist/dl/<slug>.tar.gz             deterministic download for `make test`
+//   everything in public/ (_headers, favicon.svg, ...)
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+import * as esbuild from 'esbuild';
+import { Marked } from 'marked';
+import { classHighlighter, highlightCode } from '@lezer/highlight';
+import { parser as cppParser } from '@lezer/cpp';
+
+export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+export const SITE_URL = (process.env.CODELADDER_SITE_URL || 'https://codeladder.pages.dev').replace(/\/+$/, '');
+
+// While the exercises are being written, units.json may list exercises
+// whose folders do not exist yet. Flip to false once the track is complete.
+export const ALLOW_MISSING_DEFAULT = true;
+
+// Fixed metadata for reproducible tarballs: 2025-01-01T00:00:00Z.
+export const TAR_MTIME = 1735689600;
+
+const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const FILE_RE = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
+
+export class BuildError extends Error {}
+
+// ---------------------------------------------------------------------------
+// C test files
+
+/**
+ * Decode the body of a C string literal (without the quotes) into a JS
+ * string: simple, octal and hex escapes and universal character names.
+ * Byte escapes are decoded as UTF-8 together with the literal's own text.
+ */
+export function decodeCString(body) {
+  const bytes = [];
+  const enc = new TextEncoder();
+  const pushText = (t) => {
+    for (const b of enc.encode(t)) bytes.push(b);
+  };
+  const simple = { n: 10, t: 9, r: 13, a: 7, b: 8, f: 12, v: 11, '\\': 92, "'": 39, '"': 34, '?': 63 };
+  let i = 0;
+  while (i < body.length) {
+    const ch = body[i];
+    if (ch !== '\\') {
+      const s = String.fromCodePoint(body.codePointAt(i));
+      pushText(s);
+      i += s.length;
+      continue;
+    }
+    const next = body[i + 1];
+    if (next === undefined) {
+      pushText('\\');
+      i += 1;
+    } else if (next in simple) {
+      bytes.push(simple[next]);
+      i += 2;
+    } else if (next === 'x') {
+      let j = i + 2;
+      while (j < body.length && /[0-9a-fA-F]/.test(body[j])) j += 1;
+      const hex = body.slice(i + 2, j);
+      if (hex) bytes.push(parseInt(hex, 16) & 0xff);
+      i = j;
+    } else if (/[0-7]/.test(next)) {
+      let j = i + 1;
+      while (j < body.length && j < i + 4 && /[0-7]/.test(body[j])) j += 1;
+      bytes.push(parseInt(body.slice(i + 1, j), 8) & 0xff);
+      i = j;
+    } else if (next === 'u' || next === 'U') {
+      const len = next === 'u' ? 4 : 8;
+      const hex = body.slice(i + 2, i + 2 + len);
+      if (hex.length === len && /^[0-9a-fA-F]+$/.test(hex)) {
+        pushText(String.fromCodePoint(parseInt(hex, 16)));
+        i += 2 + len;
+      } else {
+        pushText(next);
+        i += 2;
+      }
+    } else {
+      pushText(next);
+      i += 2;
+    }
+  }
+  return new TextDecoder('utf-8').decode(new Uint8Array(bytes));
+}
+
+/** Remove C comments (keeping string literals intact). */
+function stripComments(source) {
+  return source.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, (m) =>
+    m.startsWith('/') ? m.replace(/[^\n]/g, ' ') : m,
+  );
+}
+
+/**
+ * [{id, description}] from the RUN_TEST(test_fn, "description") calls of a
+ * test file. Adjacent string literals ("a" "b") are concatenated; calls in
+ * comments and the macro definition itself are ignored.
+ */
+export function extractTests(source) {
+  const tests = [];
+  const re = /(^|[^\w#])RUN_TEST\(\s*([A-Za-z_]\w*)\s*,\s*((?:"(?:[^"\\\n]|\\.)*"\s*)+)\)/g;
+  const code = stripComments(source);
+  let m;
+  while ((m = re.exec(code)) !== null) {
+    const lineStart = code.lastIndexOf('\n', m.index) + 1;
+    if (/^\s*#\s*define\b/.test(code.slice(lineStart, m.index + m[1].length))) continue;
+    const literals = [...m[3].matchAll(/"((?:[^"\\\n]|\\.)*)"/g)].map((x) => x[1]);
+    tests.push({ id: m[2], description: decodeCString(literals.join('')) });
+  }
+  return tests;
+}
+
+// ---------------------------------------------------------------------------
+// Markdown
+
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+}
+
+/** Highlight C source into HTML spans with `tok-*` classes. */
+export function highlightC(code) {
+  let html = '';
+  highlightCode(
+    code,
+    cppParser.parse(code),
+    classHighlighter,
+    (text, classes) => {
+      html += classes ? `<span class="${classes}">${escapeHtml(text)}</span>` : escapeHtml(text);
+    },
+    () => {
+      html += '\n';
+    },
+  );
+  return html;
+}
+
+const C_LANGS = new Set(['c', 'h']);
+
+const marked = new Marked({
+  gfm: true,
+  renderer: {
+    code({ text, lang }) {
+      const language = (lang || '').trim().split(/\s+/)[0].toLowerCase();
+      const body = C_LANGS.has(language) ? highlightC(text) : escapeHtml(text);
+      const cls = language ? ` class="language-${escapeHtml(language)}"` : '';
+      return `<pre class="code-block"><code${cls}>${body}</code></pre>\n`;
+    },
+    link({ href, title, tokens }) {
+      const text = this.parser.parseInline(tokens);
+      if (/^\s*(javascript|data|vbscript):/i.test(href)) return text;
+      const external = /^https?:\/\//i.test(href);
+      const t = title ? ` title="${escapeHtml(title)}"` : '';
+      const ext = external ? ' rel="noopener noreferrer" target="_blank"' : '';
+      return `<a href="${escapeHtml(href)}"${t}${ext}>${text}</a>`;
+    },
+    // READMEs are repo content, but raw HTML in them is shown, not executed.
+    html({ text }) {
+      return escapeHtml(text);
+    },
+    image({ text }) {
+      return escapeHtml(text);
+    },
+  },
+});
+
+/** Markdown -> HTML (trusted repo content; raw HTML is escaped). */
+export function renderMarkdown(markdown) {
+  return marked.parse(markdown);
+}
+
+// ---------------------------------------------------------------------------
+// Exercises
+
+function readJson(file, what) {
+  let text;
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch (err) {
+    throw new BuildError(`${what}: cannot read ${file}: ${err.message}`);
+  }
+  try {
+    return JSON.parse(text);
+  } catch (err) {
+    throw new BuildError(`${what}: ${path.basename(file)} is not valid JSON: ${err.message}`);
+  }
+}
+
+const isStringArray = (v) => Array.isArray(v) && v.every((x) => typeof x === 'string');
+
+/** Load and validate exercises/units.json. Throws BuildError. */
+export function loadUnits(root = ROOT) {
+  const units = readJson(path.join(root, 'exercises', 'units.json'), 'units.json');
+  const problems = [];
+  if (typeof units !== 'object' || units === null) throw new BuildError('units.json: not an object');
+  if (typeof units.track !== 'string' || !units.track) problems.push('lacks "track"');
+  if (!Array.isArray(units.units) || units.units.length === 0) problems.push('lacks a non-empty "units" array');
+  const seenUnits = new Set();
+  const seenSlugs = new Set();
+  for (const [i, unit] of (Array.isArray(units.units) ? units.units : []).entries()) {
+    const where = `units[${i}]`;
+    if (typeof unit?.id !== 'string' || !SLUG_RE.test(unit.id)) problems.push(`${where}: bad "id"`);
+    else if (seenUnits.has(unit.id)) problems.push(`${where}: duplicate unit id "${unit.id}"`);
+    else seenUnits.add(unit.id);
+    if (typeof unit?.title !== 'string' || !unit.title) problems.push(`${where}: lacks "title"`);
+    if (unit?.summary !== undefined && typeof unit.summary !== 'string') problems.push(`${where}: "summary" must be a string`);
+    if (!isStringArray(unit?.exercises)) {
+      problems.push(`${where}: "exercises" must be an array of slugs`);
+      continue;
+    }
+    for (const slug of unit.exercises) {
+      if (!SLUG_RE.test(slug)) problems.push(`${where}: bad exercise slug "${slug}"`);
+      else if (seenSlugs.has(slug)) problems.push(`${where}: exercise "${slug}" is listed twice`);
+      seenSlugs.add(slug);
+    }
+  }
+  if (problems.length) throw new BuildError(`units.json is malformed:\n  ${problems.join('\n  ')}`);
+  return units;
+}
+
+/** Validate one exercise folder. Returns the exercise record; throws BuildError. */
+export function loadExercise(root, slug, unitId) {
+  const dir = path.join(root, 'exercises', slug);
+  const config = readJson(path.join(dir, '.meta', 'config.json'), `exercises/${slug}`);
+  const problems = [];
+  const need = (cond, msg) => {
+    if (!cond) problems.push(msg);
+  };
+  need(config && typeof config === 'object', 'config.json is not an object');
+  need(config.slug === slug, `"slug" is ${JSON.stringify(config.slug)}, expected "${slug}"`);
+  need(typeof config.title === 'string' && config.title.trim(), 'lacks "title"');
+  need(config.unit === unitId, `"unit" is ${JSON.stringify(config.unit)} but units.json lists it under "${unitId}"`);
+  need(Number.isInteger(config.difficulty) && config.difficulty >= 1 && config.difficulty <= 3, '"difficulty" must be 1, 2 or 3');
+  need(isStringArray(config.concepts), '"concepts" must be an array of strings');
+  need(config.syscalls === undefined || isStringArray(config.syscalls), '"syscalls" must be an array of strings');
+  const timeout = config.timeout_seconds ?? 10;
+  need(typeof timeout === 'number' && timeout > 0 && timeout <= 600, '"timeout_seconds" must be a positive number');
+  const files = config.files ?? {};
+  for (const key of ['solution', 'header', 'test', 'example']) {
+    if (typeof files[key] !== 'string' || !files[key]) {
+      problems.push(`"files.${key}" is missing`);
+    } else if (!fs.existsSync(path.join(dir, files[key]))) {
+      problems.push(`files.${key}: ${files[key]} does not exist`);
+    }
+  }
+  for (const key of ['solution', 'header', 'test']) {
+    if (typeof files[key] === 'string' && !FILE_RE.test(files[key])) {
+      problems.push(`files.${key} must be a plain file name in the exercise folder, got "${files[key]}"`);
+    }
+  }
+  const extra = config.extra_files ?? [];
+  if (!isStringArray(extra)) {
+    problems.push('"extra_files" must be an array of paths');
+  } else {
+    const names = new Set([files.solution, files.header, files.test, 'ladder.h', 'run.sh', 'Makefile', 'README.md']);
+    for (const rel of extra) {
+      const parts = rel.split('/');
+      if (path.isAbsolute(rel) || parts.includes('..') || parts.includes('.meta')) {
+        problems.push(`extra file "${rel}" must be inside the exercise folder and not in .meta/`);
+      } else if (!fs.existsSync(path.join(dir, rel)) || !fs.statSync(path.join(dir, rel)).isFile()) {
+        problems.push(`extra file "${rel}" does not exist`);
+      } else if (!FILE_RE.test(path.basename(rel)) || names.has(path.basename(rel))) {
+        problems.push(`extra file "${rel}" has a bad or clashing name`);
+      }
+      names.add(path.basename(rel));
+    }
+  }
+  need(fs.existsSync(path.join(dir, 'README.md')), 'README.md is missing');
+  if (problems.length) throw new BuildError(`exercises/${slug} is malformed:\n  ${problems.join('\n  ')}`);
+
+  const testSource = fs.readFileSync(path.join(dir, files.test), 'utf8');
+  const tests = extractTests(testSource);
+  if (tests.length === 0) throw new BuildError(`exercises/${slug}: no RUN_TEST(...) lines in ${files.test}`);
+  const ids = new Set();
+  for (const t of tests) {
+    if (ids.has(t.id)) throw new BuildError(`exercises/${slug}: test ${t.id} is run twice`);
+    ids.add(t.id);
+  }
+
+  return {
+    slug,
+    dir,
+    readme: fs.readFileSync(path.join(dir, 'README.md'), 'utf8'),
+    meta: {
+      slug,
+      title: config.title.trim(),
+      unit: unitId,
+      difficulty: config.difficulty,
+      concepts: config.concepts,
+      syscalls: config.syscalls ?? [],
+      files: { solution: files.solution, header: files.header, test: files.test },
+      timeout_seconds: timeout,
+      extra_files: extra.map((rel) => path.basename(rel)),
+      tests,
+    },
+    // [served name, source path] for every file students may see.
+    sources: [
+      [files.solution, path.join(dir, files.solution)],
+      [files.header, path.join(dir, files.header)],
+      [files.test, path.join(dir, files.test)],
+      ...extra.map((rel) => [path.basename(rel), path.join(dir, rel)]),
+    ],
+  };
+}
+
+/**
+ * Collect every exercise listed in units.json.
+ * Returns {index, exercises: [record], warnings: [string]}.
+ */
+export function collectExercises(root = ROOT, { allowMissing = ALLOW_MISSING_DEFAULT } = {}) {
+  const units = loadUnits(root);
+  const warnings = [];
+  const exercises = [];
+  const index = { track: units.track, units: [] };
+  const listed = new Set();
+  for (const unit of units.units) {
+    const out = { id: unit.id, title: unit.title, summary: unit.summary ?? '', exercises: [] };
+    for (const slug of unit.exercises) {
+      listed.add(slug);
+      const dir = path.join(root, 'exercises', slug);
+      const notYet = !fs.existsSync(dir)
+        ? `exercises/${slug}/ does not exist`
+        : !fs.existsSync(path.join(dir, '.meta', 'config.json'))
+          ? `exercises/${slug}/.meta/config.json does not exist`
+          : null;
+      if (notYet) {
+        if (!allowMissing) throw new BuildError(`units.json lists "${slug}" but ${notYet}`);
+        warnings.push(`units.json lists "${slug}" but ${notYet} yet: skipped`);
+        continue;
+      }
+      const ex = loadExercise(root, slug, unit.id);
+      exercises.push(ex);
+      out.exercises.push(ex.meta);
+    }
+    index.units.push(out);
+  }
+  const exDir = path.join(root, 'exercises');
+  for (const entry of fs.readdirSync(exDir, { withFileTypes: true })) {
+    if (entry.isDirectory() && !entry.name.startsWith('.') && !listed.has(entry.name)) {
+      warnings.push(`exercises/${entry.name}/ is not listed in units.json: not published`);
+    }
+  }
+  return { index, exercises, warnings };
+}
+
+// ---------------------------------------------------------------------------
+// Deterministic ustar + gzip
+
+function octal(value, width) {
+  // width includes the terminating NUL
+  const s = value.toString(8);
+  if (s.length > width - 1) throw new Error(`tar: value ${value} too large for a ${width}-byte field`);
+  return s.padStart(width - 1, '0') + '\0';
+}
+
+function splitName(name) {
+  const bytes = Buffer.byteLength(name);
+  if (bytes <= 100) return { name, prefix: '' };
+  for (let i = name.length - 1; i > 0; i -= 1) {
+    if (name[i] !== '/') continue;
+    const prefix = name.slice(0, i);
+    const rest = name.slice(i + 1);
+    if (Buffer.byteLength(prefix) <= 155 && Buffer.byteLength(rest) <= 100 && rest) return { name: rest, prefix };
+  }
+  throw new Error(`tar: path too long: ${name}`);
+}
+
+function tarHeader({ name, size = 0, mode, type, mtime }) {
+  const h = Buffer.alloc(512);
+  const { name: n, prefix } = splitName(name);
+  h.write(n, 0, 100, 'utf8');
+  h.write(octal(mode, 8), 100, 8, 'ascii');
+  h.write(octal(0, 8), 108, 8, 'ascii'); // uid
+  h.write(octal(0, 8), 116, 8, 'ascii'); // gid
+  h.write(octal(size, 12), 124, 12, 'ascii');
+  h.write(octal(mtime, 12), 136, 12, 'ascii');
+  h.fill(0x20, 148, 156); // checksum placeholder: spaces
+  h.write(type, 156, 1, 'ascii');
+  h.write('ustar\0', 257, 6, 'ascii');
+  h.write('00', 263, 2, 'ascii');
+  h.write('root', 265, 32, 'ascii');
+  h.write('root', 297, 32, 'ascii');
+  h.write(octal(0, 8), 329, 8, 'ascii');
+  h.write(octal(0, 8), 337, 8, 'ascii');
+  h.write(prefix, 345, 155, 'utf8');
+  let sum = 0;
+  for (const b of h) sum += b;
+  h.write(`${sum.toString(8).padStart(6, '0')}\0 `, 148, 8, 'ascii');
+  return h;
+}
+
+/**
+ * A ustar archive. entries: [{name, data?: Buffer|string, mode?, dir?: true}],
+ * written in sorted name order with fixed owner (0/0) and mtime.
+ */
+export function createTar(entries, { mtime = TAR_MTIME } = {}) {
+  const sorted = [...entries].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const blocks = [];
+  for (const e of sorted) {
+    if (e.dir) {
+      const name = e.name.endsWith('/') ? e.name : `${e.name}/`;
+      blocks.push(tarHeader({ name, mode: e.mode ?? 0o755, type: '5', mtime }));
+      continue;
+    }
+    const data = Buffer.isBuffer(e.data) ? e.data : Buffer.from(e.data ?? '', 'utf8');
+    blocks.push(tarHeader({ name: e.name, size: data.length, mode: e.mode ?? 0o644, type: '0', mtime }));
+    blocks.push(data);
+    const pad = (512 - (data.length % 512)) % 512;
+    if (pad) blocks.push(Buffer.alloc(pad));
+  }
+  blocks.push(Buffer.alloc(1024));
+  let out = Buffer.concat(blocks);
+  const record = 10240;
+  if (out.length % record) out = Buffer.concat([out, Buffer.alloc(record - (out.length % record))]);
+  return out;
+}
+
+/** gzip with no file name and a zero timestamp, so output is reproducible. */
+export function gzipDeterministic(buf) {
+  const gz = zlib.gzipSync(buf, { level: 9 });
+  // Bytes 4-7: MTIME (Node writes 0), byte 9: OS. Pin both anyway.
+  gz.writeUInt32LE(0, 4);
+  gz[9] = 3; // Unix
+  return gz;
+}
+
+export function makefileFor(meta) {
+  const bin = meta.files.test.replace(/\.c$/, '');
+  const extra = meta.extra_files.length ? ` ${meta.extra_files.join(' ')}` : '';
+  return `# CodeLadder: ${meta.title}
+#
+#   make test       build and run the tests (the default)
+#   make sanitize   the same, with AddressSanitizer and UndefinedBehaviorSanitizer
+#   make clean      remove the compiled test programs
+
+CC ?= cc
+CFLAGS ?= -std=gnu11 -Wall -Wextra -g
+LDLIBS = -pthread
+# Seconds each test may run before it counts as hung (the website uses the same limit).
+LADDER_TIMEOUT ?= ${Math.max(5, Math.round(meta.timeout_seconds / 2))}
+export LADDER_TIMEOUT
+
+SOLUTION = ${meta.files.solution}
+HEADER = ${meta.files.header}
+TESTS = ${meta.files.test}
+BIN = ${bin}
+DEPS = $(TESTS) $(SOLUTION) $(HEADER) ladder.h${extra}
+
+.PHONY: test sanitize clean
+
+test: $(BIN)
+\t./$(BIN)
+
+$(BIN): $(DEPS)
+\t$(CC) $(CFLAGS) -o $@ $(TESTS) $(SOLUTION) $(LDLIBS)
+
+sanitize: $(BIN)-sanitize
+\t./$(BIN)-sanitize
+
+$(BIN)-sanitize: $(DEPS)
+\t$(CC) $(CFLAGS) -fsanitize=address,undefined -fno-omit-frame-pointer -o $@ $(TESTS) $(SOLUTION) $(LDLIBS)
+
+clean:
+\trm -f $(BIN) $(BIN)-sanitize
+`;
+}
+
+export function downloadReadme(readme, meta, siteUrl = SITE_URL) {
+  const bin = meta.files.test.replace(/\.c$/, '');
+  const first = meta.tests[0]?.id ?? 'test_name';
+  return `${readme.replace(/\s*$/, '')}
+
+## Running the tests
+
+You need a C compiler (\`gcc\` or \`clang\`) and \`make\`, on Linux or in WSL on Windows.
+
+\`\`\`sh
+make test
+\`\`\`
+
+This compiles your \`${meta.files.solution}\` together with the tests in \`${meta.files.test}\` and runs them. Each test runs in its own process, inside a fresh temporary directory. A failing test shows the line of the test file, what it expected and what your code did. Warnings about leaked file descriptors or child processes that were never waited for do not fail a test, but fix them anyway: they are real bugs.
+
+- \`make sanitize\` runs the tests with AddressSanitizer and UndefinedBehaviorSanitizer, which catch memory errors the tests alone can miss.
+- \`LADDER_ONLY=${first} ./${bin}\` runs a single test (after \`make\`).
+- \`make clean\` removes the compiled test programs.
+
+Edit only \`${meta.files.solution}\`. The header, the tests and \`ladder.h\` are the same files the website uses. The website compiles with TinyCC and musl, so if a solution passes in one place but not the other, look for undefined behavior (\`make sanitize\` helps).
+
+You can also solve this exercise in your browser: ${siteUrl}/#/ex/${meta.slug}
+`;
+}
+
+/** The download for one exercise, as a gzipped tarball (Buffer). */
+export function buildTarball(ex, harness, siteUrl = SITE_URL) {
+  const { slug, meta } = ex;
+  const entries = [
+    { name: `${slug}/`, dir: true },
+    { name: `${slug}/README.md`, data: downloadReadme(ex.readme, meta, siteUrl) },
+    { name: `${slug}/Makefile`, data: makefileFor(meta) },
+    { name: `${slug}/ladder.h`, data: harness },
+  ];
+  for (const [name, src] of ex.sources) entries.push({ name: `${slug}/${name}`, data: fs.readFileSync(src) });
+  return gzipDeterministic(createTar(entries));
+}
+
+/** Write dist/exercises/ and dist/dl/. Returns {count, warnings}. */
+export function writeExercises(root, outDir, options = {}) {
+  const { index, exercises, warnings } = collectExercises(root, options);
+  const harness = fs.readFileSync(path.join(root, 'harness', 'ladder.h'));
+  const exOut = path.join(outDir, 'exercises');
+  const dlOut = path.join(outDir, 'dl');
+  fs.rmSync(exOut, { recursive: true, force: true });
+  fs.rmSync(dlOut, { recursive: true, force: true });
+  fs.mkdirSync(exOut, { recursive: true });
+  fs.mkdirSync(dlOut, { recursive: true });
+  fs.writeFileSync(path.join(exOut, 'index.json'), `${JSON.stringify(index, null, 1)}\n`);
+  for (const ex of exercises) {
+    const dir = path.join(exOut, ex.slug);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'README.md'), ex.readme);
+    fs.writeFileSync(path.join(dir, 'README.html'), renderMarkdown(ex.readme));
+    for (const [name, src] of ex.sources) fs.copyFileSync(src, path.join(dir, name));
+    fs.writeFileSync(path.join(dlOut, `${ex.slug}.tar.gz`), buildTarball(ex, harness, options.siteUrl));
+  }
+  return { count: exercises.length, warnings };
+}
+
+// ---------------------------------------------------------------------------
+// Static files and versions
+
+function copyDir(src, dest) {
+  fs.mkdirSync(dest, { recursive: true });
+  for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
+    const s = path.join(src, entry.name);
+    const d = path.join(dest, entry.name);
+    if (entry.isDirectory()) copyDir(s, d);
+    else if (entry.isFile()) fs.copyFileSync(s, d);
+  }
+}
+
+/** Short content hash of a directory tree (names and bytes). */
+export function hashTree(dir, skip = () => false) {
+  const hash = crypto.createHash('sha256');
+  const walk = (d) => {
+    for (const name of fs.readdirSync(d).sort()) {
+      const p = path.join(d, name);
+      const rel = path.relative(dir, p).split(path.sep).join('/');
+      if (skip(rel)) continue;
+      const st = fs.statSync(p);
+      if (st.isDirectory()) walk(p);
+      else {
+        hash.update(`${rel}\0${st.size}\0`);
+        hash.update(fs.readFileSync(p));
+      }
+    }
+  };
+  walk(dir);
+  return hash.digest('hex').slice(0, 16);
+}
+
+function writeServiceWorker(root, outDir, linuxVersion) {
+  const buildId = hashTree(outDir, (rel) => rel === 'sw.js' || rel.endsWith('.map') || rel === 'linux');
+  const src = fs.readFileSync(path.join(root, 'src', 'sw.js'), 'utf8');
+  const out = src.replaceAll('__BUILD_ID__', buildId).replaceAll('__LINUX_VERSION__', linuxVersion);
+  fs.writeFileSync(path.join(outDir, 'sw.js'), out);
+  return buildId;
+}
+
+// ---------------------------------------------------------------------------
+// Build
+
+// Stand-ins for mentor modules that do not exist yet (they are written in
+// parallel). Only used when missing modules are tolerated; the build warns.
+const MENTOR_STANDINS = {
+  'diagnostics.js': 'export function parseDiagnostics() { return []; }\n',
+  'hints.js': [
+    'export function explainErrno() { return null; }',
+    'export function explainSignal() { return null; }',
+    'export function explainWarning() { return null; }',
+    'export function explainTimeout() { return null; }',
+    'export function explainDiagnostic() { return null; }',
+  ].join('\n'),
+  'lint.js': 'export function lint() { return []; }\n',
+};
+
+function missingMentorPlugin(root, warn) {
+  return {
+    name: 'missing-mentor',
+    setup(build) {
+      build.onResolve({ filter: /^\.\.\/mentor\/[\w.-]+\.js$/ }, (args) => {
+        const file = path.resolve(args.resolveDir, args.path);
+        const name = path.basename(file);
+        if (fs.existsSync(file) || !MENTOR_STANDINS[name]) return undefined;
+        warn(`src/mentor/${name} does not exist yet: bundled a no-op stand-in`);
+        return { path: name, namespace: 'mentor-standin' };
+      });
+      build.onLoad({ filter: /.*/, namespace: 'mentor-standin' }, (args) => ({
+        contents: MENTOR_STANDINS[args.path],
+        loader: 'js',
+      }));
+    },
+  };
+}
+
+const log = {
+  info: (msg) => console.log(msg),
+  warn: (msg) => console.warn(`warning: ${msg}`),
+};
+
+export async function buildAll({
+  root = ROOT,
+  outDir = path.join(root, 'dist'),
+  dev = false,
+  allowMissing = ALLOW_MISSING_DEFAULT,
+  siteUrl = SITE_URL,
+  quiet = false,
+} = {}) {
+  const started = Date.now();
+  const say = quiet ? { info() {}, warn() {} } : log;
+
+  // Validate the exercises first, so a broken exercise fails fast.
+  collectExercises(root, { allowMissing });
+
+  fs.rmSync(outDir, { recursive: true, force: true });
+  fs.mkdirSync(outDir, { recursive: true });
+
+  const vendorLinux = path.join(root, 'vendor', 'linux');
+  const hasLinux = fs.existsSync(vendorLinux);
+  const linuxVersion = hasLinux ? hashTree(vendorLinux) : 'none';
+  if (hasLinux) copyDir(vendorLinux, path.join(outDir, 'linux'));
+  else say.warn('vendor/linux/ does not exist: the site will build, but cannot boot Linux');
+
+  const entries = [{ in: path.join(root, 'src', 'main.js'), out: 'app' }];
+  const workerSrc = path.join(root, 'src', 'vm', 'worker.js');
+  if (fs.existsSync(workerSrc)) entries.push({ in: workerSrc, out: 'vm-worker' });
+  else say.warn('src/vm/worker.js does not exist yet: dist/vm-worker.js was not built');
+
+  const warned = new Set();
+  const define = {
+    __DEV__: JSON.stringify(dev),
+    __LINUX_VERSION__: JSON.stringify(linuxVersion),
+    __SITE_URL__: JSON.stringify(siteUrl),
+  };
+  await esbuild.build({
+    entryPoints: entries,
+    outdir: outDir,
+    bundle: true,
+    format: 'esm',
+    minify: !dev,
+    sourcemap: true,
+    target: ['es2022'],
+    platform: 'browser',
+    legalComments: 'linked',
+    logLevel: quiet ? 'silent' : 'warning',
+    define,
+    plugins: allowMissing ? [missingMentorPlugin(root, (m) => warned.add(m))] : [],
+  });
+  for (const m of warned) say.warn(m);
+  await esbuild.build({
+    entryPoints: [{ in: path.join(root, 'src', 'styles.css'), out: 'styles' }],
+    outdir: outDir,
+    bundle: true,
+    minify: !dev,
+    sourcemap: true,
+    logLevel: quiet ? 'silent' : 'warning',
+  });
+
+  fs.copyFileSync(path.join(root, 'index.html'), path.join(outDir, 'index.html'));
+  if (fs.existsSync(path.join(root, 'public'))) copyDir(path.join(root, 'public'), outDir);
+  fs.mkdirSync(path.join(outDir, 'harness'), { recursive: true });
+  fs.copyFileSync(path.join(root, 'harness', 'ladder.h'), path.join(outDir, 'harness', 'ladder.h'));
+
+  const { count, warnings } = writeExercises(root, outDir, { allowMissing, siteUrl });
+  for (const w of warnings) say.warn(w);
+
+  const buildId = writeServiceWorker(root, outDir, linuxVersion);
+  say.info(
+    `built ${count} exercises into ${path.relative(process.cwd(), outDir) || '.'} ` +
+      `(build ${buildId}, linux ${linuxVersion}) in ${Date.now() - started} ms`,
+  );
+  return { buildId, linuxVersion, count, warnings };
+}
+
+async function main(argv) {
+  const flags = new Set(argv);
+  const strict = flags.has('--strict') || process.env.CODELADDER_STRICT === '1' || process.env.CODELADDER_ALLOW_MISSING === '0';
+  await buildAll({ dev: flags.has('--dev'), allowMissing: strict ? false : ALLOW_MISSING_DEFAULT });
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  main(process.argv.slice(2)).catch((err) => {
+    if (err instanceof BuildError) console.error(`build failed: ${err.message}`);
+    else if (Array.isArray(err?.errors)) console.error('build failed: see the esbuild errors above');
+    else console.error(err);
+    process.exit(1);
+  });
+}

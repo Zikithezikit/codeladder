@@ -1,0 +1,26 @@
+{
+  "slug": "list-directory",
+  "title": "List a Directory",
+  "unit": "filesystem",
+  "difficulty": 2,
+  "concepts": [
+    "opendir()",
+    "readdir()",
+    "closedir()",
+    "directory entries",
+    "dynamic arrays",
+    "qsort()"
+  ],
+  "syscalls": [
+    "opendir",
+    "readdir",
+    "closedir"
+  ],
+  "files": {
+    "solution": "list_directory.c",
+    "header": "list_directory.h",
+    "test": "test_list_directory.c",
+    "example": ".meta/example.c"
+  },
+  "timeout_seconds": 15
+}

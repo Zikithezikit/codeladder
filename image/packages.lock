@@ -1,0 +1,18 @@
+# Alpine edge riscv64 packages in the guest, written by image/build.sh.
+# Rebuilds install exactly these; image/build.sh --update-lock refreshes them.
+alpine-baselayout=3.8.0-r0
+alpine-baselayout-data=3.8.0-r0
+busybox=1.38.0-r13
+busybox-binsh=1.38.0-r13
+libbz2=1.0.8-r6
+libdw=0.195-r0
+libelf=0.195-r0
+musl=1.2.6-r7
+musl-dev=1.2.6-r7
+musl-fts=1.2.7-r7
+strace=7.2-r0
+tcc=0.9.27_git20260714-r1
+tcc-libs=0.9.27_git20260714-r1
+xz-libs=5.8.5-r0
+zlib=1.4-r0
+zstd-libs=1.6.0-r1

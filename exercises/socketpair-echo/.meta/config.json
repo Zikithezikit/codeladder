@@ -1,0 +1,15 @@
+{
+  "slug": "socketpair-echo",
+  "title": "Echo Over a Socket Pair",
+  "unit": "sockets",
+  "difficulty": 2,
+  "concepts": ["socketpair()", "send()", "recv()", "shutdown(SHUT_WR)", "MSG_NOSIGNAL", "EPIPE", "end of file"],
+  "syscalls": ["socketpair", "send", "recv", "shutdown", "fork", "waitpid", "close"],
+  "files": {
+    "solution": "socketpair_echo.c",
+    "header": "socketpair_echo.h",
+    "test": "test_socketpair_echo.c",
+    "example": ".meta/example.c"
+  },
+  "timeout_seconds": 30
+}

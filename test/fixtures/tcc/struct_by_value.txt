@@ -1,0 +1,1 @@
+struct_by_value.c:4: error: cannot convert 'struct stat' to 'struct stat *'

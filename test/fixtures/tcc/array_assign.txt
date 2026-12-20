@@ -1,0 +1,1 @@
+array_assign.c:3: error: lvalue expected

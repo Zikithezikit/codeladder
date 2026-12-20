@@ -1,0 +1,1 @@
+lvalue.c:2: error: lvalue expected

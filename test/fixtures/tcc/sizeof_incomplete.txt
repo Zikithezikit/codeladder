@@ -1,0 +1,1 @@
+sizeof_incomplete.c:3: error: unknown type size

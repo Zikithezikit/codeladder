@@ -1,0 +1,1 @@
+implicit_open.c:4: warning: implicit declaration of function 'open'

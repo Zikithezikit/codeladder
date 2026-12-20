@@ -1,0 +1,15 @@
+{
+  "slug": "decode-status",
+  "title": "Decode a Wait Status",
+  "unit": "processes",
+  "difficulty": 2,
+  "concepts": ["wait status", "WIFEXITED", "WIFSIGNALED", "WCOREDUMP", "WIFSTOPPED", "WIFCONTINUED", "signals"],
+  "syscalls": ["waitpid"],
+  "files": {
+    "solution": "decode_status.c",
+    "header": "decode_status.h",
+    "test": "test_decode_status.c",
+    "example": ".meta/example.c"
+  },
+  "timeout_seconds": 20
+}

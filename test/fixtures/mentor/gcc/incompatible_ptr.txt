@@ -1,0 +1,13 @@
+incompatible_ptr.c: In function ‘f’:
+incompatible_ptr.c:8:7: error: assignment to ‘int *’ from incompatible pointer type ‘char *’ [-Wincompatible-pointer-types]
+    8 |     p = s;
+      |       ^
+incompatible_ptr.c:9:17: error: passing argument 2 of ‘waitpid’ from incompatible pointer type [-Wincompatible-pointer-types]
+    9 |     waitpid(-1, &status, 0);
+      |                 ^~~~~~~
+      |                 |
+      |                 long int *
+In file included from incompatible_ptr.c:2:
+/usr/include/x86_64-linux-gnu/sys/wait.h:106:45: note: expected ‘int *’ but argument is of type ‘long int *’
+  106 | extern __pid_t waitpid (__pid_t __pid, int *__stat_loc, int __options);
+      |                                        ~~~~~^~~~~~~~~~

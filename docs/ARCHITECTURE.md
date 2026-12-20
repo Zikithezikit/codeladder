@@ -104,15 +104,21 @@ vm.onProgress = (p) => {};     // {loadedBytes, phase} while downloading/booting
 await vm.boot();               // resolves at CLREADY
 const out = await vm.runJob({ files: {'name': Uint8Array|string, ...}, timeoutSeconds });
 // out = { status: <number>, output: '<text between CLBEGIN and CLEND, \r stripped>',
-//         timedOut: status === 137, durationMs }
+//         timedOut: status === 137, crashed: <bool>, truncated: <bool>, durationMs }
+// crashed jobs have status -1 and the output that arrived; output is cut
+// after 4 Mi characters (truncated: true). runJob rejects only if Linux
+// cannot boot at all.
 await vm.reboot();             // fresh machine (after a crash or a hung guest)
 vm.terminal(onData) / vm.sendInput(text)   // raw console, for an optional terminal view
 ```
 
 `runJob` imports the tar with `fs_import_file`, sends `RUN`, and collects
-output. If the guest does not answer within `timeoutSeconds + 20`, the
-VM is rebooted and the job reported as `crashed`. Only one job at a time;
-`runJob` queues.
+output. The worker is a module worker; by default `client.js` loads it
+from `../vm-worker.js` relative to `base`, and the worker imports
+`tinyemu.js` from `base`. Reboot means a fresh worker (and wasm instance).
+If the guest does not answer within `timeoutSeconds + 20` (extended by up
+to 120 s while the guest waits on file downloads), the VM is rebooted and
+the job reported as `crashed`. Only one job at a time; `runJob` queues.
 
 `src/runner/` turns an exercise + the student's code into a job and the
 job's output into a result for the UI:

@@ -1,0 +1,1 @@
+incomplete_ptr_deref.c:3: error: dereferencing incomplete type 'foo'

@@ -1,0 +1,1 @@
+case_not_const.c:2: error: constant expression expected

@@ -1,28 +1,33 @@
 {
   "name": "codeladder",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "Hebrew practice exercises for C, compiled and tested in the browser",
+  "description": "Learn the Linux system-call API in C: exercises compiled and tested by a real Linux running in the browser",
   "type": "module",
   "license": "MIT",
   "scripts": {
     "build": "node tools/build.mjs",
-    "dev": "node tools/build.mjs --watch --serve",
-    "test": "node --test test/"
+    "test": "node --test \"test/**/*.test.js\"",
+    "serve": "node tools/serve.mjs",
+    "dev": "node tools/build.mjs --dev && node tools/serve.mjs",
+    "check": "python3 tools/check_exercises.py",
+    "vm:smoke": "node tools/vm_smoke.mjs",
+    "image": "sh image/build.sh"
   },
   "engines": {
     "node": ">=20"
   },
   "dependencies": {
-    "@bjorn3/browser_wasi_shim": "^0.4.2",
     "@codemirror/commands": "^6.11.2",
     "@codemirror/lang-cpp": "^6.0.3",
     "@codemirror/language": "^6.13.1",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.3",
+    "@lezer/highlight": "^1.2.5",
     "codemirror": "^6.0.2"
   },
   "devDependencies": {
+    "@lezer/cpp": "^1.1.6",
     "esbuild": "^0.28.2",
     "marked": "^18.4.2"
   }

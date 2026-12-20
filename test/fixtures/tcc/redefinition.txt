@@ -1,0 +1,1 @@
+redefinition.c:3: error: redeclaration of 'y'

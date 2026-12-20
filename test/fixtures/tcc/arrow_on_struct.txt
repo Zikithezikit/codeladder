@@ -1,0 +1,1 @@
+arrow_on_struct.c:5: error: pointer expected

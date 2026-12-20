@@ -1,0 +1,1 @@
+missing_semicolon.c:3: error: ';' expected (got 'return')

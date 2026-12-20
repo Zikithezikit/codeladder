@@ -1,0 +1,29 @@
+{
+  "slug": "remove-tree",
+  "title": "Remove a Tree",
+  "unit": "filesystem",
+  "difficulty": 3,
+  "concepts": [
+    "recursion",
+    "lstat()",
+    "unlink()",
+    "rmdir()",
+    "symbolic links",
+    "readdir()"
+  ],
+  "syscalls": [
+    "lstat",
+    "opendir",
+    "readdir",
+    "closedir",
+    "unlink",
+    "rmdir"
+  ],
+  "files": {
+    "solution": "remove_tree.c",
+    "header": "remove_tree.h",
+    "test": "test_remove_tree.c",
+    "example": ".meta/example.c"
+  },
+  "timeout_seconds": 15
+}

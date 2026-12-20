@@ -1,0 +1,1 @@
+undeclared_flags.c:4: error: 'O_RDONLY' undeclared

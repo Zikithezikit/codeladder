@@ -1,0 +1,3 @@
+/usr/bin/x86_64-linux-gnu-ld.bfd: /tmp/cc152h0N.o: in function `main':
+test_copy_file.c:(.text+0x1d): undefined reference to `copy_file'
+collect2: error: ld returned 1 exit status

@@ -1,0 +1,1 @@
+continue_outside.c:2: error: cannot continue

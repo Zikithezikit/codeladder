@@ -1,0 +1,1 @@
+undeclared_sig.c:4: error: 'SIGTERM' undeclared

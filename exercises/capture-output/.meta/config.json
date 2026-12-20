@@ -1,0 +1,15 @@
+{
+  "slug": "capture-output",
+  "title": "Capture a Command's Output",
+  "unit": "ipc",
+  "difficulty": 2,
+  "concepts": ["pipe()", "dup2()", "fork() and exec", "reading until end of file", "pipe buffer deadlock"],
+  "syscalls": ["pipe", "fork", "dup2", "execvp", "read", "close", "waitpid", "_exit"],
+  "files": {
+    "solution": "capture_output.c",
+    "header": "capture_output.h",
+    "test": "test_capture_output.c",
+    "example": ".meta/example.c"
+  },
+  "timeout_seconds": 30
+}

@@ -1,0 +1,2 @@
+fd_as_file.c:3: warning: assignment makes pointer from integer without a cast
+fd_as_file.c:3: warning: cast between pointer and integer of different size

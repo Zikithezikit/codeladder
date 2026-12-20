@@ -1,0 +1,16 @@
+implicit_many.c:5: warning: implicit declaration of function 'pipe'
+implicit_many.c:6: warning: implicit declaration of function 'fork'
+implicit_many.c:8: warning: implicit declaration of function 'dup2'
+implicit_many.c:9: warning: implicit declaration of function 'execlp'
+implicit_many.c:10: warning: implicit declaration of function '_exit'
+implicit_many.c:12: warning: implicit declaration of function 'close'
+implicit_many.c:13: warning: implicit declaration of function 'read'
+implicit_many.c:14: warning: implicit declaration of function 'write'
+implicit_many.c:15: warning: implicit declaration of function 'waitpid'
+implicit_many.c:16: warning: implicit declaration of function 'printf'
+implicit_many.c:17: warning: implicit declaration of function 'malloc'
+implicit_many.c:17: warning: assignment makes pointer from integer without a cast
+implicit_many.c:17: warning: cast between pointer and integer of different size
+implicit_many.c:18: warning: implicit declaration of function 'free'
+implicit_many.c:19: warning: implicit declaration of function 'memcpy'
+implicit_many.c:20: warning: implicit declaration of function 'strlen'

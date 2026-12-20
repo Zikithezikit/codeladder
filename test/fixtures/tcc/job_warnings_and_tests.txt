@@ -1,0 +1,32 @@
+@@COMPILE
+copy_file.c:8: warning: implicit declaration of function 'open'
+@@COMPILED 0
+@@LADDERSTARTtest_copies_a_small_filecopies a small file
+@@LADDERWARNtest_copies_a_small_filefd-leak4 -> /work/job/tmp/ladder-PkjIpG/out.txt
+@@LADDERPASStest_copies_a_small_file
+@@LADDERSTARTtest_copies_an_empty_filecopies an empty file
+@@LADDERWARNtest_copies_an_empty_filefd-leak4 -> /work/job/tmp/ladder-dkBKKH/out.txt
+@@LADDERPASStest_copies_an_empty_file
+@@LADDERSTARTtest_copies_a_file_larger_than_one_readcopies a file larger than one read()
+@@LADDERWARNtest_copies_a_file_larger_than_one_readfd-leak4 -> /work/job/tmp/ladder-dbOndH/out.txt
+@@LADDERPASStest_copies_a_file_larger_than_one_read
+@@LADDERSTARTtest_copies_binary_data_with_zero_bytescopies binary data, including zero bytes
+@@LADDERWARNtest_copies_binary_data_with_zero_bytesfd-leak4 -> /work/job/tmp/ladder-DJPDjM/out
+@@LADDERPASStest_copies_binary_data_with_zero_bytes
+@@LADDERSTARTtest_replaces_the_old_contents_of_the_destinationreplaces the old contents of the destination
+@@LADDERWARNtest_replaces_the_old_contents_of_the_destinationfd-leak4 -> /work/job/tmp/ladder-hjlfpM/out.txt
+@@LADDERPASStest_replaces_the_old_contents_of_the_destination
+@@LADDERSTARTtest_creates_the_destination_with_mode_0644creates the destination with mode 0644
+@@LADDERWARNtest_creates_the_destination_with_mode_0644fd-leak4 -> /work/job/tmp/ladder-dEmPJN/out.txt
+@@LADDERPASStest_creates_the_destination_with_mode_0644
+@@LADDERSTARTtest_fails_with_enoent_when_the_source_is_missingfails with ENOENT when the source is missing
+@@LADDERFAILtest_fails_with_enoent_when_the_source_is_missing77errnoaccess("out.txt", F_OK)-1 ENOENT0
+@@LADDERWARNtest_fails_with_enoent_when_the_source_is_missingfd-leak3 -> /work/job/tmp/ladder-lIlccN/out.txt
+@@LADDERSTARTtest_fails_when_the_destination_directory_is_missingfails with ENOENT when the destination's directory is missing
+@@LADDERWARNtest_fails_when_the_destination_directory_is_missingfd-leak3 -> /work/job/tmp/ladder-LpnnlN/in.txt
+@@LADDERPASStest_fails_when_the_destination_directory_is_missing
+@@LADDERSTARTtest_fails_with_eisdir_when_the_source_is_a_directoryfails with EISDIR when the source is a directory
+@@LADDERFAILtest_fails_with_eisdir_when_the_source_is_a_directory87errnocopy_file("folder", "out.txt")-1 EISDIR0
+@@LADDERWARNtest_fails_with_eisdir_when_the_source_is_a_directoryfd-leak4 -> /work/job/tmp/ladder-LOEbFO/out.txt
+@@LADDERDONE72
+

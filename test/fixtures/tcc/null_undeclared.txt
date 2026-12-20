@@ -1,0 +1,1 @@
+null_undeclared.c:2: error: 'NULL' undeclared

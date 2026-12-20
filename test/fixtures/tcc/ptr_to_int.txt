@@ -1,0 +1,2 @@
+ptr_to_int.c:4: warning: assignment makes integer from pointer without a cast
+ptr_to_int.c:4: warning: cast between pointer and integer of different size

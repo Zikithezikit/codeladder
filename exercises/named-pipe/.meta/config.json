@@ -1,0 +1,15 @@
+{
+  "slug": "named-pipe",
+  "title": "Talk Through a Named Pipe",
+  "unit": "ipc",
+  "difficulty": 2,
+  "concepts": ["mkfifo()", "EEXIST", "open() blocks on a FIFO", "end of file on a FIFO", "stat()"],
+  "syscalls": ["mkfifo", "stat", "open", "read", "write", "close"],
+  "files": {
+    "solution": "named_pipe.c",
+    "header": "named_pipe.h",
+    "test": "test_named_pipe.c",
+    "example": ".meta/example.c"
+  },
+  "timeout_seconds": 20
+}

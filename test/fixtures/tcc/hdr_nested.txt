@@ -1,0 +1,3 @@
+In file included from hdr_nested.c:1:
+In file included from hdr_nested.h:1:
+hdr_bad.h:3: error: ';' expected (got 'int')

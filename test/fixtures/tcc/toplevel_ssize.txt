@@ -1,0 +1,2 @@
+toplevel_ssize.c:1: warning: type defaults to int
+toplevel_ssize.c:1: error: ';' expected (got 'g')

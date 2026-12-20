@@ -1,0 +1,72 @@
+implicit_many.c: In function ‘run’:
+implicit_many.c:5:5: error: implicit declaration of function ‘pipe’ [-Wimplicit-function-declaration]
+    5 |     pipe(fds);
+      |     ^~~~
+implicit_many.c:6:15: error: implicit declaration of function ‘fork’ [-Wimplicit-function-declaration]
+    6 |     int pid = fork();
+      |               ^~~~
+implicit_many.c:8:9: error: implicit declaration of function ‘dup2’ [-Wimplicit-function-declaration]
+    8 |         dup2(fds[1], 1);
+      |         ^~~~
+implicit_many.c:9:9: error: implicit declaration of function ‘execlp’ [-Wimplicit-function-declaration]
+    9 |         execlp(path, path, (char *)0);
+      |         ^~~~~~
+implicit_many.c:9:9: warning: incompatible implicit declaration of built-in function ‘execlp’ [-Wbuiltin-declaration-mismatch]
+implicit_many.c:10:9: error: implicit declaration of function ‘_exit’ [-Wimplicit-function-declaration]
+   10 |         _exit(127);
+      |         ^~~~~
+implicit_many.c:10:9: warning: incompatible implicit declaration of built-in function ‘_exit’ [-Wbuiltin-declaration-mismatch]
+implicit_many.c:12:5: error: implicit declaration of function ‘close’ [-Wimplicit-function-declaration]
+   12 |     close(fds[1]);
+      |     ^~~~~
+implicit_many.c:13:5: error: implicit declaration of function ‘read’ [-Wimplicit-function-declaration]
+   13 |     read(fds[0], buf, sizeof buf);
+      |     ^~~~
+implicit_many.c:14:5: error: implicit declaration of function ‘write’ [-Wimplicit-function-declaration]
+   14 |     write(1, buf, 3);
+      |     ^~~~~
+implicit_many.c:15:5: error: implicit declaration of function ‘waitpid’ [-Wimplicit-function-declaration]
+   15 |     waitpid(pid, &status, 0);
+      |     ^~~~~~~
+implicit_many.c:16:5: error: implicit declaration of function ‘printf’ [-Wimplicit-function-declaration]
+   16 |     printf("%d\n", status);
+      |     ^~~~~~
+implicit_many.c:1:1: note: include ‘<stdio.h>’ or provide a declaration of ‘printf’
+  +++ |+#include <stdio.h>
+    1 | int run(const char *path) {
+implicit_many.c:16:5: warning: incompatible implicit declaration of built-in function ‘printf’ [-Wbuiltin-declaration-mismatch]
+   16 |     printf("%d\n", status);
+      |     ^~~~~~
+implicit_many.c:16:5: note: include ‘<stdio.h>’ or provide a declaration of ‘printf’
+implicit_many.c:17:15: error: implicit declaration of function ‘malloc’ [-Wimplicit-function-declaration]
+   17 |     char *p = malloc(10);
+      |               ^~~~~~
+implicit_many.c:1:1: note: include ‘<stdlib.h>’ or provide a declaration of ‘malloc’
+  +++ |+#include <stdlib.h>
+    1 | int run(const char *path) {
+implicit_many.c:17:15: warning: incompatible implicit declaration of built-in function ‘malloc’ [-Wbuiltin-declaration-mismatch]
+   17 |     char *p = malloc(10);
+      |               ^~~~~~
+implicit_many.c:17:15: note: include ‘<stdlib.h>’ or provide a declaration of ‘malloc’
+implicit_many.c:18:5: error: implicit declaration of function ‘free’ [-Wimplicit-function-declaration]
+   18 |     free(p);
+      |     ^~~~
+implicit_many.c:18:5: note: include ‘<stdlib.h>’ or provide a declaration of ‘free’
+implicit_many.c:18:5: warning: incompatible implicit declaration of built-in function ‘free’ [-Wbuiltin-declaration-mismatch]
+implicit_many.c:18:5: note: include ‘<stdlib.h>’ or provide a declaration of ‘free’
+implicit_many.c:19:5: error: implicit declaration of function ‘memcpy’ [-Wimplicit-function-declaration]
+   19 |     memcpy(buf, "abc", 3);
+      |     ^~~~~~
+implicit_many.c:1:1: note: include ‘<string.h>’ or provide a declaration of ‘memcpy’
+  +++ |+#include <string.h>
+    1 | int run(const char *path) {
+implicit_many.c:19:5: warning: incompatible implicit declaration of built-in function ‘memcpy’ [-Wbuiltin-declaration-mismatch]
+   19 |     memcpy(buf, "abc", 3);
+      |     ^~~~~~
+implicit_many.c:19:5: note: include ‘<string.h>’ or provide a declaration of ‘memcpy’
+implicit_many.c:20:17: error: implicit declaration of function ‘strlen’ [-Wimplicit-function-declaration]
+   20 |     return (int)strlen(buf);
+      |                 ^~~~~~
+implicit_many.c:20:17: note: include ‘<string.h>’ or provide a declaration of ‘strlen’
+implicit_many.c:20:17: warning: incompatible implicit declaration of built-in function ‘strlen’ [-Wbuiltin-declaration-mismatch]
+implicit_many.c:20:17: note: include ‘<string.h>’ or provide a declaration of ‘strlen’

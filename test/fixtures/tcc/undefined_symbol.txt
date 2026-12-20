@@ -1,0 +1,1 @@
+tcc: error: unresolved reference to 'helper'

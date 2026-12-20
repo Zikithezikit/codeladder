@@ -1,0 +1,1 @@
+dup_case.c:2: error: duplicate case value

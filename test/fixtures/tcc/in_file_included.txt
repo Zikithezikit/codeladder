@@ -1,0 +1,1 @@
+in_file_included.c:2: error: ';' expected (got 'int')

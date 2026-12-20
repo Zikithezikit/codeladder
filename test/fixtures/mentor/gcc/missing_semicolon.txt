@@ -1,0 +1,10 @@
+missing_semicolon.c: In function ‘f’:
+missing_semicolon.c:3:5: error: expected ‘,’ or ‘;’ before ‘return’
+    3 |     return x;
+      |     ^~~~~~
+missing_semicolon.c:2:9: warning: unused variable ‘x’ [-Wunused-variable]
+    2 |     int x = 3
+      |         ^
+missing_semicolon.c:4:1: warning: control reaches end of non-void function [-Wreturn-type]
+    4 | }
+      | ^

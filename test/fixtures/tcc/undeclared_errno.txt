@@ -1,0 +1,1 @@
+undeclared_errno.c:4: error: 'errno' undeclared

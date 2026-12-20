@@ -1,0 +1,199 @@
+// The Linux VM worker: runs TinyEMU (vendor/linux/tinyemu.js + .wasm) off
+// the main thread. Bundled by tools/build.mjs to dist/vm-worker.js and
+// started by src/vm/client.js as a module worker. No DOM is used here.
+//
+// Messages from the page:
+//   {type: 'start', base, moduleUrl?, memoryMB?}  load the emulator and boot
+//   {type: 'input', data: string|Uint8Array}      console input
+//   {type: 'import', name, data: Uint8Array}      put a file in the guest's /tmp
+// Messages to the page:
+//   {type: 'progress', loadedBytes}  bytes downloaded so far
+//   {type: 'phase', phase}           'loading' (emulator, kernel, file list)
+//                                    then 'booting' (the kernel runs)
+//   {type: 'downloading', active}    the guest waits on file downloads
+//   {type: 'output', data: Uint8Array}  console output (raw bytes)
+//   {type: 'log', text}              emulator diagnostics
+//   {type: 'fatal', message}         the emulator stopped
+
+const SLICE_MS = 20;         // run the CPU this long before yielding
+const INPUT_PER_TICK = 4096; // console bytes handed to the emulator per tick
+
+let M = null;                // the emscripten module
+let running = false;
+let booting = false;
+let loadedBytes = 0;
+let timer = null;
+let immediate = false;
+let dead = false;
+const pendingInput = [];     // bytes not yet accepted by the console FIFO
+let pendingInputPos = 0;
+const outChunks = [];
+const encoder = new TextEncoder();
+
+const post = (msg, transfer) => self.postMessage(msg, transfer ?? []);
+
+// Zero-delay scheduling without the 4 ms clamp of nested setTimeout.
+const channel = new MessageChannel();
+channel.port1.onmessage = () => {
+  immediate = false;
+  tick();
+};
+
+function schedule(ms) {
+  if (dead) return;
+  if (timer !== null) {
+    clearTimeout(timer);
+    timer = null;
+  }
+  if (ms <= 0) {
+    if (!immediate) {
+      immediate = true;
+      channel.port2.postMessage(0);
+    }
+  } else {
+    timer = setTimeout(() => {
+      timer = null;
+      tick();
+    }, ms);
+  }
+}
+
+function fatal(err) {
+  if (dead) return;
+  dead = true;
+  running = false;
+  if (timer !== null) clearTimeout(timer);
+  flushOutput();
+  const message = err?.message ?? String(err);
+  post({ type: 'fatal', message });
+}
+
+function flushOutput() {
+  if (outChunks.length === 0) return;
+  let data;
+  if (outChunks.length === 1) {
+    data = outChunks[0];
+  } else {
+    const n = outChunks.reduce((a, c) => a + c.length, 0);
+    data = new Uint8Array(n);
+    let off = 0;
+    for (const c of outChunks) {
+      data.set(c, off);
+      off += c.length;
+    }
+  }
+  outChunks.length = 0;
+  post({ type: 'output', data }, [data.buffer]);
+}
+
+function feedInput() {
+  let budget = INPUT_PER_TICK;
+  while (pendingInput.length && budget > 0) {
+    const chunk = pendingInput[0];
+    while (pendingInputPos < chunk.length && budget > 0) {
+      if (!M._console_queue_char(chunk[pendingInputPos])) return; // FIFO full
+      pendingInputPos++;
+      budget--;
+    }
+    if (pendingInputPos >= chunk.length) {
+      pendingInput.shift();
+      pendingInputPos = 0;
+    }
+  }
+}
+
+function tick() {
+  if (!running || dead) return;
+  let delay;
+  try {
+    feedInput();
+    delay = M._vm_run_slice(SLICE_MS);
+  } catch (e) {
+    fatal(e);
+    return;
+  }
+  flushOutput();
+  if (delay < 0) {
+    schedule(10); // still loading the configuration, kernel or file list
+    return;
+  }
+  if (booting) {
+    booting = false;
+    post({ type: 'phase', phase: 'booting' });
+  }
+  if (pendingInput.length && delay > 1) delay = 1;
+  schedule(delay);
+}
+
+async function start({ base, moduleUrl, memoryMB = 192 }) {
+  const abs = (u) => new URL(u, base).href;
+  post({ type: 'phase', phase: 'loading' });
+  const { default: createTinyEMU } = await import(moduleUrl ?? abs('tinyemu.js'));
+  const addBytes = (n) => {
+    loadedBytes += n;
+    post({ type: 'progress', loadedBytes });
+  };
+  M = await createTinyEMU({
+    locateFile: (path) => abs(path),
+    instantiateWasm(imports, done) {
+      (async () => {
+        const resp = await fetch(abs('tinyemu.wasm'));
+        if (!resp.ok) throw new Error(`tinyemu.wasm: HTTP ${resp.status}`);
+        const bytes = await resp.arrayBuffer();
+        addBytes(bytes.byteLength);
+        const { instance, module } = await WebAssembly.instantiate(bytes, imports);
+        done(instance, module);
+      })().catch(fatal);
+      return {};
+    },
+    resolveURL: abs,
+    onConsoleWrite: (bytes) => outChunks.push(bytes),
+    onDownload: (n) => addBytes(n),
+    onDownloading: (active) => post({ type: 'downloading', active }),
+    onFatal: fatal,
+    onAbort: (what) => fatal(new Error(`abort: ${what}`)),
+    print: (text) => post({ type: 'log', text }),
+    printErr: (text) => post({ type: 'log', text }),
+  });
+  const cfg = M.stringToNewUTF8(abs('vm.cfg'));
+  const cmdline = M.stringToNewUTF8('');
+  // vm_start(url, ram_size_mb, cmdline, password, width, height, has_network)
+  M._vm_start(cfg, memoryMB, cmdline, 0, 0, 0, 0);
+  M._free(cfg);
+  M._free(cmdline);
+  running = true;
+  booting = true;
+  schedule(0);
+}
+
+function importFile(name, data) {
+  // fs_import_file takes ownership of the buffer (it frees it).
+  const buf = M._malloc(data.length || 1);
+  M.HEAPU8.set(data, buf);
+  const namePtr = M.stringToNewUTF8(name);
+  M._fs_import_file(namePtr, buf, data.length);
+  M._free(namePtr);
+}
+
+self.onmessage = (e) => {
+  const msg = e.data;
+  try {
+    switch (msg.type) {
+      case 'start':
+        if (!M && !dead) start(msg).catch(fatal);
+        break;
+      case 'input': {
+        const bytes = typeof msg.data === 'string' ? encoder.encode(msg.data) : msg.data;
+        if (bytes.length) pendingInput.push(bytes);
+        if (running) schedule(0);
+        break;
+      }
+      case 'import':
+        if (!M) throw new Error('import before the emulator started');
+        importFile(msg.name, msg.data);
+        break;
+    }
+  } catch (err) {
+    fatal(err);
+  }
+};

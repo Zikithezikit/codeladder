@@ -40,11 +40,22 @@
  *   @@LADDER|WARN|<id>|child-running|<pid>
  *   @@LADDER|DONE|<passed>|<failed>
  *
- * A record may start mid-line when the code under test printed text
- * without a trailing newline: readers should look for "@@LADDER" anywhere
- * in a line. <kind> is one of int, bool, str, null, notnull, mem,
- * syscall, errno, file. Strings in <expected>/<actual> are C-escaped and
- * quoted; NULL is printed as NULL.
+ * Every test that starts ends with exactly one PASS, FAIL (one or more),
+ * CRASH or TIMEOUT record; WARN records come before PASS. A test whose
+ * process ends early (the code under test called exit() or _exit()) gets
+ * FAIL|<id>|0|exit|exit()|return|exit(<code>). Warnings are only reported
+ * for tests that otherwise passed. A record may start mid-line when the
+ * code under test printed text without a trailing newline: readers should
+ * look for "@@LADDER" anywhere in a line. <kind> is one of int, bool, str,
+ * null, notnull, mem, syscall, errno, file, exit, oct (octal, for modes). Strings in
+ * <expected>/<actual> are C-escaped and quoted (bytes below 0x20 and from
+ * 0x7f up as \xNN, so records are always ASCII); NULL is printed as NULL,
+ * and a file that exists but cannot be read as UNREADABLE <errno name>.
+ * Values over 160 bytes are shown as a window around the first difference,
+ * with "..." marks, the total length and the offset of that difference.
+ *
+ * ASSERT_SYSCALL and ASSERT_ERRNO set errno to 0 and then evaluate their
+ * argument, so put the call itself inside the macro, not a saved result.
  *
  * Environment: LADDER_TIMEOUT (seconds per test, default 5),
  * LADDER_ONLY (run just the test with this id).
@@ -66,6 +77,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -86,6 +98,17 @@ static int ladder_failed = 0;
 static int ladder_failed_here = 0;   /* in the child: did this test fail? */
 static const char *ladder_id = "";
 static char ladder_root[4096];       /* directory the tests were started in */
+static FILE *ladder_out = NULL;      /* in the child: private copy of stdout */
+static pid_t ladder_test_pid = 0;    /* in the child: the test process itself */
+static volatile int *ladder_outcome = NULL; /* shared with the child: see ladder_run */
+
+/* Harness records go through a private duplicate of stdout, so code under
+ * test that closes or reopens stdout cannot hide them. */
+#define LADDER_OUT (ladder_out != NULL ? ladder_out : stdout)
+
+#define LADDER_OUTCOME_NONE 0
+#define LADDER_OUTCOME_PASS 1
+#define LADDER_OUTCOME_FAIL 2
 
 LADDER_FN int ladder_is_machine(void) {
     if (ladder_machine < 0) {
@@ -180,7 +203,7 @@ LADDER_FN void ladder_put_escaped(FILE *out, const char *s, size_t len) {
         case '\\': fputs("\\\\", out); break;
         case '"': fputs("\\\"", out); break;
         default:
-            if (c < 0x20 || c == 0x7f) {
+            if (c < 0x20 || c >= 0x7f) {
                 fprintf(out, "\\x%02x", c);
             } else {
                 fputc(c, out);
@@ -247,29 +270,42 @@ LADDER_FN char *ladder_read_file(const char *path, size_t *len_out) {
 
 LADDER_FN void ladder_fail_begin(int line, const char *kind, const char *expr) {
     ladder_failed_here = 1;
+    if (ladder_outcome != NULL && getpid() == ladder_test_pid) {
+        *ladder_outcome = LADDER_OUTCOME_FAIL;
+    }
     if (ladder_is_machine()) {
-        printf("@@LADDER" LADDER_US "FAIL" LADDER_US "%s" LADDER_US "%d" LADDER_US "%s" LADDER_US,
+        fprintf(LADDER_OUT, "@@LADDER" LADDER_US "FAIL" LADDER_US "%s" LADDER_US "%d" LADDER_US "%s" LADDER_US,
                ladder_id, line, kind);
-        ladder_put_field(stdout, expr);
-        fputs(LADDER_US, stdout);
+        ladder_put_field(LADDER_OUT, expr);
+        fputs(LADDER_US, LADDER_OUT);
     } else {
-        printf("    line %d: %s\n", line, expr);
+        fprintf(LADDER_OUT, "    line %d: %s\n", line, expr);
     }
 }
 
 LADDER_FN void ladder_fail_end(void) {
     if (ladder_is_machine()) {
-        putchar('\n');
+        fputc('\n', LADDER_OUT);
     }
-    fflush(stdout);
+    fflush(LADDER_OUT);
 }
 
 LADDER_FN void ladder_report_int(int line, const char *expr, long long expected, long long actual) {
     ladder_fail_begin(line, "int", expr);
     if (ladder_is_machine()) {
-        printf("%lld" LADDER_US "%lld", expected, actual);
+        fprintf(LADDER_OUT, "%lld" LADDER_US "%lld", expected, actual);
     } else {
-        printf("      expected: %lld\n      actual:   %lld\n", expected, actual);
+        fprintf(LADDER_OUT, "      expected: %lld\n      actual:   %lld\n", expected, actual);
+    }
+    ladder_fail_end();
+}
+
+LADDER_FN void ladder_report_oct(int line, const char *expr, long long expected, long long actual) {
+    ladder_fail_begin(line, "oct", expr);
+    if (ladder_is_machine()) {
+        fprintf(LADDER_OUT, "%#llo" LADDER_US "%#llo", expected, actual);
+    } else {
+        fprintf(LADDER_OUT, "      expected: %#llo\n      actual:   %#llo\n", expected, actual);
     }
     ladder_fail_end();
 }
@@ -277,50 +313,115 @@ LADDER_FN void ladder_report_int(int line, const char *expr, long long expected,
 LADDER_FN void ladder_report_bool(int line, const char *expr, int expected) {
     ladder_fail_begin(line, "bool", expr);
     if (ladder_is_machine()) {
-        printf("%s" LADDER_US "%s", expected ? "true" : "false", expected ? "false" : "true");
+        fprintf(LADDER_OUT, "%s" LADDER_US "%s", expected ? "true" : "false", expected ? "false" : "true");
     } else {
-        printf("      expected it to be %s\n", expected ? "true" : "false");
+        fprintf(LADDER_OUT, "      expected it to be %s\n", expected ? "true" : "false");
     }
     ladder_fail_end();
+}
+
+/* Values longer than this are shown as a window around the first byte
+ * where expected and actual differ, plus their lengths. */
+#define LADDER_SHOW_MAX 160
+
+LADDER_FN size_t ladder_first_diff(const char *a, size_t al, const char *b, size_t bl) {
+    size_t i = 0, n = al < bl ? al : bl;
+    while (i < n && a[i] == b[i]) {
+        ++i;
+    }
+    return i;
+}
+
+/* One value: whole if short, otherwise "..."-marked window starting at
+ * from, then its total length. */
+LADDER_FN void ladder_put_window(FILE *out, const char *s, size_t len, size_t from, int whole) {
+    size_t n;
+    if (whole) {
+        ladder_put_escaped(out, s, len);
+        return;
+    }
+    if (from > len) {
+        from = len;
+    }
+    n = len - from < 112 ? len - from : 112;
+    if (from > 0) {
+        fputs("...", out);
+    }
+    ladder_put_escaped(out, s + from, n);
+    if (from + n < len) {
+        fputs("...", out);
+    }
+    fprintf(out, " (%zu bytes)", len);
+}
+
+/* Expected and actual, separated by sep. actual may be NULL (printed as
+ * missing_text). */
+LADDER_FN void ladder_put_pair(FILE *out, const char *expected, size_t el, const char *actual, size_t al,
+                            const char *sep, const char *missing_text) {
+    int whole = el <= LADDER_SHOW_MAX && (actual == NULL || al <= LADDER_SHOW_MAX);
+    size_t d = actual != NULL ? ladder_first_diff(expected, el, actual, al) : 0;
+    size_t from = d > 48 ? d - 48 : 0;
+    ladder_put_window(out, expected, el, from, whole);
+    fputs(sep, out);
+    if (actual == NULL) {
+        fputs(missing_text, out);
+    } else {
+        ladder_put_window(out, actual, al, from, whole);
+        if (!whole) {
+            fprintf(out, ", first difference at byte %zu", d);
+        }
+    }
 }
 
 LADDER_FN void ladder_report_str(int line, const char *expr, const char *expected, const char *actual) {
     ladder_fail_begin(line, "str", expr);
-    if (ladder_is_machine()) {
-        ladder_put_str(stdout, expected);
-        fputs(LADDER_US, stdout);
-        ladder_put_str(stdout, actual);
+    if (expected == NULL || actual == NULL) {
+        if (ladder_is_machine()) {
+            ladder_put_str(LADDER_OUT, expected);
+            fputs(LADDER_US, LADDER_OUT);
+            ladder_put_str(LADDER_OUT, actual);
+        } else {
+            fputs("      expected: ", LADDER_OUT);
+            ladder_put_str(LADDER_OUT, expected);
+            fputs("\n      actual:   ", LADDER_OUT);
+            ladder_put_str(LADDER_OUT, actual);
+            fputc('\n', LADDER_OUT);
+        }
+    } else if (ladder_is_machine()) {
+        ladder_put_pair(LADDER_OUT, expected, strlen(expected), actual, strlen(actual), LADDER_US, "NULL");
     } else {
-        fputs("      expected: ", stdout);
-        ladder_put_str(stdout, expected);
-        fputs("\n      actual:   ", stdout);
-        ladder_put_str(stdout, actual);
-        putchar('\n');
+        fputs("      expected: ", LADDER_OUT);
+        ladder_put_pair(LADDER_OUT, expected, strlen(expected), actual, strlen(actual),
+                        "\n      actual:   ", "NULL");
+        fputc('\n', LADDER_OUT);
     }
     ladder_fail_end();
 }
 
+/* actual == NULL: the file could not be read; err says why (ENOENT: it
+ * does not exist). */
 LADDER_FN void ladder_report_mem(int line, const char *expr, const char *kind, const char *expected,
-                              size_t expected_len, const char *actual, size_t actual_len) {
+                              size_t expected_len, const char *actual, size_t actual_len, int err) {
+    char missing[64];
     ladder_fail_begin(line, kind, expr);
     if (ladder_is_machine()) {
-        ladder_put_escaped(stdout, expected, expected_len);
-        fputs(LADDER_US, stdout);
-        if (actual == NULL) {
-            fputs("NULL", stdout);
+        if (err == 0 || err == ENOENT) {
+            snprintf(missing, sizeof missing, "NULL");
         } else {
-            ladder_put_escaped(stdout, actual, actual_len);
+            snprintf(missing, sizeof missing, "UNREADABLE %s", ladder_errno_name(err));
         }
+        ladder_put_pair(LADDER_OUT, expected, expected_len, actual, actual_len, LADDER_US, missing);
     } else {
-        fputs("      expected: ", stdout);
-        ladder_put_escaped(stdout, expected, expected_len);
-        fputs("\n      actual:   ", stdout);
-        if (actual == NULL) {
-            fputs("(file missing)", stdout);
+        if (err == 0 || err == ENOENT) {
+            snprintf(missing, sizeof missing, "(file missing)");
         } else {
-            ladder_put_escaped(stdout, actual, actual_len);
+            snprintf(missing, sizeof missing, "(the file exists but cannot be read: %s)",
+                     ladder_errno_name(err));
         }
-        putchar('\n');
+        fputs("      expected: ", LADDER_OUT);
+        ladder_put_pair(LADDER_OUT, expected, expected_len, actual, actual_len, "\n      actual:   ",
+                        missing);
+        fputc('\n', LADDER_OUT);
     }
     ladder_fail_end();
 }
@@ -328,10 +429,10 @@ LADDER_FN void ladder_report_mem(int line, const char *expr, const char *kind, c
 LADDER_FN void ladder_report_null(int line, const char *expr, int expected_null) {
     ladder_fail_begin(line, expected_null ? "null" : "notnull", expr);
     if (ladder_is_machine()) {
-        printf("%s" LADDER_US "%s", expected_null ? "NULL" : "not NULL",
+        fprintf(LADDER_OUT, "%s" LADDER_US "%s", expected_null ? "NULL" : "not NULL",
                expected_null ? "not NULL" : "NULL");
     } else {
-        printf("      expected %s\n", expected_null ? "NULL" : "a non-NULL pointer");
+        fprintf(LADDER_OUT, "      expected %s\n", expected_null ? "NULL" : "a non-NULL pointer");
     }
     ladder_fail_end();
 }
@@ -340,9 +441,9 @@ LADDER_FN void ladder_report_null(int line, const char *expr, int expected_null)
 LADDER_FN void ladder_report_syscall(int line, const char *expr, int err) {
     ladder_fail_begin(line, "syscall", expr);
     if (ladder_is_machine()) {
-        printf("success" LADDER_US "-1 %s", ladder_errno_name(err));
+        fprintf(LADDER_OUT, "success" LADDER_US "-1 %s", ladder_errno_name(err));
     } else {
-        printf("      returned -1, errno = %s (%s)\n", ladder_errno_name(err), strerror(err));
+        fprintf(LADDER_OUT, "      returned -1, errno = %s (%s)\n", ladder_errno_name(err), strerror(err));
     }
     ladder_fail_end();
 }
@@ -352,18 +453,18 @@ LADDER_FN void ladder_report_errno(int line, const char *expr, int expected_err,
                                 int actual_err) {
     ladder_fail_begin(line, "errno", expr);
     if (ladder_is_machine()) {
-        printf("-1 %s" LADDER_US, ladder_errno_name(expected_err));
+        fprintf(LADDER_OUT, "-1 %s" LADDER_US, ladder_errno_name(expected_err));
         if (ret == -1) {
-            printf("-1 %s", ladder_errno_name(actual_err));
+            fprintf(LADDER_OUT, "-1 %s", ladder_errno_name(actual_err));
         } else {
-            printf("%lld", ret);
+            fprintf(LADDER_OUT, "%lld", ret);
         }
     } else {
-        printf("      expected: -1 with errno = %s\n", ladder_errno_name(expected_err));
+        fprintf(LADDER_OUT, "      expected: -1 with errno = %s\n", ladder_errno_name(expected_err));
         if (ret == -1) {
-            printf("      actual:   -1 with errno = %s\n", ladder_errno_name(actual_err));
+            fprintf(LADDER_OUT, "      actual:   -1 with errno = %s\n", ladder_errno_name(actual_err));
         } else {
-            printf("      actual:   %lld (no error)\n", ret);
+            fprintf(LADDER_OUT, "      actual:   %lld (no error)\n", ret);
         }
     }
     ladder_fail_end();
@@ -378,6 +479,17 @@ LADDER_FN void ladder_report_errno(int line, const char *expr, int expected_err,
         long long ladder_a_ = (long long)(actual);                                  \
         if (ladder_e_ != ladder_a_) {                                               \
             ladder_report_int(__LINE__, #actual, ladder_e_, ladder_a_);             \
+            return;                                                                 \
+        }                                                                           \
+    } while (0)
+
+/* Like ASSERT_EQ_INT, but shows the values in octal: for file modes. */
+#define ASSERT_EQ_OCT(expected, actual)                                             \
+    do {                                                                            \
+        long long ladder_e_ = (long long)(expected);                                \
+        long long ladder_a_ = (long long)(actual);                                  \
+        if (ladder_e_ != ladder_a_) {                                               \
+            ladder_report_oct(__LINE__, #actual, ladder_e_, ladder_a_);             \
             return;                                                                 \
         }                                                                           \
     } while (0)
@@ -417,7 +529,7 @@ LADDER_FN void ladder_report_errno(int line, const char *expr, int expected_err,
         size_t ladder_al_ = (size_t)(actual_len);                                   \
         if (ladder_el_ != ladder_al_ || memcmp(ladder_e_, ladder_a_, ladder_el_)) { \
             ladder_report_mem(__LINE__, #actual, "mem", ladder_e_, ladder_el_,      \
-                              ladder_a_, ladder_al_);                               \
+                              ladder_a_, ladder_al_, 0);                            \
             return;                                                                 \
         }                                                                           \
     } while (0)
@@ -465,11 +577,14 @@ LADDER_FN void ladder_report_errno(int line, const char *expr, int expected_err,
     do {                                                                            \
         size_t ladder_len_ = 0;                                                     \
         const char *ladder_e_ = (expected);                                         \
-        char *ladder_c_ = ladder_read_file((path), &ladder_len_);                   \
+        char *ladder_c_;                                                            \
+        errno = 0;                                                                  \
+        ladder_c_ = ladder_read_file((path), &ladder_len_);                         \
         if (ladder_c_ == NULL || ladder_len_ != strlen(ladder_e_) ||                \
             memcmp(ladder_c_, ladder_e_, ladder_len_)) {                            \
             ladder_report_mem(__LINE__, "contents of " #path, "file", ladder_e_,    \
-                              strlen(ladder_e_), ladder_c_, ladder_len_);           \
+                              strlen(ladder_e_), ladder_c_, ladder_len_,            \
+                              ladder_c_ == NULL ? errno : 0);                       \
             free(ladder_c_);                                                        \
             return;                                                                 \
         }                                                                           \
@@ -504,20 +619,20 @@ LADDER_FN void ladder_open_fds(unsigned char *bits) {
 
 LADDER_FN void ladder_warn(const char *what, const char *detail) {
     if (ladder_is_machine()) {
-        printf("@@LADDER" LADDER_US "WARN" LADDER_US "%s" LADDER_US "%s" LADDER_US, ladder_id,
+        fprintf(LADDER_OUT, "@@LADDER" LADDER_US "WARN" LADDER_US "%s" LADDER_US "%s" LADDER_US, ladder_id,
                what);
-        ladder_put_field(stdout, detail);
-        putchar('\n');
+        ladder_put_field(LADDER_OUT, detail);
+        fputc('\n', LADDER_OUT);
     } else if (strcmp(what, "fd-leak") == 0) {
-        printf("    warning: file descriptor %s was left open\n", detail);
+        fprintf(LADDER_OUT, "    warning: file descriptor %s was left open\n", detail);
     } else if (strcmp(what, "zombie") == 0) {
-        printf("    warning: child process %s exited but was never waited for (zombie)\n",
+        fprintf(LADDER_OUT, "    warning: child process %s exited but was never waited for (zombie)\n",
                detail);
     } else {
-        printf("    warning: child process %s was still running when the test ended\n",
+        fprintf(LADDER_OUT, "    warning: child process %s was still running when the test ended\n",
                detail);
     }
-    fflush(stdout);
+    fflush(LADDER_OUT);
 }
 
 LADDER_FN void ladder_check_leaks(const unsigned char *before) {
@@ -590,6 +705,26 @@ LADDER_FN double ladder_now(void) {
     return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
 }
 
+/* In the child: a private, close-on-exec copy of stdout for harness
+ * records, placed at a high descriptor number so it does not disturb
+ * tests that look at the lowest free descriptor. */
+LADDER_FN void ladder_open_private_out(void) {
+    int fd = fcntl(1, F_DUPFD_CLOEXEC, 100);
+    if (fd < 0) {
+        fd = fcntl(1, F_DUPFD_CLOEXEC, 3);
+    }
+    if (fd >= 0) {
+        ladder_out = fdopen(fd, "w");
+        if (ladder_out == NULL) {
+            close(fd);
+        }
+    }
+}
+
+LADDER_FN void ladder_human_result(const char *tag, const char *description) {
+    printf("[ %-8s ] %s\n", tag, description);
+}
+
 LADDER_FN void ladder_run(const char *id, const char *description, void (*test)(void)) {
     const char *only = getenv("LADDER_ONLY");
     const char *tmo = getenv("LADDER_TIMEOUT");
@@ -600,6 +735,7 @@ LADDER_FN void ladder_run(const char *id, const char *description, void (*test)(
     int status = 0;
     double start;
     int finished = 0;
+    int outcome;
 
     if (only != NULL && strcmp(only, id) != 0) {
         return;
@@ -610,6 +746,18 @@ LADDER_FN void ladder_run(const char *id, const char *description, void (*test)(
     if (timeout <= 0) {
         timeout = 5.0;
     }
+    /* The child records here whether it finished the test (pass or fail).
+     * If the code under test ends the process early, e.g. with exit(0),
+     * the outcome stays NONE and the test fails. */
+    if (ladder_outcome == NULL) {
+        void *m = mmap(NULL, sizeof(int), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+        if (m == MAP_FAILED) {
+            perror("ladder: mmap");
+            exit(3);
+        }
+        ladder_outcome = (volatile int *)m;
+    }
+    *ladder_outcome = LADDER_OUTCOME_NONE;
     snprintf(dir, sizeof dir, "%s/ladder-XXXXXX", base != NULL ? base : "/tmp");
     if (mkdtemp(dir) == NULL) {
         perror("ladder: mkdtemp");
@@ -621,7 +769,7 @@ LADDER_FN void ladder_run(const char *id, const char *description, void (*test)(
         ladder_put_field(stdout, description);
         putchar('\n');
     } else {
-        printf("%s ... ", description);
+        ladder_human_result("RUN", description);
     }
     fflush(stdout);
     fflush(stderr);
@@ -639,22 +787,27 @@ LADDER_FN void ladder_run(const char *id, const char *description, void (*test)(
         }
         ladder_id = id;
         ladder_failed_here = 0;
-        if (!ladder_is_machine()) {
-            putchar('\n');
-        }
+        ladder_test_pid = getpid();
+        ladder_open_private_out();
         ladder_open_fds(fds_before);
         test();
-        fflush(stdout);
-        ladder_check_children();
-        ladder_check_leaks(fds_before);
-        if (!ladder_failed_here) {
-            if (ladder_is_machine()) {
-                printf("@@LADDER" LADDER_US "PASS" LADDER_US "%s\n", id);
-            } else {
-                printf("    ok\n");
-            }
+        if (getpid() != ladder_test_pid) {
+            /* A process the code under test forked returned into the test
+             * instead of exiting. Leave quietly: the test process reports. */
+            _exit(0);
         }
-        fflush(stdout);
+        /* Flush whatever the code under test printed. fflush(NULL) only
+         * touches streams that are still open, so it is safe even if the
+         * code under test closed stdout. */
+        fflush(NULL);
+        if (!ladder_failed_here) {
+            /* Only report leaks of a test that otherwise passed: a failed
+             * assertion leaves the test's own descriptors open. */
+            ladder_check_children();
+            ladder_check_leaks(fds_before);
+        }
+        fflush(NULL);
+        *ladder_outcome = ladder_failed_here ? LADDER_OUTCOME_FAIL : LADDER_OUTCOME_PASS;
         _exit(ladder_failed_here ? 1 : 0);
     }
 
@@ -674,9 +827,10 @@ LADDER_FN void ladder_run(const char *id, const char *description, void (*test)(
                 printf("@@LADDER" LADDER_US "TIMEOUT" LADDER_US "%s" LADDER_US "%g\n", id,
                        timeout);
             } else {
-                printf("    FAILED: still running after %g seconds (infinite loop? "
-                       "blocked on read() or wait()?)\n",
+                printf("    still running after %g seconds (an infinite loop? blocked in read() "
+                       "or wait()?)\n",
                        timeout);
+                ladder_human_result("TIMEOUT", description);
             }
             fflush(stdout);
             ++ladder_failed;
@@ -688,6 +842,7 @@ LADDER_FN void ladder_run(const char *id, const char *description, void (*test)(
         }
     }
     kill(-pid, SIGKILL); /* anything the test left running in its group */
+    outcome = *ladder_outcome;
 
     if (WIFSIGNALED(status)) {
         int sig = WTERMSIG(status);
@@ -695,24 +850,41 @@ LADDER_FN void ladder_run(const char *id, const char *description, void (*test)(
             printf("@@LADDER" LADDER_US "CRASH" LADDER_US "%s" LADDER_US "%d" LADDER_US "%s\n",
                    id, sig, ladder_signal_name(sig));
         } else {
-            printf("    FAILED: the test process was killed by %s\n", ladder_signal_name(sig));
+            printf("    the test process was killed by %s\n", ladder_signal_name(sig));
+            ladder_human_result("CRASHED", description);
         }
-        fflush(stdout);
         ++ladder_failed;
-    } else if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
-        ++ladder_passed;
-    } else {
-        if (!ladder_is_machine() && WIFEXITED(status) && WEXITSTATUS(status) != 1) {
-            printf("    FAILED: the code under test called exit(%d)\n", WEXITSTATUS(status));
+    } else if (outcome == LADDER_OUTCOME_PASS && WIFEXITED(status) && WEXITSTATUS(status) == 0) {
+        if (ladder_is_machine()) {
+            printf("@@LADDER" LADDER_US "PASS" LADDER_US "%s\n", id);
+        } else {
+            ladder_human_result("OK", description);
         }
-        if (ladder_is_machine() && WIFEXITED(status) && WEXITSTATUS(status) != 1) {
+        ++ladder_passed;
+    } else if (outcome == LADDER_OUTCOME_FAIL) {
+        /* The failure was already reported by the assertion. */
+        if (!ladder_is_machine()) {
+            ladder_human_result("FAILED", description);
+        }
+        ++ladder_failed;
+    } else {
+        /* The process ended before the test finished: the code under test
+         * called exit() or _exit() (or the harness could not set up). */
+        int code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+        if (ladder_is_machine()) {
             printf("@@LADDER" LADDER_US "FAIL" LADDER_US "%s" LADDER_US "0" LADDER_US
                    "exit" LADDER_US "exit()" LADDER_US "return" LADDER_US "exit(%d)\n",
-                   id, WEXITSTATUS(status));
+                   id, code);
+        } else {
+            printf("    the test process ended with status %d before the test finished\n"
+                   "    (did the code under test call exit() or _exit()? with make sanitize,\n"
+                   "    look for a sanitizer report above)\n",
+                   code);
+            ladder_human_result("FAILED", description);
         }
-        fflush(stdout);
         ++ladder_failed;
     }
+    fflush(stdout);
     ladder_rm_tree(dir);
 }
 
@@ -724,6 +896,9 @@ LADDER_FN int ladder_done(void) {
                ladder_failed);
     } else {
         printf("\n%d passed, %d failed\n", ladder_passed, ladder_failed);
+        if (ladder_failed == 0 && ladder_passed > 0) {
+            printf("All tests passed. Well done!\n");
+        }
     }
     fflush(stdout);
     return ladder_failed == 0 ? 0 : 1;

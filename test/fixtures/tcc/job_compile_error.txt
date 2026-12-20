@@ -1,0 +1,5 @@
+@@COMPILE
+copy_file.c:8: warning: implicit declaration of function 'open'
+copy_file.c:8: error: 'O_RDONLY' undeclared
+@@COMPILED 1
+

@@ -1,0 +1,1 @@
+struct_expected.c:2: error: struct or union expected

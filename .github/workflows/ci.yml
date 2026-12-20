@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - name: JavaScript unit tests
+        run: npm test
+      - name: Build the site (strict)
+        run: npm run build -- --strict
+      - name: Reference solutions and stubs (gcc + sanitizers)
+        run: python3 tools/check_exercises.py
+      - name: All exercises in the browser's wasm Linux (headless)
+        run: node tools/vm_smoke.mjs --all

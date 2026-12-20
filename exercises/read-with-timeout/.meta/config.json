@@ -1,0 +1,15 @@
+{
+  "slug": "read-with-timeout",
+  "title": "Read With a Timeout",
+  "unit": "signals",
+  "difficulty": 2,
+  "concepts": ["poll()", "timeouts", "EINTR", "CLOCK_MONOTONIC", "end of file", "ETIMEDOUT"],
+  "syscalls": ["poll", "read", "clock_gettime"],
+  "files": {
+    "solution": "read_with_timeout.c",
+    "header": "read_with_timeout.h",
+    "test": "test_read_with_timeout.c",
+    "example": ".meta/example.c"
+  },
+  "timeout_seconds": 30
+}

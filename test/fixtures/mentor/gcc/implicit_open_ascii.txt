@@ -1,0 +1,4 @@
+implicit_open.c: In function 'copy_file':
+implicit_open.c:4:14: error: implicit declaration of function 'open' [-Wimplicit-function-declaration]
+    4 |     int in = open(src, 0);
+      |              ^~~~

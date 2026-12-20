@@ -1,0 +1,15 @@
+{
+  "slug": "file-offsets",
+  "title": "Fixed-Size Records",
+  "unit": "file-io",
+  "difficulty": 2,
+  "concepts": ["file offsets", "lseek()", "pread()", "pwrite()", "file holes", "ESPIPE"],
+  "syscalls": ["lseek", "pread", "pwrite"],
+  "files": {
+    "solution": "file_offsets.c",
+    "header": "file_offsets.h",
+    "test": "test_file_offsets.c",
+    "example": ".meta/example.c"
+  },
+  "timeout_seconds": 10
+}

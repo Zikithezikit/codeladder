@@ -1,0 +1,4 @@
+missing_return.c: In function ‘f’:
+missing_return.c:3:1: warning: control reaches end of non-void function [-Wreturn-type]
+    3 | }
+      | ^

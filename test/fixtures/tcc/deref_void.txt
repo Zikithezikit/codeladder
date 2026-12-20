@@ -1,0 +1,1 @@
+deref_void.c:2: error: cannot convert 'void' to 'int'

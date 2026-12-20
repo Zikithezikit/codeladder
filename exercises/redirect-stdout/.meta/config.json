@@ -1,0 +1,15 @@
+{
+  "slug": "redirect-stdout",
+  "title": "Redirect Standard Output",
+  "unit": "robust-io",
+  "difficulty": 2,
+  "concepts": ["standard descriptors 0, 1, 2", "dup()", "dup2()", "stdio buffering", "fflush()", "descriptor leaks"],
+  "syscalls": ["open", "dup", "dup2", "close"],
+  "files": {
+    "solution": "redirect_stdout.c",
+    "header": "redirect_stdout.h",
+    "test": "test_redirect_stdout.c",
+    "example": ".meta/example.c"
+  },
+  "timeout_seconds": 10
+}

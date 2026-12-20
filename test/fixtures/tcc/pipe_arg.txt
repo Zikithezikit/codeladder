@@ -1,0 +1,2 @@
+pipe_arg.c:4: warning: assignment makes pointer from integer without a cast
+pipe_arg.c:4: warning: cast between pointer and integer of different size

@@ -1,0 +1,4 @@
+return_ptr_from_int.c:2: warning: assignment makes pointer from integer without a cast
+return_ptr_from_int.c:2: warning: cast between pointer and integer of different size
+return_ptr_from_int.c:5: warning: assignment makes integer from pointer without a cast
+return_ptr_from_int.c:5: warning: cast between pointer and integer of different size

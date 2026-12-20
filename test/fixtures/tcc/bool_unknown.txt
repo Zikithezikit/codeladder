@@ -1,0 +1,2 @@
+bool_unknown.c:1: warning: type defaults to int
+bool_unknown.c:1: error: ';' expected (got 'f')

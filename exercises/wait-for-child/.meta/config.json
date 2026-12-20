@@ -1,0 +1,15 @@
+{
+  "slug": "wait-for-child",
+  "title": "Wait for a Child",
+  "unit": "processes",
+  "difficulty": 2,
+  "concepts": ["waitpid()", "WIFEXITED", "WEXITSTATUS", "WNOHANG", "zombies", "ECHILD", "EINTR"],
+  "syscalls": ["waitpid"],
+  "files": {
+    "solution": "wait_for_child.c",
+    "header": "wait_for_child.h",
+    "test": "test_wait_for_child.c",
+    "example": ".meta/example.c"
+  },
+  "timeout_seconds": 20
+}

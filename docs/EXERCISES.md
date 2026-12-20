@@ -38,6 +38,8 @@ exercises/<slug>/
 
 - `unit`: the unit id from `exercises/units.json`; order inside a unit
   comes from that file.
+- `syscalls`: the functions the student calls, by their man-page names
+  (`opendir`, `execvp`), not the kernel calls underneath (`getdents64`).
 - `difficulty`: 1 (easy) to 3 (hard).
 - `timeout_seconds`: wall-clock limit for the whole test run in the
   browser guest (which is ~10-30x slower than a laptop). Per test the
@@ -70,7 +72,7 @@ exercises/<slug>/
 - Each test runs in its own process, in a fresh empty temporary directory
   that is the current directory. Create input files there with
   `ladder_write_file`; read results with `ladder_read_file`.
-- Assertions: `ASSERT_EQ_INT`, `ASSERT_TRUE`, `ASSERT_FALSE`,
+- Assertions: `ASSERT_EQ_INT`, `ASSERT_EQ_OCT` (shown in octal: use it for file modes), `ASSERT_TRUE`, `ASSERT_FALSE`,
   `ASSERT_EQ_STR`, `ASSERT_EQ_MEM`, `ASSERT_NULL`, `ASSERT_NOT_NULL`,
   `ASSERT_SYSCALL(call)` (must not return -1; reports errno by name),
   `ASSERT_ERRNO(call, ENOENT)` (must return -1 with that errno),
@@ -129,3 +131,50 @@ in backticks.
 python3 tools/check_exercises.py <slug>            # host gcc + sanitizers
 python3 tools/check_exercises.py --guest <slug>    # also the browser's RISC-V guest
 ```
+
+The checker runs the reference solution and the untouched stub on the
+host and (with `--guest`) in the guest. The stub must compile, finish,
+fail at least one test, and make no test hang.
+
+## Pitfalls we learned the hard way
+
+The guest:
+- Jobs run as user `student` (uid 1000), never root, with `ulimit -u 64`
+  (so a test can make `fork` fail with `RLIMIT_NPROC`; skip such tests
+  when `geteuid() == 0`), `-v 262144` and `-f 16384` (files above 8 MiB
+  fail). stderr is merged into stdout. One CPU: races are almost never
+  observed, so correctness must not depend on seeing one.
+- Linux 4.15 restarts `fork()` when any signal arrives while it copies
+  the process. A periodic timer or a signal loop started before the code
+  under test forks can livelock in the slow browser guest. Make the first
+  signal come well after the fork.
+- The browser guest can stall for a moment. Avoid tight wall-clock upper
+  bounds; lower bounds are safe.
+
+The harness:
+- `ASSERT_SYSCALL` and `ASSERT_ERRNO` set `errno` to 0 and then evaluate
+  their argument: put the call inside the macro, not a saved result.
+- fd-leak and zombie warnings never fail a test (and are only shown for
+  tests that otherwise passed). If the lesson is "close what you open"
+  or "reap your children", assert it explicitly, e.g. compare the lowest
+  free descriptor before and after (`dup(0)` then `close`), or count
+  `/proc/self/fd` entries.
+- A failed assertion returns from the test function immediately, so
+  close test-owned descriptors before asserting when you can.
+
+Writing tests that catch real bugs:
+- Write a few plausible wrong solutions and check the tests catch them
+  (a missing `O_TRUNC`, a forgotten `close` of a pipe end, `exit` instead
+  of `_exit` in a child, following symlinks, a wrong errno, an off-by-one
+  at a buffer boundary).
+- `exit` vs `_exit` in a child is only observable with a pending stdio
+  buffer: `fopen` + `fputs` without flushing before the fork, then check
+  that the text was written exactly once.
+- Fresh `malloc` memory is often zeroed, so a missing `'\0'` can pass.
+  Dirty the heap first (allocate, fill, free) to catch it.
+- Some hosts (uutils coreutils) raise a pipe to 1 MiB in `cat`, so
+  "reads until EOF" tests should produce data with a shell `printf` loop
+  rather than `cat bigfile`.
+- `strerror` text differs between glibc and musl: compare with
+  `strerror()` itself or with errno values, never with literal messages.
+

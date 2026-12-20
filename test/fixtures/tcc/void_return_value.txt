@@ -1,0 +1,2 @@
+void_return_value.c:2: warning: void function returns a value
+void_return_value.c:5: warning: 'return' with no value

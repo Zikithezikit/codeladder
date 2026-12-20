@@ -1,0 +1,15 @@
+{
+  "slug": "pipeline",
+  "title": "Build a Pipeline",
+  "unit": "ipc",
+  "difficulty": 3,
+  "concepts": ["pipe()", "dup2()", "fork() and exec", "closing every unused pipe end", "SIGPIPE", "exit status of a pipeline"],
+  "syscalls": ["pipe", "fork", "dup2", "execvp", "close", "waitpid", "_exit"],
+  "files": {
+    "solution": "pipeline.c",
+    "header": "pipeline.h",
+    "test": "test_pipeline.c",
+    "example": ".meta/example.c"
+  },
+  "timeout_seconds": 30
+}

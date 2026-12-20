@@ -1,0 +1,4 @@
+# busybox init: set up the system, then run the agent on the console.
+::sysinit:/etc/codeladder/rc
+hvc0::respawn:/etc/codeladder/agent
+::ctrlaltdel:/sbin/reboot

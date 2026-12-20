@@ -1,0 +1,1 @@
+identifier_expected.c:1: error: invalid number

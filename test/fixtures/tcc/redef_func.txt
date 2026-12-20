@@ -1,0 +1,1 @@
+redef_func.c:2: error: redefinition of 'f'

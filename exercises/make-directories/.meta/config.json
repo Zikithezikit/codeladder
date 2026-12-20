@@ -1,0 +1,15 @@
+{
+  "slug": "make-directories",
+  "title": "Make Directories",
+  "unit": "filesystem",
+  "difficulty": 2,
+  "concepts": ["mkdir()", "umask", "EEXIST", "ENOTDIR", "path components"],
+  "syscalls": ["mkdir", "stat"],
+  "files": {
+    "solution": "make_directories.c",
+    "header": "make_directories.h",
+    "test": "test_make_directories.c",
+    "example": ".meta/example.c"
+  },
+  "timeout_seconds": 10
+}

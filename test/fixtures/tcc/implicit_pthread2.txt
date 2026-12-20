@@ -1,0 +1,2 @@
+implicit_pthread2.c:5: warning: implicit declaration of function 'pthread_create'
+implicit_pthread2.c:6: warning: implicit declaration of function 'pthread_join'

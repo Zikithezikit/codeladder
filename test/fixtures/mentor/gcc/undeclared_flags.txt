@@ -1,0 +1,16 @@
+undeclared_flags.c: In function ‘f’:
+undeclared_flags.c:4:17: error: ‘O_RDONLY’ undeclared (first use in this function)
+    4 |     int flags = O_RDONLY;
+      |                 ^~~~~~~~
+undeclared_flags.c:4:17: note: each undeclared identifier is reported only once for each function it appears in
+undeclared_flags.c: In function ‘g’:
+undeclared_flags.c:9:20: error: ‘errno’ undeclared (first use in this function)
+    9 |     if (r == -1 && errno == EINTR) return 1;
+      |                    ^~~~~
+undeclared_flags.c:2:1: note: ‘errno’ is defined in header ‘<errno.h>’; this is probably fixable by adding ‘#include <errno.h>’
+    1 | #include <unistd.h>
+  +++ |+#include <errno.h>
+    2 | 
+undeclared_flags.c:9:29: error: ‘EINTR’ undeclared (first use in this function)
+    9 |     if (r == -1 && errno == EINTR) return 1;
+      |                             ^~~~~

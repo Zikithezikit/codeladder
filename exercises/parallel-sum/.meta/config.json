@@ -1,0 +1,15 @@
+{
+  "slug": "parallel-sum",
+  "title": "Sum an Array with Threads",
+  "unit": "threads",
+  "difficulty": 2,
+  "concepts": ["pthread_create()", "pthread_join()", "passing arguments to a thread", "splitting work", "error numbers from pthread functions"],
+  "syscalls": ["clone", "futex"],
+  "files": {
+    "solution": "parallel_sum.c",
+    "header": "parallel_sum.h",
+    "test": "test_parallel_sum.c",
+    "example": ".meta/example.c"
+  },
+  "timeout_seconds": 20
+}

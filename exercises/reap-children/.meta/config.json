@@ -1,0 +1,15 @@
+{
+  "slug": "reap-children",
+  "title": "Reap Children",
+  "unit": "processes",
+  "difficulty": 3,
+  "concepts": ["fork()", "waitpid(-1)", "zombies", "parallel processes", "function pointers", "EAGAIN"],
+  "syscalls": ["fork", "waitpid", "_exit"],
+  "files": {
+    "solution": "reap_children.c",
+    "header": "reap_children.h",
+    "test": "test_reap_children.c",
+    "example": ".meta/example.c"
+  },
+  "timeout_seconds": 20
+}

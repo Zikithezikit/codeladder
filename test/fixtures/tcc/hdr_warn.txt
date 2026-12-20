@@ -1,0 +1,2 @@
+In file included from hdr_warn.c:1:
+hdr_warn.h:1: warning: assignment makes pointer from integer without a cast

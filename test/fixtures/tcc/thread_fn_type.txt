@@ -1,0 +1,1 @@
+thread_fn_type.c:5: warning: assignment from incompatible pointer type

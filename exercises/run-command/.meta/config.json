@@ -1,0 +1,15 @@
+{
+  "slug": "run-command",
+  "title": "Run a Command",
+  "unit": "processes",
+  "difficulty": 2,
+  "concepts": ["fork()", "execvp()", "waitpid()", "PATH search", "exit status 127", "_exit()", "EINTR"],
+  "syscalls": ["fork", "execve", "waitpid", "_exit"],
+  "files": {
+    "solution": "run_command.c",
+    "header": "run_command.h",
+    "test": "test_run_command.c",
+    "example": ".meta/example.c"
+  },
+  "timeout_seconds": 20
+}

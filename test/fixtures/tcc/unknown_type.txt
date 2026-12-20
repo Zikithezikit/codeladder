@@ -1,0 +1,1 @@
+unknown_type.c:2: error: 'pid_t' undeclared

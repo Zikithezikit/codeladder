@@ -1,0 +1,1 @@
+stat_macros.c:3: warning: implicit declaration of function 'S_ISDIR'

@@ -1,0 +1,1 @@
+wrong_handler.c:7: warning: assignment from incompatible pointer type

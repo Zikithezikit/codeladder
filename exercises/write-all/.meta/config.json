@@ -1,0 +1,15 @@
+{
+  "slug": "write-all",
+  "title": "Write It All",
+  "unit": "robust-io",
+  "difficulty": 2,
+  "concepts": ["partial writes", "short reads", "EINTR", "end of file", "EPIPE", "EFBIG"],
+  "syscalls": ["read", "write"],
+  "files": {
+    "solution": "write_all.c",
+    "header": "write_all.h",
+    "test": "test_write_all.c",
+    "example": ".meta/example.c"
+  },
+  "timeout_seconds": 30
+}

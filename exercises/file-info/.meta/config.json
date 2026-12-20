@@ -1,0 +1,15 @@
+{
+  "slug": "file-info",
+  "title": "File Info",
+  "unit": "filesystem",
+  "difficulty": 1,
+  "concepts": ["stat()", "lstat()", "fstat()", "file types", "permission bits", "symbolic links", "hard links"],
+  "syscalls": ["stat", "lstat", "fstat"],
+  "files": {
+    "solution": "file_info.c",
+    "header": "file_info.h",
+    "test": "test_file_info.c",
+    "example": ".meta/example.c"
+  },
+  "timeout_seconds": 10
+}

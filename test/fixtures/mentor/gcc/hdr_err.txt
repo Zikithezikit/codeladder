@@ -1,0 +1,10 @@
+hdr_err.c: In function ‘broken’:
+hdr_err.c:3:13: error: expected ‘=’, ‘,’, ‘;’, ‘asm’ or ‘__attribute__’ before ‘{’ token
+    3 | int f(void) { return 0; }
+      |             ^
+In file included from hdr_err.c:2:
+hdr_bad.h:3:5: error: old-style parameter declarations in prototyped function definition
+    3 | int broken(void) int x;
+      |     ^~~~~~
+hdr_err.c:4: error: expected ‘{’ at end of input
+hdr_err.c:4: warning: control reaches end of non-void function [-Wreturn-type]

@@ -1,0 +1,108 @@
+// Tests for the UI's pure text helpers (src/ui/format.js) and the console
+// sanitizer of the terminal view.
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+
+import {
+  downloadUrl,
+  failureText,
+  formatBytes,
+  localCommand,
+  parseRoute,
+  siteBase,
+  summaryText,
+  tidyPath,
+  vmStatusText,
+  warningText,
+} from '../src/ui/format.js';
+
+/** Segments -> plain text, with code in backticks. */
+const flat = (segments) => segments.map((s) => (typeof s === 'string' ? s : `\`${s.code}\``)).join('');
+
+describe('routes', () => {
+  test('known routes', () => {
+    assert.deepEqual(parseRoute(''), { name: 'home' });
+    assert.deepEqual(parseRoute('#/'), { name: 'home' });
+    assert.deepEqual(parseRoute('#/ex/copy-file'), { name: 'exercise', slug: 'copy-file' });
+    assert.deepEqual(parseRoute('#/ex/copy-file/'), { name: 'exercise', slug: 'copy-file' });
+    assert.deepEqual(parseRoute('#/about'), { name: 'about' });
+    assert.deepEqual(parseRoute('#/local'), { name: 'local' });
+  });
+  test('anything else is not found', () => {
+    for (const hash of ['#/ex/', '#/ex/Copy_File', '#/ex/a/b', '#/ex/%E0%A4%A', '#/nope', '#/about/x']) {
+      assert.equal(parseRoute(hash).name, 'not-found', hash);
+    }
+  });
+});
+
+describe('work locally', () => {
+  test('the command uses the page origin, or the production site', () => {
+    assert.equal(localCommand('copy-file', 'https://codeladder.pages.dev'),
+      'curl -fsSL https://codeladder.pages.dev/dl/copy-file.tar.gz | tar xz && cd copy-file && make test');
+    assert.equal(siteBase('http://localhost:8788/#/ex/copy-file'), 'http://localhost:8788');
+    assert.equal(siteBase('https://preview.codeladder.pages.dev/'), 'https://preview.codeladder.pages.dev');
+    assert.equal(siteBase('https://example.org/sub/index.html'), 'https://example.org/sub');
+    assert.equal(siteBase('file:///home/x/index.html'), 'https://codeladder.pages.dev');
+    assert.equal(downloadUrl('read-file', 'http://localhost:8788'), 'http://localhost:8788/dl/read-file.tar.gz');
+  });
+});
+
+describe('VM chip', () => {
+  test('texts', () => {
+    assert.equal(vmStatusText('idle'), 'Linux: not started');
+    assert.equal(vmStatusText('loading', { seconds: 1.04 }), 'Linux: starting... 1.0 s');
+    assert.equal(vmStatusText('loading', { loadedBytes: 3 * 1024 * 1024, seconds: 2 }), 'Linux: downloading 3.0 MB... 2.0 s');
+    assert.equal(vmStatusText('booting', { seconds: 2.1 }), 'Linux: booting... 2.1 s');
+    assert.equal(vmStatusText('ready'), 'Linux: ready');
+    assert.equal(vmStatusText('busy'), 'Linux: running tests...');
+    assert.match(vmStatusText('crashed'), /restarts/);
+    assert.equal(formatBytes(500), '500 B');
+    assert.equal(formatBytes(2048), '2 KB');
+  });
+});
+
+describe('summaries', () => {
+  test('per status', () => {
+    assert.equal(summaryText({ status: 'passed', summary: { passed: 9, total: 9 } }).text, 'All 9 tests passed. Well done!');
+    assert.match(summaryText({ status: 'passed', summary: { passed: 2, total: 2 }, tests: [{ warnings: [{}] }, { warnings: [] }] }).text,
+      /^All 2 tests passed, but one test left resources behind/);
+    assert.deepEqual(summaryText({ status: 'failed', summary: { passed: 3, total: 9 } }), { kind: 'fail', text: '3 of 9 tests passed.' });
+    assert.match(summaryText({ status: 'compile-error', summary: {} }).text, /did not compile/);
+    assert.match(summaryText({ status: 'timeout', summary: { passed: 1, total: 9 } }, { timeoutSeconds: 10 }).text, /after 10 seconds/);
+    assert.equal(summaryText({ status: 'crashed', error: 'Linux stopped responding and was restarted.', summary: {} }).kind, 'error');
+    assert.equal(summaryText({ status: 'internal-error' }).kind, 'error');
+  });
+});
+
+describe('failure explanations', () => {
+  test('stub: -1 without errno', () => {
+    const text = flat(failureText({ kind: 'syscall', expr: 'copy_file("a", "b")', expected: 'success', actual: '-1 0', errno: { expected: null, actual: '0' } }));
+    assert.match(text, /^`copy_file\("a", "b"\)` should have succeeded, but it returned `-1` without an error/);
+  });
+  test('syscall with errno', () => {
+    const text = flat(failureText({ kind: 'syscall', expr: 'f()', expected: 'success', actual: '-1 EACCES', errno: { expected: null, actual: 'EACCES' } }));
+    assert.equal(text, '`f()` should have succeeded, but it returned `-1` with errno `EACCES`.');
+  });
+  test('errno: wrong errno, no error', () => {
+    assert.equal(
+      flat(failureText({ kind: 'errno', expr: 'f()', expected: '-1 ENOENT', actual: '-1 EACCES', errno: { expected: 'ENOENT', actual: 'EACCES' } })),
+      '`f()` should have failed with `-1` and errno `ENOENT`, but it returned `-1` with errno `EACCES`.');
+    assert.equal(
+      flat(failureText({ kind: 'errno', expr: 'f()', expected: '-1 ENOENT', actual: '3', errno: { expected: 'ENOENT', actual: null } })),
+      '`f()` should have failed with `-1` and errno `ENOENT`, but it returned `3` (no error).');
+  });
+  test('exit, file, bool, null', () => {
+    assert.match(flat(failureText({ kind: 'exit', expr: 'exit()', expected: 'return', actual: 'exit(2)' })), /called `exit\(2\)`/);
+    assert.match(flat(failureText({ kind: 'exit', expr: 'exit()', expected: 'return', actual: 'the test process exited' })), /ended before the test finished/);
+    assert.match(flat(failureText({ kind: 'file', expr: 'contents of "out.txt"', expected: '"a"', actual: 'NULL' })), /no such file/);
+    assert.match(flat(failureText({ kind: 'file', expr: 'contents of "out.txt"', expected: '"a"', actual: '"b"' })), /`"out.txt"` does not hold/);
+    assert.equal(flat(failureText({ kind: 'bool', expr: 'x > 0', expected: 'true', actual: 'false' })), 'Expected `x > 0` to be true, but it was false.');
+    assert.match(flat(failureText({ kind: 'notnull', expr: 'p', expected: 'not NULL', actual: 'NULL' })), /valid pointer/);
+  });
+  test('warnings: paths are shown relative to the test directory', () => {
+    assert.equal(tidyPath('3 -> /work/job/tmp/ladder-MkgoNJ/in.txt'), '3 -> in.txt');
+    assert.equal(flat(warningText({ kind: 'fd-leak', detail: '3 -> /work/job/tmp/ladder-MkgoNJ/in.txt' })),
+      'File descriptor `3` was left open (`in.txt`).');
+    assert.equal(flat(warningText({ kind: 'zombie', detail: '248' })), 'Child process `248` exited but was never waited for (a zombie).');
+  });
+});
