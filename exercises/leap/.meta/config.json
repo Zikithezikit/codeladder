@@ -1,0 +1,17 @@
+{
+  "slug": "leap",
+  "module": "leap",
+  "unit": 1,
+  "order": 2,
+  "title_he": "שנה מעוברת",
+  "title_en": "Leap",
+  "difficulty": 1,
+  "concepts_he": ["תנאים (if)", "אופרטורים לוגיים (&&, ||)", "שארית (%)"],
+  "properties": {
+    "leapYear": {
+      "function": "leap_year",
+      "args": [{"key": "year", "type": "int"}],
+      "returns": {"type": "bool"}
+    }
+  }
+}

@@ -1,0 +1,65 @@
+name: Build in-browser C compiler
+
+# Builds xcc (https://github.com/tyfkda/xcc, MIT) at the commit pinned in
+# tools/xcc.sha, compiles the compiler itself to WebAssembly, and commits
+# the result to vendor/xcc. The site and CI both use that build.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - tools/xcc.sha
+      - tools/pack_xcc.mjs
+      - .github/workflows/build-xcc.yml
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install llvm-ar
+        run: sudo apt-get update && sudo apt-get install -y llvm
+
+      - name: Fetch xcc
+        run: |
+          git clone https://github.com/tyfkda/xcc.git xcc-src
+          git -C xcc-src checkout "$(cat tools/xcc.sha)"
+
+      - name: Build wcc and its libc
+        working-directory: xcc-src
+        run: make -j"$(nproc)" wcc
+
+      - name: Self-host wcc to cc.wasm
+        working-directory: xcc-src
+        run: make wcc-gen2 && ls -la cc.wasm lib/
+
+      - name: Pack into vendor/xcc
+        run: node tools/pack_xcc.mjs xcc-src vendor/xcc "$(cat tools/xcc.sha)"
+
+      - name: Smoke test
+        run: |
+          mkdir -p /tmp/smoke
+          printf '#include <stdio.h>\nint main(void) { printf("hello %%d\\n", 6 * 7); return 0; }\n' > /tmp/smoke/hello.c
+          node tools/run_xcc.mjs /tmp/smoke/hello.c | tee /tmp/smoke/out.txt
+          grep -q "hello 42" /tmp/smoke/out.txt
+
+      - name: Commit vendored build
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add vendor/xcc
+          if git diff --cached --quiet; then
+            echo "vendor/xcc is up to date"
+          else
+            git commit -m "Update vendored xcc build ($(cut -c1-7 tools/xcc.sha))"
+            git push
+          fi

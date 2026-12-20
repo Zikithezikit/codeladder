@@ -1,0 +1,35 @@
+{
+  "track": "c",
+  "units": [
+    {
+      "id": "basics",
+      "title_he": "יסודות: פונקציות, טיפוסים וחשבון",
+      "title_en": "Basics: functions, types and arithmetic",
+      "exercises": ["hello-world", "leap", "darts", "space-age", "grains"]
+    },
+    {
+      "id": "loops",
+      "title_he": "לולאות ותנאים",
+      "title_en": "Loops and conditions",
+      "exercises": ["raindrops", "collatz-conjecture", "difference-of-squares", "armstrong-numbers", "eliuds-eggs", "perfect-numbers"]
+    },
+    {
+      "id": "arrays",
+      "title_he": "מערכים",
+      "title_en": "Arrays",
+      "exercises": ["sum-of-multiples", "binary-search", "sieve", "prime-factors"]
+    },
+    {
+      "id": "strings",
+      "title_he": "מחרוזות",
+      "title_en": "Strings",
+      "exercises": ["reverse-string", "isogram", "pangram", "rna-transcription", "hamming", "scrabble-score", "rotational-cipher", "luhn", "acronym", "atbash-cipher"]
+    },
+    {
+      "id": "structs",
+      "title_he": "מבנים, enum ואלגוריתמים",
+      "title_en": "Structs, enums and algorithms",
+      "exercises": ["resistor-color", "triangle", "queen-attack", "roman-numerals", "isbn-verifier"]
+    }
+  ]
+}
