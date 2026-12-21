@@ -429,14 +429,16 @@ programming:
   with the `CLFILE` that `WATCH` sends first, and is handled like any
   other change. If the editor's text differs from the remembered one
   (saved by another tab), the page waits for that first `CLFILE` before
-  writing: if the guest still has the remembered text, the editor's text
-  is written; if the guest's changed too, the editor's text is written
+  writing: if the guest still has the remembered text, or a text a page
+  wrote, the editor's text is written; if the guest's changed too, the editor's text is written
   with the conflict notice; with no `CLFILE` within 2 s (no file), it is
   written. After a reboot the
   terminal says "Linux was restarted: programs stopped and files made in
   the terminal are gone. Your solution was written back." An editor change
   is written to the guest 500 ms after typing stops. A `CLFILE` equal to a
-  text the page wrote is its own write coming back; any other is a change
+  text the page wrote is its own write coming back (a page left with a
+  write still waiting, behind a job, hands it on to the next visit, so its
+  late `CLFILE` is not taken for a change); any other is a change
   in the guest: the editor takes it (saved like typing) unless it has an
   edit not yet written, in which case the editor's text is written back
   with a notice; a file over 200 000 bytes or not UTF-8 text leaves the

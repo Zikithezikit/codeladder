@@ -469,6 +469,57 @@ describe('revisiting an exercise', () => {
     assert.equal(vm.puts.length, 1);
   });
 
+  /** A first visit that leaves with an edit whose write is held (a job holds the guest). */
+  async function leaveWithAHeldWrite(vm, known, edit) {
+    const first = setup({ vm, text: known });
+    await writeFolder(vm, first.sync, known);
+    const held = [];
+    vm.putResult = () => new Promise((resolve) => { held.push(resolve); });
+    first.type(edit);
+    first.sync.dispose(); // writes the edit; its PUT waits
+    return held;
+  }
+
+  test("the last visit's write coming back late is not a change made in the terminal", async () => {
+    const vm = fakeVm();
+    const held = await leaveWithAHeldWrite(vm, 'int t;\n', 'int e1;\n');
+    const again = setup({ vm, text: 'int e1;\n' });
+    again.type('int e2;\n');
+    again.guest('int t;\n'); // the report on WATCH: the old write has not run yet
+    assert.deepEqual(vm.puts.at(-1).files, { 'copy_file.c': 'int e2;\n' });
+    again.guest('int e1;\n'); // the old write runs
+    again.guest('int e2;\n'); // then the new one
+    for (const resolve of held) resolve(0);
+    await settle();
+    assert.equal(again.editor.text, 'int e2;\n');
+    assert.deepEqual(again.editor.sets, []);
+    assert.deepEqual(again.notes, []);
+    assert.deepEqual(again.quiet, []);
+    assert.deepEqual(again.guestChanges, []);
+    mock.timers.tick(5000);
+    assert.equal(vm.puts.length, 3);
+  });
+
+  test("the last visit's write as the first report: no change, and a newer edit is written", async () => {
+    const vm = fakeVm();
+    await leaveWithAHeldWrite(vm, 'int t;\n', 'int e1;\n');
+    const same = setup({ vm, text: 'int e1;\n' });
+    same.guest('int e1;\n');
+    assert.deepEqual(same.guestChanges, []);
+    assert.deepEqual(same.notes, []);
+    assert.equal(vm.puts.length, 2, 'the editor already has what the guest has');
+    same.sync.dispose();
+
+    const vm2 = fakeVm();
+    await leaveWithAHeldWrite(vm2, 'int t;\n', 'int e1;\n');
+    const typed = setup({ vm: vm2, text: 'int e1;\n' });
+    typed.type('int e2;\n');
+    typed.guest('int e1;\n');
+    assert.deepEqual(typed.guestChanges, []);
+    assert.deepEqual(typed.notes, []);
+    assert.deepEqual(vm2.puts.at(-1).files, { 'copy_file.c': 'int e2;\n' });
+  });
+
   test('the first visit after a boot writes nothing extra and says nothing', async () => {
     const vm = fakeVm();
     const old = setup({ vm, text: 'int a;\n' });

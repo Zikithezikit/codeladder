@@ -22,6 +22,11 @@
 // still has what it had, the editor's text is written; if the guest changed
 // too, both sides changed, and the editor's text is written with the
 // conflict notice. No report within reportWaitMs (no file): it is written.
+//
+// Writes whose report has not come yet are handed on to the next visit
+// (unconfirmedWrites): a page left with an edit whose PUT waits (a job holds
+// the guest) is revisited before it runs; its report is then that page's
+// write coming back, not a change made in the terminal.
 import { loadFolderFiles } from './data.js';
 import { FOLDER_FAILED_NOTE, RESTARTED_NOTE } from './shell-text.js';
 
@@ -60,6 +65,23 @@ function rememberText(vm, dir, name, text) {
   guestTexts.get(vm).set(`${dir}/${name}`, { generation: vm.generation, text });
 }
 
+const unconfirmedWrites = new WeakMap(); // vm -> Map("<dir>/<name>" -> {generation, texts})
+
+/** A closed page's writes whose report may still come; the next page takes them. */
+function takeUnconfirmed(vm, dir, name) {
+  const byFile = unconfirmedWrites.get(vm);
+  const entry = byFile?.get(`${dir}/${name}`);
+  byFile?.delete(`${dir}/${name}`);
+  return entry?.generation === vm.generation ? entry.texts : [];
+}
+
+function handOnUnconfirmed(vm, dir, name, texts) {
+  if (!unconfirmedWrites.has(vm)) unconfirmedWrites.set(vm, new Map());
+  // The array itself: a write the closed page still starts (its folder)
+  // lands in it too.
+  unconfirmedWrites.get(vm).set(`${dir}/${name}`, { generation: vm.generation, texts });
+}
+
 /**
  *   vm:      the LinuxVM (putFiles, generation)
  *   on:      (event, fn) => unsubscribe, the VM controller's on()
@@ -77,7 +99,7 @@ export function createFileSync({
 }) {
   const remembered = rememberedText(vm, dir, name);
   let known = remembered ?? getText(); // the guest's text, as far as the page knows
-  const echoes = [];     // texts the page wrote, oldest first
+  const echoes = takeUnconfirmed(vm, dir, name); // texts written, oldest first, not reported yet
   let latest = 0;        // counts writes and guest changes, newest last
   let timer = null;
   let disposed = false;
@@ -130,23 +152,23 @@ export function createFileSync({
   function fileChanged(change) {
     if (disposed || change?.dir !== dir || change?.name !== name) return;
     const text = decodeText(change.data);
-    if (awaitingReport) {
-      endWait();
-      // Unchanged in the guest: only the editor changed (another tab).
-      if (text === known) {
-        if (getText() !== known) write(getText());
-        return;
-      }
-      // Changed in the guest too: the rules below (a conflict, unless the
-      // two agree).
-    }
+    // The first report on a revisit: if the guest has what it had, or what a
+    // page wrote, only the editor changed (another tab), and its text is
+    // written. If the guest changed too, the rules below (a conflict, unless
+    // the two agree).
+    const waited = awaitingReport;
+    endWait();
     if (text !== null) {
       // clmux reports the page's own writes too.
-      if (text === known) return;
-      const i = echoes.indexOf(text);
+      let unchanged = text === known;
+      const i = unchanged ? -1 : echoes.indexOf(text);
       if (i >= 0) {
         echoes.splice(0, i + 1);
         setKnown(text); // the guest has it, even if its PUT has not ended
+        unchanged = true;
+      }
+      if (unchanged) {
+        if (waited && getText() !== known) write(getText());
         return;
       }
     }
@@ -210,6 +232,7 @@ export function createFileSync({
       endWait();
       disposed = true;
       off();
+      handOnUnconfirmed(vm, dir, name, echoes);
     },
   };
 }
