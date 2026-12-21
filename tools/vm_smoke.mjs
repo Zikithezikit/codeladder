@@ -347,8 +347,10 @@ async function shellChecks(vm) {
     'a change made while another file was watched is reported on WATCH (t)', JSON.stringify(rewatched).slice(-300));
 
   // A write of the page's to the watched file comes back as p, after the
-  // PUT ended; the starting text put back from the terminal is then a
-  // change (t), and the page's last write made again is p.
+  // PUT ended, and so does that write made again in the terminal; the
+  // starting text put back from the terminal is then a change (t), and
+  // after a change was reported, the page's last write made again is one
+  // too (t).
   before = changes().length;
   let ended = null;
   const putStatus = await vm.putFiles(slug, { [solution]: rewatched.text }, {
@@ -358,6 +360,11 @@ async function shellChecks(vm) {
   check(putStatus === 0 && ended?.status === 0 && ended.reports === before && echoed.fromPage === true &&
     echoed.text === rewatched.text, "the page's write is reported after its PUT ended, as p", JSON.stringify(ended));
   await w.run(`cp ${solution} saved.c`);
+  before = changes().length;
+  await w.run(`cp saved.c ${solution}`);
+  const same = await w.until("the report of the page's last write made again", () => changes()[before], 10000);
+  check(same.text === rewatched.text && same.fromPage === true,
+    "the page's last write made again in the terminal is p", JSON.stringify(same).slice(-300));
   check(await vm.putFiles(slug, { 'start.c': folder[solution] }) === 0, 'putFiles writes another file');
   before = changes().length;
   await w.run(`cp start.c ${solution}`);
@@ -366,9 +373,10 @@ async function shellChecks(vm) {
     'the starting text put back from the terminal is a change (t)', JSON.stringify(putBack).slice(-300));
   before = changes().length;
   await w.run(`cp saved.c ${solution}`);
-  const again2 = await w.until("the report of the page's last write made again", () => changes()[before], 10000);
-  check(again2.text === rewatched.text && again2.fromPage === true,
-    "the page's last write made again in the terminal is p", JSON.stringify(again2).slice(-300));
+  const again2 = await w.until("the report of the page's last write made again after a change", () => changes()[before], 10000);
+  check(again2.text === rewatched.text && again2.fromPage === false,
+    "after a reported change, the page's last write made again in the terminal is a change (t)",
+    JSON.stringify(again2).slice(-300));
 
   // The folder moved away and back is watched again and its file sent:
   // clmux takes a read lease on it first (nobody is writing it).

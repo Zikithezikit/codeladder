@@ -685,15 +685,37 @@ class TestTags(ClmuxTest):
         self.mux.wait(lambda: len(self.mux.frames("CLFILE")) > count, 5, f"CLFILE {tag} {content!r}")
         self.assertEqual(self.mux.frames("CLFILE")[count][2], ["ex", name, tag, b64(content)])
 
-    def test_a_put_is_p_a_change_t_and_the_put_s_text_made_again_p(self):
+    def test_a_put_is_p_and_the_put_s_text_made_again_p(self):
+        self.put("1", {"a.c": b"one\n"})
+        self.mux.send("WATCH ex a.c")
+        self.next_file("p", b"one\n")
+        # The guest holds exactly the page's write again (cp in the
+        # terminal), with no change reported since: p.
+        self.write(b"one\n")
+        self.next_file("p", b"one\n")
+
+    def test_after_a_change_is_reported_the_put_s_text_made_again_is_t(self):
+        # The page took the change (two) without writing; the terminal
+        # then puts back the page's last write (vi undo, cp): a change.
         self.put("1", {"a.c": b"one\n"})
         self.mux.send("WATCH ex a.c")
         self.next_file("p", b"one\n")
         self.write(b"two\n")
         self.next_file("t", b"two\n")
-        # The guest holds exactly the page's write again: p.
         self.write(b"one\n")
-        self.next_file("p", b"one\n")
+        self.next_file("t", b"one\n")
+        # The page's next write is recorded again.
+        self.put("2", {"a.c": b"three\n"})
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", "p", b64(b"three\n")])
+
+    def test_a_change_reported_on_watch_drops_the_record_too(self):
+        # Changed while another folder was watched (S2), reported on WATCH.
+        self.put("1", {"a.c": b"one\n"})
+        self.write(b"two\n")
+        self.mux.send("WATCH ex a.c")
+        self.next_file("t", b"two\n")
+        self.write(b"one\n")
+        self.next_file("t", b"one\n")
 
     def test_an_earlier_put_s_text_made_again_is_t(self):
         # vi puts back e1 while the page's last write was e2.
@@ -728,8 +750,6 @@ class TestTags(ClmuxTest):
         self.assertEqual((self.mux.home / "ex" / "a.c").read_bytes(), b"two\n")
         self.mux.send("WATCH ex a.c")
         self.next_file("t", b"two\n")
-        self.write(b"one\n")  # the last PUT that ended well
-        self.next_file("p", b"one\n")
 
     def test_a_file_over_the_limit_drops_the_record(self):
         self.put("1", {"a.c": b"one\n"})

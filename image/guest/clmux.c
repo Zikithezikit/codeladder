@@ -516,8 +516,8 @@ static void check_foreground(void)
 
 /*
  * Every CLFILE says whether its content is exactly what the last PUT wrote
- * to that file (p) or not (t: a change made in the guest, or a file no PUT
- * wrote). The page cannot tell from the text alone: the terminal may put
+ * to that file, with no change reported since (p), or not (t: a change
+ * made in the guest, or a file no PUT wrote). The page cannot tell from the text alone: the terminal may put
  * back a text the page wrote earlier, and the page does not know in which
  * order its writes and the learner's ran. clmux does.
  *
@@ -525,7 +525,8 @@ static void check_foreground(void)
  * the top of the folder is fingerprinted (64-bit FNV-1a of its content,
  * and its size). If tar ends with status 0, the fingerprints replace those
  * of earlier PUTs for the same files (put_records, the oldest dropped past
- * PUT_RECORDS); a failed PUT records nothing. The archive, not the folder:
+ * PUT_RECORDS); a failed PUT records nothing, and a CLFILE tagged t drops
+ * the file's record (see put_tag). The archive, not the folder:
  * a write made in the guest between tar's close and clmux seeing tar end
  * is then not taken for the page's. While a PUT runs, the watch waits (as
  * during a job), so its report comes after CLPUT and is tagged against the
@@ -587,11 +588,21 @@ static void put_commit(const char *dir)
     put_pending_n = put_pending_all = 0;
 }
 
-/* 'p' if dir/name holds exactly what the last PUT wrote there, else 't'. */
+/*
+ * 'p' if dir/name holds exactly what the last PUT wrote there, and no
+ * change was reported since; else 't'. Sending a 't' drops the record:
+ * the page has been told the file moved on from its write (it may take
+ * the change without writing), so the terminal putting back that write
+ * later (vi's undo, cp) is a change too, not the page's write.
+ */
 static char put_tag(const char *dir, const char *name, const unsigned char *p, size_t n)
 {
     struct put_record *r = put_record_of(dir, name);
-    return r && r->size == (long long)n && r->hash == fnv1a(p, n) ? 'p' : 't';
+    if (r && r->size == (long long)n && r->hash == fnv1a(p, n))
+        return 'p';
+    if (r)
+        r->seq = 0;
+    return 't';
 }
 
 static unsigned char file_buf[MAX_FILE + 1]; /* a file's content, read whole */
@@ -767,6 +778,9 @@ static void send_watched_file(int how)
     }
     close(fd); /* and with it the lease */
     if (n > MAX_FILE) {
+        struct put_record *r = put_record_of(watch_dir, watch_name);
+        if (r)
+            r->seq = 0; /* a change reported: see put_tag */
         frame("CLFILE %s %s t -", watch_dir, watch_name);
         return;
     }
