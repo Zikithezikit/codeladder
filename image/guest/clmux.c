@@ -44,7 +44,7 @@
 #define FG_POLL_MS 500
 #define HUP_GRACE_MS 1000      /* SIGHUP, then SIGKILL this much later */
 #define EXIT_DRAIN_MS 200      /* shell output still read after it exits */
-#define JOB_DRAIN_MS 2000      /* job output still read after run-job exits */
+#define JOB_DRAIN_MS 1000      /* job output still read after run-job exits */
 
 static int test_mode;
 static const char *home = "/home/learner";
@@ -578,7 +578,7 @@ static void read_inotify(void)
 
 static int job_on, job_master = -1, job_exited, job_eof, job_status;
 static pid_t job_pid = -1;
-static long long job_quiet_at;
+static long long job_end_at; /* CLEND at the latest (once run-job exited) */
 static size_t job_bytes;
 static char job_id[80];
 static pid_t put_pid = -1;
@@ -612,7 +612,7 @@ static void start_job(const char *id, const char *limit)
     job_pid = job_master >= 0 ? fork() : -1;
     if (job_pid == 0) {
         child_on_tty(slave);
-        int null = open("/dev/null", O_RDONLY);
+        int null = open("/dev/null", O_RDONLY | O_CLOEXEC);
         dup2(null, 0);
         execl(run_job, "run-job", job_id, limit, (char *)NULL);
         _exit(127);
@@ -633,7 +633,6 @@ static void job_read(void)
         if (n > 0) {
             out_put(b, n);
             job_bytes += n;
-            job_quiet_at = now_ms();
             continue;
         }
         if (n < 0 && errno == EINTR)
@@ -658,7 +657,7 @@ static void start_put(const char *id, const char *dir)
     snprintf(path, sizeof path, "%s/%s", home, dir);
     put_pid = fork();
     if (put_pid == 0) {
-        int null = open("/dev/null", O_RDWR);
+        int null = open("/dev/null", O_RDWR | O_CLOEXEC);
         signal(SIGCHLD, SIG_DFL);
         signal(SIGPIPE, SIG_DFL);
         become_learner();
@@ -686,7 +685,7 @@ static void reap_children(void)
             job_pid = -1;
             job_exited = 1;
             job_status = code;
-            job_quiet_at = now_ms();
+            job_end_at = now_ms() + JOB_DRAIN_MS;
         } else if (pid == put_pid) {
             put_pid = -1;
             frame("CLPUT %s %d", put_id, code);
@@ -870,13 +869,17 @@ int main(int argc, char **argv)
         if (!job_on && sh_master >= 0)
             timeout = until(sh_exited ? sh_exit_at + EXIT_DRAIN_MS : fg_next, now, timeout);
         if (job_on && job_exited && room)
-            timeout = until(job_quiet_at + JOB_DRAIN_MS, now, timeout);
+            timeout = until(job_end_at, now, timeout);
         for (unsigned i = 0; i < sizeof reaps / sizeof *reaps; i++)
             if (reaps[i].sid)
                 timeout = until(reaps[i].at, now, timeout);
 
         if (poll(p, np, timeout) < 0 && errno != EINTR)
             return 1;
+        /* Time spent waiting for the console to take queued output does
+         * not count against the drain: that output is the job's. */
+        if (job_on && job_exited && !room)
+            job_end_at += now_ms() - now;
         now = now_ms();
 
         if (p[i_sig].revents) {
@@ -887,19 +890,23 @@ int main(int argc, char **argv)
         }
         if (p[i_con].revents)
             console_read();
-        if (i_ino >= 0 && p[i_ino].revents)
+        /* A RUN just read started a job: from CLBEGIN on, nothing of the
+         * shell or the watch until CLEND, though poll reported them. */
+        if (i_ino >= 0 && !job_on && p[i_ino].revents)
             read_inotify();
         if (i_sh >= 0 && sh_master >= 0) {
             if (p[i_sh].revents & POLLOUT)
                 shell_flush_input();
-            if (p[i_sh].revents & (POLLIN | POLLHUP | POLLERR))
+            if (!job_on && p[i_sh].revents & (POLLIN | POLLHUP | POLLERR))
                 shell_read();
         }
         if (i_job >= 0 && job_master >= 0 && p[i_job].revents)
             job_read();
 
-        if (job_on && job_exited &&
-            (job_eof || (now >= job_quiet_at + JOB_DRAIN_MS && out_queued() < OUT_LIMIT)))
+        /* run-job killed what the job left behind; a writer that escaped
+         * (it still holds the job's terminal) gets JOB_DRAIN_MS, then the
+         * terminal is closed under it. */
+        if (job_on && job_exited && (job_eof || now >= job_end_at))
             finish_job();
         if (!job_on && sh_master >= 0) {
             if (sh_exited && (sh_master_dead || now >= sh_exit_at + EXIT_DRAIN_MS)) {

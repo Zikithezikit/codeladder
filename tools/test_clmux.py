@@ -35,8 +35,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "image" / "guest" / "clmux.c"
 RS = b"\x1e"
-BUILD = Path(tempfile.mkdtemp(prefix="clmux-build-"))
-BINARY = BUILD / "clmux"
+BUILD: Path
+BINARY: Path
 
 DEFAULT_JOB = """#!/bin/sh
 printf 'job %s %s\\n' "$1" "$2"
@@ -44,6 +44,9 @@ printf 'job %s %s\\n' "$1" "$2"
 
 
 def setUpModule():
+    global BUILD, BINARY
+    BUILD = Path(tempfile.mkdtemp(prefix="clmux-build-"))
+    BINARY = BUILD / "clmux"
     cc = os.environ.get("CC", "cc")
     subprocess.run([cc, "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
                     "-o", str(BINARY), str(SOURCE)], check=True)
@@ -462,6 +465,35 @@ class TestJobOrdering(ClmuxTest):
         self.mux.wait_shell(rb"fresh42")
 
 
+class TestJobAndPendingShellOutput(ClmuxTest):
+    def test_output_waiting_with_the_run_stays_out_of_the_job(self):
+        # clmux reads RUN and finds the shell's terminal (or the watch)
+        # readable in the same poll; in a flood that is the normal case.
+        # clmux is stopped while all of them arrive, so that they do.
+        self.mux.open_shell()
+        self.mux.send("WATCH ex w.c")
+        self.mux.type("sleep 0.5; echo LATE$((1+1))\n")
+        self.mux.settle(0.1)
+        os.kill(self.mux.proc.pid, signal.SIGSTOP)
+        try:
+            time.sleep(1)
+            (self.mux.home / "ex" / "w.c").write_text("w\n")
+            self.mux.send("RUN 12 5")
+            time.sleep(0.2)
+        finally:
+            os.kill(self.mux.proc.pid, signal.SIGCONT)
+        end = self.mux.wait_frame("CLEND", ["12", "0"])
+        self.mux.wait_shell(rb"LATE2")
+        changed = self.mux.wait_frame("CLFILE", ["ex", "w.c", b64(b"w\n")])
+        begin = self.mux.frames("CLBEGIN")[0]
+        inside = self.between(begin, end)
+        self.assertEqual([i for i in inside if i[0] == "F"], [])
+        self.assertEqual(b"".join(i[1] for i in inside), b"job 12 5\n\n")
+        after = self.mux.items[self.mux.items.index(end):]
+        self.assertIn(changed, after)
+        self.assertIn(self.mux.frames("CLTOUT")[-1], after)
+
+
 FRAMING_JOB = """#!/bin/sh
 case "$1" in
   bad) exit 254 ;;
@@ -487,6 +519,62 @@ class TestJobFraming(ClmuxTest):
         self.mux.send("RUN quiet 5")
         self.mux.wait_frame("CLEND", ["quiet", "0"])
         self.assertIn(b"\x1eCLBEGIN quiet\r\n\r\n\x1eCLEND quiet 0\r\n", self.mux.raw)
+
+
+LEFTOVER_JOB = """#!/bin/sh
+sh -c 'trap "" HUP; while :; do echo leftover; sleep 0.05; done' &
+echo "$!" > "$CLMUX_HOME/leftover"
+sleep 0.3
+echo done
+exit 5
+"""
+
+
+class TestJobLeftover(ClmuxTest):
+    run_job = LEFTOVER_JOB
+
+    def test_a_leftover_writer_does_not_hold_back_clend(self):
+        # A process that outlives run-job and keeps writing to the job's
+        # terminal must not delay CLEND past a short drain: the page's
+        # watchdog would reboot Linux and report a crash.
+        self.mux.send("RUN 8 5")
+        self.mux.wait_frame("CLBEGIN", ["8"])
+        started = time.time()
+        end = self.mux.wait_frame("CLEND", ["8", "5"], timeout=4)
+        self.assertLess(time.time() - started, 2.5)
+        self.mux.wait_frame("CLPAUSE", ["0"])
+        writer = int((self.mux.home / "leftover").read_text())
+        self.assertTrue(alive(writer))
+        self.mux.settle(0.6)
+        after = self.mux.items[self.mux.items.index(end) + 1:]
+        self.assertEqual(after, [("F", "CLPAUSE", ["0"])])
+        self.mux.send("PING 3")
+        self.mux.wait_frame("CLPONG", ["3"])
+
+
+BIG_JOB = """#!/bin/sh
+head -c "$1" /dev/zero | tr '\\0' x
+echo the-end
+"""
+
+
+class TestJobSlowConsole(ClmuxTest):
+    run_job = BIG_JOB
+
+    def test_a_slow_console_loses_no_job_output(self):
+        # The console takes nothing for 2 s: run-job ends with the queue
+        # full and the rest of its output still in the job's terminal.
+        # That wait does not use up the drain. Several sizes, as where the
+        # rest lands depends on the kernel's pty buffers.
+        for size in range(270000, 300001, 10000):
+            with self.subTest(size=size):
+                self.mux.send(f"RUN {size} 5")
+                time.sleep(2)
+                end = self.mux.wait_frame("CLEND", [str(size), "0"], timeout=10)
+                begin = self.mux.frames("CLBEGIN")[-1]
+                self.assertEqual(begin[2], [str(size)])
+                out = b"".join(i[1] for i in self.between(begin, end))
+                self.assertEqual(out, b"x" * size + b"the-end\n\n")
 
 
 TTY_JOB = """#!/bin/sh

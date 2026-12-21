@@ -352,7 +352,7 @@ full license texts are in [\`licenses/\`](licenses/), listed under
 | \`kernel-riscv64.bin\` | Linux 4.15 (riscv-linux git $LINUX_COMMIT) with TinyEMU's \`riscv-linux.diff\` and \`config_linux_riscv64\` | GPL-2.0-only ([\`licenses/linux-COPYING.txt\`](licenses/linux-COPYING.txt)) | see "Corresponding source" below: the kernel tree <$LINUX_URL> (sha256 \`$LINUX_SHA256\`) and, in the disk image tarball above, \`patches/riscv-linux.diff\`, \`patches/config_linux_riscv64\` and \`patches/readme.txt\` |
 | \`vm.cfg\` | TinyEMU machine configuration (\`image/vm.cfg\`) | MIT (this repository) | this repository |
 | \`rootfs/\` | the guest's root file system in TinyEMU's 9p-over-HTTP format (\`rootfs/head\`, \`rootfs/files/<id>\`; file 1 is the file list), made by TinyEMU's \`build_filelist\` from the Alpine packages below plus \`image/guest/\` | per package, below | below |
-| \`rootfs/etc/codeladder/clmux\` | CodeLadder's console multiplexer: \`image/guest/clmux.c\` compiled by the clmux step of \`image/build.sh\` with Debian bookworm's riscv64 cross GCC 12.2.0 (\`$RISCV_GCC_DEBS\` from <http://snapshot.debian.org/archive/debian/$DEBIAN_SNAPSHOT/>; libgcc.a sha256 \`$RISCV_LIBGCC_SHA256\`), statically linked with the guest's musl (\`libc.a\` of musl-dev, below) and libgcc | MIT (this repository); musl: MIT; libgcc: GPL-3.0-or-later with the GCC Runtime Library Exception | this repository; musl below |
+| \`rootfs/etc/codeladder/clmux\` | CodeLadder's console multiplexer: \`image/guest/clmux.c\` compiled by the clmux step of \`image/build.sh\` with Debian bookworm's riscv64 cross GCC 12.2.0 (\`$RISCV_GCC_DEBS\` from <http://snapshot.debian.org/archive/debian/$DEBIAN_SNAPSHOT/>; libgcc.a sha256 \`$RISCV_LIBGCC_SHA256\`), statically linked with the guest's musl (\`libc.a\` of musl-dev, below) and libgcc | MIT (this repository); musl: MIT; libgcc: GPL-3.0-or-later with the GCC Runtime Library Exception 3.1 ([\`licenses/GCC-exception-3.1.txt\`](licenses/GCC-exception-3.1.txt)) | this repository; musl below |
 | \`licenses/\` | the license texts listed below | each file's own | copied from the upstream sources |
 
 ## Alpine Linux packages (edge, riscv64)
@@ -404,6 +404,7 @@ into \`licenses/\` here). Update them when \`image/packages.lock\` changes.
 | [\`strace-COPYING.txt\`](licenses/strace-COPYING.txt) | strace's copyright notice |
 | [\`GPL-3.0.txt\`](licenses/GPL-3.0.txt), [\`LGPL-3.0.txt\`](licenses/LGPL-3.0.txt) | libdw, libelf (elfutils) |
 | [\`GPL-3.0.txt\`](licenses/GPL-3.0.txt) | make: GPL-3.0-or-later |
+| [\`GPL-3.0.txt\`](licenses/GPL-3.0.txt), [\`GCC-exception-3.1.txt\`](licenses/GCC-exception-3.1.txt) | libgcc (linked into \`clmux\`): GPL-3.0-or-later with the GCC Runtime Library Exception 3.1 |
 | [\`musl-COPYRIGHT.txt\`](licenses/musl-COPYRIGHT.txt) | musl, musl-dev: MIT |
 | [\`musl-fts-COPYING.txt\`](licenses/musl-fts-COPYING.txt) | musl-fts: BSD-3-Clause |
 | [\`bzip2-LICENSE.txt\`](licenses/bzip2-LICENSE.txt) | libbz2 |
