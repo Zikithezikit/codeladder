@@ -17,6 +17,7 @@ tar.
 from __future__ import annotations
 
 import base64
+import contextlib
 import io
 import os
 import pty
@@ -134,6 +135,7 @@ class Mux:
                 pos = len(buf)
                 break
             self._text(buf[pos:rs])
+            pos = rs  # a frame cut by the read: kept for the next chunk
             nl = buf.find(b"\n", rs)
             if nl < 0:
                 break
@@ -179,6 +181,17 @@ class Mux:
         end = time.time() + seconds
         while time.time() < end:
             self.pump(end - time.time())
+
+    @contextlib.contextmanager
+    def stopped(self):
+        """clmux stopped for the block (SIGSTOP, waited for): what the block
+        does reaches it all at once, in one poll, when it runs again."""
+        os.kill(self.proc.pid, signal.SIGSTOP)
+        try:
+            self.wait(lambda: proc_state(self.proc.pid) == "T", 5, "clmux to stop")
+            yield
+        finally:
+            os.kill(self.proc.pid, signal.SIGCONT)
 
     def stderr(self) -> str:
         self.log.flush()
@@ -250,6 +263,15 @@ def put_tar(inbox: Path, pid: str, files: dict[str, bytes], mtime: int = 0) -> P
     path = inbox / f"put-{pid}.tar"
     path.write_bytes(data.getvalue())
     return path
+
+
+class TestHarness(unittest.TestCase):
+    def test_text_before_a_frame_cut_by_a_read_is_kept_once(self):
+        mux = Mux.__new__(Mux)
+        mux.pending, mux.items, mux.shell = b"", [], b""
+        mux._parse(b"job out\x1eCLE")
+        mux._parse(b"ND 1 0\r\n")
+        self.assertEqual(mux.items, [("T", b"job out"), ("F", "CLEND", ["1", "0"])])
 
 
 class ClmuxTest(unittest.TestCase):
@@ -406,14 +428,11 @@ class TestFiles(ClmuxTest):
         self.mux.send("PING 1")
         self.mux.wait_frame("CLPONG", ["1"])
         folder = self.mux.home / "ex"
-        os.kill(self.mux.proc.pid, signal.SIGSTOP)
-        try:
+        with self.mux.stopped():
             folder.mkdir()
             f = open(folder / "a.c", "wb")
             f.write(b"half")
             f.flush()
-        finally:
-            os.kill(self.mux.proc.pid, signal.SIGCONT)
         self.mux.send("PING 2")
         self.mux.wait_frame("CLPONG", ["2"])
         self.mux.settle(0.3)
@@ -431,12 +450,9 @@ class TestFiles(ClmuxTest):
         self.mux.send("PING 1")
         self.mux.wait_frame("CLPONG", ["1"])
         folder = self.mux.home / "ex"
-        os.kill(self.mux.proc.pid, signal.SIGSTOP)
-        try:
+        with self.mux.stopped():
             folder.mkdir()
             (folder / "a.c").write_bytes(b"whole\n")
-        finally:
-            os.kill(self.mux.proc.pid, signal.SIGCONT)
         self.mux.wait_frame("CLFILE", ["ex", "a.c", "t", b64(b"whole\n")])
 
     def test_a_folder_moved_in_is_sent_at_once(self):
@@ -546,15 +562,12 @@ class TestFiles(ClmuxTest):
         self.mux.wait_frame("CLFILE", ["ex", "a.c", "t", b64(b"one\n")])
         made = self.mux.home / "made"
         made.mkdir()
-        os.kill(self.mux.proc.pid, signal.SIGSTOP)
-        try:
+        with self.mux.stopped():
             folder.rename(self.mux.home / "ex.old")
             f = open(made / "a.c", "wb")
             f.write(b"half")
             f.flush()
             made.rename(folder)
-        finally:
-            os.kill(self.mux.proc.pid, signal.SIGCONT)
         self.assert_sent_only_once_closed(f, 1, b" and the rest\n", b"half and the rest\n")
 
     def test_a_put_whose_file_is_half_written_when_the_folder_is_watched_again_waits(self):
@@ -637,13 +650,10 @@ class TestFiles(ClmuxTest):
         (folder / "a.c").write_bytes(b"before\n")
         self.mux.send("WATCH ex a.c")
         self.mux.wait_frame("CLFILE", ["ex", "a.c", "t", b64(b"before\n")])
-        os.kill(self.mux.proc.pid, signal.SIGSTOP)
-        try:
+        with self.mux.stopped():
             for i in range(limit + 100):
                 (folder / f"n{i % 2}").write_bytes(b"x")
             (folder / "a.c").write_bytes(b"after\n")
-        finally:
-            os.kill(self.mux.proc.pid, signal.SIGCONT)
         self.mux.wait_frame("CLFILE", ["ex", "a.c", "t", b64(b"after\n")], timeout=10)
 
     def test_watch_reports_big_and_empty_files(self):
@@ -884,8 +894,7 @@ class TestTerminalWritesAndPuts(TagTest):
                       "echo BG=$!; read x < ../leave; exit\n")
         writer = int(self.mux.wait_shell(rb"BG=(\d+)", start=start).group(1))
         # The shell's exit and the PUT reach clmux in the same poll.
-        os.kill(self.mux.proc.pid, signal.SIGSTOP)
-        try:
+        with self.mux.stopped():
             with open(self.mux.home / "leave", "w") as leave:
                 leave.write("\n")
             self.mux.wait(lambda: proc_state(shell) == "Z", 5, "the shell to exit")
@@ -893,8 +902,6 @@ class TestTerminalWritesAndPuts(TagTest):
             self.mux.send("PUT 2 ex")
             time.sleep(0.1)
             mark = len(self.mux.items)
-        finally:
-            os.kill(self.mux.proc.pid, signal.SIGCONT)
         # The PUT stopped the writer; it saves as soon as it runs again.
         self.mux.wait(lambda: proc_state(writer) == "T", 5, "the PUT to stop the writer")
         go.touch()
@@ -955,14 +962,11 @@ class TestChangesQueuedBeforeAPut(TagTest):
         self.mux.send("WATCH ex a.c")
         self.next_file("p", b"orig\n")
         # The save's event and the PUT reach clmux in the same poll.
-        os.kill(self.mux.proc.pid, signal.SIGSTOP)
-        try:
+        with self.mux.stopped():
             self.write(b"vi save\n")
             put_tar(self.mux.inbox, "2", {"a.c": b"editor\n"})
             self.mux.send("PUT 2 ex")
             time.sleep(0.1)
-        finally:
-            os.kill(self.mux.proc.pid, signal.SIGCONT)
         done = self.mux.wait_frame("CLPUT", ["2", "0"])
         saved = self.mux.wait_frame("CLFILE", ["ex", "a.c", "t", b64(b"vi save\n")])
         echo = self.mux.wait_frame("CLFILE", ["ex", "a.c", "p", b64(b"editor\n")])
@@ -1084,14 +1088,11 @@ class TestJobAndPendingShellOutput(ClmuxTest):
         self.mux.send("WATCH ex w.c")
         self.mux.type("sleep 0.5; echo LATE$((1+1))\n")
         self.mux.settle(0.1)
-        os.kill(self.mux.proc.pid, signal.SIGSTOP)
-        try:
+        with self.mux.stopped():
             time.sleep(1)
             (self.mux.home / "ex" / "w.c").write_text("w\n")
             self.mux.send("RUN 12 5")
             time.sleep(0.2)
-        finally:
-            os.kill(self.mux.proc.pid, signal.SIGCONT)
         end = self.mux.wait_frame("CLEND", ["12", "0"])
         self.mux.wait_shell(rb"LATE2")
         changed = self.mux.wait_frame("CLFILE", ["ex", "w.c", "t", b64(b"w\n")])
