@@ -9,7 +9,9 @@ export const RESTART_TITLE = 'Restart Linux?';
 export const RESTART_CONFIRM = 'Running programs stop and files made in the terminal are deleted. '
   + 'Your solution is kept and written back.';
 
-export const RESTARTED_NOTE = 'Linux was restarted.';
+/** After a reboot, once the exercise folder is written again (src/ui/exercise.js). */
+export const RESTARTED_NOTE = 'Linux was restarted: programs stopped and files made in the terminal are gone. '
+  + 'Your solution was written back.';
 export const SHELL_ENDED = '[shell ended: press Enter for a new one]';
 
 /** Under the terminal: the way out for keyboard users (see createFocusEscape). */

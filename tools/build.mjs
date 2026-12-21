@@ -24,7 +24,8 @@
 //   dist/harness/ladder.h
 //   dist/exercises/index.json         track, units, exercise metadata, test lists
 //   dist/exercises/<slug>/            README.md, README.html (four <section data-step>), stub, header,
-//                                     tests, extra files, demo/<name> (each ```c name.c block)
+//                                     tests, extra files, demo/<name> (each ```c name.c block),
+//                                     Makefile (the download's, for the terminal's folder)
 //   dist/dl/<slug>.tar.gz             deterministic download for `make test`
 //   dist/THIRD_PARTY_LICENSES.txt     license texts of the npm packages in the bundles
 //   everything in public/ (_headers, favicon.svg, ...)
@@ -653,6 +654,7 @@ export function writeExercises(root, outDir, options = {}) {
     if (ex.demos.length) fs.mkdirSync(path.join(dir, 'demo'));
     for (const { name, source } of ex.demos) fs.writeFileSync(path.join(dir, 'demo', name), source);
     for (const [name, src] of ex.sources) fs.copyFileSync(src, path.join(dir, name));
+    fs.writeFileSync(path.join(dir, 'Makefile'), makefileFor(ex.meta));
     fs.writeFileSync(path.join(dlOut, `${ex.slug}.tar.gz`), buildTarball(ex, harness, options.siteUrl));
   }
   return { count: exercises.length, warnings };

@@ -181,7 +181,7 @@ test('install caches the shell and every exercise file, then takes over', async 
   };
   const files = { '/': '<html>', '/app.js': 'js', '/exercises/index.json': JSON.stringify(index) };
   for (const ex of index.units[0].exercises) {
-    for (const f of ['README.html', ...Object.values(ex.files), ...ex.extra_files, ...(ex.demos ?? []).map((d) => `demo/${d}`)]) {
+    for (const f of ['README.html', 'Makefile', ...Object.values(ex.files), ...ex.extra_files, ...(ex.demos ?? []).map((d) => `demo/${d}`)]) {
       files[`/exercises/${ex.slug}/${f}`] = `${ex.slug}/${f}`;
     }
   }

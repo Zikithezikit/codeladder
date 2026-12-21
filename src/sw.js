@@ -92,6 +92,7 @@ function exerciseFiles(index) {
     for (const ex of unit.exercises ?? []) {
       const names = [
         'README.html',
+        'Makefile',
         ...Object.values(ex.files ?? {}),
         ...(ex.extra_files ?? []),
         ...(ex.demos ?? []).map((name) => `demo/${name}`),

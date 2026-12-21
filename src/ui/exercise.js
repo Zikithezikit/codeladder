@@ -4,17 +4,21 @@ import { createEditor } from '../editor.js';
 import { getEditorSettings, onEditorSettings, setEditorSettings } from '../editor-settings.js';
 import { fileUri, languageServer, unsupportedReason } from '../lsp/client.js';
 import { runExercise } from '../runner/run.js';
-import { loadDemos, loadExercise, loadIndex, nextExercise } from './data.js';
+import { loadExercise, loadIndex, nextExercise } from './data.js';
 import { announce, h, icon } from './dom.js';
 import { runLint } from './feedback.js';
 import { VM_UNAVAILABLE_TEXT, downloadUrl, localCommand, summaryText } from './format.js';
 import { difficultyBadge } from './home.js';
 import { renderResults } from './results.js';
 import { createShellPanel } from './shell.js';
+import { HEADER_NOTE, RESTARTED_NOTE } from './shell-text.js';
+import { createFileSync, ensureFolder } from './sync.js';
 import { vmChip } from './vm.js';
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const RUN_SHORTCUT = isMac ? '⌘ Enter' : 'Ctrl+Enter';
+const FOLDER_FAILED_NOTE = 'The exercise files could not be written into Linux; '
+  + 'they are written again when the next shell starts.';
 
 /** The "Work locally" box: copyable one-liner and a direct download link. */
 export function workLocallyBox(slug) {
@@ -141,12 +145,26 @@ export async function renderExercise(root, slug, ctx) {
   }, icon('play'), runLabel, h('kbd', { class: 'shortcut' }, RUN_SHORTCUT));
   const resetButton = h('button', { type: 'button', class: 'button button-quiet' }, icon('reset'), 'Reset');
   const chip = vmChip(ctx.vm);
-  // The terminal's folder, /home/learner/<slug>, holds the lesson's demos.
+  // The terminal's folder, /home/learner/<slug>: the demos and the exercise's
+  // files, written once per boot of Linux. Its solution follows the editor.
+  let folderGeneration = 0; // the boot of Linux this page last wrote the folder in
   const shell = createShellPanel(ctx.vm, {
     dir: slug,
     prepare: async () => {
-      const demos = await loadDemos(ex);
-      if (Object.keys(demos).length) await ctx.vm.vm()?.putFiles(slug, demos);
+      const machine = ctx.vm.vm();
+      if (!machine || disposed) return;
+      const { generation } = machine;
+      try {
+        await ensureFolder({ vm: machine, ex, solutionText: mainEditor.getValue() });
+        if (folderGeneration && folderGeneration !== generation) shell.printNote(RESTARTED_NOTE);
+        folderGeneration = generation;
+      } catch (err) {
+        // A restart while writing: the panel prepares again.
+        if (machine.generation === generation && !disposed) shell.printNote(FOLDER_FAILED_NOTE);
+        console.warn(err);
+      }
+      // Every time: a restart of clmux or Linux forgets the watch.
+      machine.watchFile(slug, solution);
     },
   });
   const nextSlot = h('span', { class: 'next-slot' });
@@ -193,7 +211,6 @@ export async function renderExercise(root, slug, ctx) {
     tabList, editorArea, settingsBar, toolbar, results, shell.el, keyboardNote);
 
   root.replaceChildren(h('div', { class: 'ex-layout' }, description, workspace));
-  shell.open();
 
   // ---- editors ----
   let settings = getEditorSettings();
@@ -251,6 +268,28 @@ export async function renderExercise(root, slug, ctx) {
     }));
   }
   const mainEditor = editors.get(solution);
+
+  // ---- the solution in the terminal's folder ----
+  let warnedGuestChange = false;
+  const machine = ctx.vm.vm();
+  const sync = machine && createFileSync({
+    vm: machine,
+    on: ctx.vm.on,
+    dir: slug,
+    name: solution,
+    getText: () => mainEditor.getValue(),
+    setText: (text) => mainEditor.setValue(text), // onEdit saves it
+    notify: (text) => {
+      shell.printNote(text);
+      announce(text);
+    },
+    onGuestChange: () => {
+      ctx.vm.markUsed();
+      if (warnedGuestChange) return;
+      warnedGuestChange = true;
+      shell.printNote(HEADER_NOTE);
+    },
+  });
 
   let unsubscribeDisplay = () => {};
   const listenForJumps = () => {
@@ -326,6 +365,7 @@ export async function renderExercise(root, slug, ctx) {
   let lintTimer = null;
   function onEdit(text) {
     progress.saveCode(slug, text);
+    sync?.edited();
     clearTimeout(lintTimer);
     lintTimer = setTimeout(() => {
       if (disposed || running) return;
@@ -407,6 +447,7 @@ export async function renderExercise(root, slug, ctx) {
     if (!window.confirm(`Reset ${solution} to the starting code? Your changes to this file will be lost.`)) return;
     mainEditor.setValue(ex.stub);
     progress.clearCode(slug);
+    sync?.reset(ex.stub);
     const findings = runLint(ex.stub);
     showResults(null, findings);
     markLint(findings);
@@ -414,6 +455,8 @@ export async function renderExercise(root, slug, ctx) {
     selectTab(solution);
     mainEditor.focus();
   });
+
+  shell.open();
 
   const onKey = (event) => {
     if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.defaultPrevented) {
@@ -432,6 +475,7 @@ export async function renderExercise(root, slug, ctx) {
     unsubscribeServer();
     unsubscribeDisplay();
     chip.dispose();
+    sync?.dispose();
     shell.dispose();
     progress.flush();
     for (const ed of editors.values()) ed.destroy();

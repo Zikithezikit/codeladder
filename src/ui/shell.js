@@ -7,7 +7,9 @@
 //   panel.open();
 //
 // prepare() (optional, async) runs before every new shell once Linux is
-// ready, so the folder can be written first.
+// ready, so the folder can be written first. The page says what a restart
+// of Linux lost (its folder is written again), and calls vmCtrl.markUsed()
+// when the learner changes a file in the guest.
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
 
@@ -15,7 +17,6 @@ import { h, icon } from './dom.js';
 import {
   HEADER_NOTE,
   KEYS_NOTE,
-  RESTARTED_NOTE,
   RESTART_CONFIRM,
   RESTART_TITLE,
   SHELL_ENDED,
@@ -314,15 +315,11 @@ export function createShellPanel(vmCtrl, { dir, onUsed = () => {}, prepare = asy
     }),
     vmCtrl.on('foreground', setForeground),
     vmCtrl.on('pause', setPause),
-    vmCtrl.on('fileChanged', (change) => {
-      if (change?.dir === dir) markUsed();
-    }),
     vmCtrl.on('rebooted', () => {
       shell = 'closed';
       setForeground(null);
       setPause(false);
-      printNote(RESTARTED_NOTE);
-      open();
+      open(); // prepare() says what the restart lost
     }),
   ];
   renderStatus(vmCtrl.state());

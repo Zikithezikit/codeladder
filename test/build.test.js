@@ -384,9 +384,13 @@ describe('downloads', () => {
     assert.deepEqual(readTar(tar).map((e) => e.name), ['a/', 'b.txt', long]);
   });
 
-  test('exercise folder: README.md, README.html, stub, header, tests, never .meta', () => {
+  test('exercise folder: README.md, README.html, Makefile, stub, header, tests, never .meta', () => {
     const dir = path.join(out, 'exercises', 'copy-file');
-    assert.deepEqual(fs.readdirSync(dir).sort(), ['README.html', 'README.md', 'copy_file.c', 'copy_file.h', 'demo', 'test_copy_file.c']);
+    assert.deepEqual(fs.readdirSync(dir).sort(),
+      ['Makefile', 'README.html', 'README.md', 'copy_file.c', 'copy_file.h', 'demo', 'test_copy_file.c']);
+    // The terminal's folder gets the same Makefile as the download.
+    const mk = entries.find((e) => e.name === 'copy-file/Makefile').data.toString();
+    assert.equal(fs.readFileSync(path.join(dir, 'Makefile'), 'utf8'), mk);
     const index = JSON.parse(fs.readFileSync(path.join(out, 'exercises', 'index.json'), 'utf8'));
     assert.equal(index.units[0].exercises[0].slug, 'copy-file');
   });

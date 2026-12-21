@@ -337,7 +337,7 @@ programming:
   header shows the status, the line "Files you make in the terminal live
   only in this tab: ...", and Restart Linux (asks in a page dialog, then
   reboots). After `exit` the panel offers a new shell on Enter; after any
-  reboot it says "Linux was restarted." and opens a new one. Notes and
+  reboot it opens a new one. Notes and
   transcripts go above the prompt only while no program owns the screen
   (the shell redraws its line on a size change, so the panel sends one).
   While a test job pauses the learner's programs a dim line says so. Tab
@@ -350,6 +350,23 @@ programming:
   tab's life, since the guest's files outlive any one exercise page. The
   controller (`src/ui/vm.js`, `on(event, fn)`) passes the VM's shell and
   file events to every listener.
+- Exercise folder and file sync (`src/ui/sync.js`): before every new shell
+  the page writes `/home/learner/<slug>/` (the demos, the solution from the
+  editor, header, tests, `ladder.h`, `Makefile`, extra files) with one
+  `PUT`, once per boot of Linux (`vm.generation`) per exercise, so a later
+  visit keeps the learner's files; a failed write prints a note and is
+  tried again with the next shell. Then it sends `WATCH <slug> <solution>`
+  every time (a restart of clmux or Linux forgets it). After a reboot the
+  terminal says "Linux was restarted: programs stopped and files made in
+  the terminal are gone. Your solution was written back." An editor change
+  is written to the guest 500 ms after typing stops. A `CLFILE` equal to a
+  text the page wrote is its own write coming back; any other is a change
+  in the guest: the editor takes it (saved like typing) unless it has an
+  edit not yet written, in which case the editor's text is written back
+  with a notice; a file over 200 000 bytes or not UTF-8 text leaves the
+  editor alone, with a notice. The first change in the guest per visit
+  calls `markUsed()` and prints the header's line once. Reset writes the
+  stub to the guest at once.
 - Editor settings below the editor, kept in `localStorage` key
   `codeladder:editor` (`src/editor-settings.js`): "Vim keys"
   (`@replit/codemirror-vim`; `:w` runs the tests, `:format` formats,

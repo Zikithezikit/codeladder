@@ -3,6 +3,7 @@
 //   exercises/<slug>/README.html   instructions, rendered at build time from the repo
 //   exercises/<slug>/<files>       stub, header, tests, extra files
 //   exercises/<slug>/demo/<name>   the lesson's demo programs
+//   exercises/<slug>/Makefile      the download's Makefile, for the terminal's folder
 //   harness/ladder.h
 // URLs are relative to the page, so the site also works under a sub-path.
 
@@ -84,4 +85,10 @@ export async function loadDemos(ex) {
   const names = ex.demos ?? [];
   const texts = await Promise.all(names.map((name) => fetchOnce(`exercises/${ex.slug}/demo/${name}`, 'text')));
   return Object.fromEntries(names.map((name, i) => [name, texts[i]]));
+}
+
+/** The terminal folder's files that loadExercise does not load: the demos and the Makefile. */
+export async function loadFolderFiles(ex) {
+  const [demos, makefile] = await Promise.all([loadDemos(ex), fetchOnce(`exercises/${ex.slug}/Makefile`, 'text')]);
+  return { ...demos, Makefile: makefile };
 }
