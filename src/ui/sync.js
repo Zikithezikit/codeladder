@@ -48,6 +48,11 @@ export const notTextNotice = (name) => `${name} in the terminal is too large or 
 export const takenNotice = (name, undoKey = 'Ctrl+Z') => `${name} was updated from the terminal (${undoKey} in the editor undoes it).`;
 
 const REPORT_WAIT_MS = 2000; // how long a revisit waits for the watch's first report
+// PUT statuses after which the guest's files are as they were: 254 (no
+// archive, a bad name, no fork, no folder) and 127 (no tar). Any other
+// failure (-1: the page stopped waiting; tar's own, or a signal) may have
+// written the file.
+const NOTHING_WRITTEN = new Set([254, 127]);
 
 /** The file's text, or null if it is not UTF-8 text (or over the limit: null). */
 function decodeText(data) {
@@ -61,8 +66,8 @@ function decodeText(data) {
 }
 
 // vm -> Map("<dir>/<name>" -> {generation, text, failed}). failed: the text
-// of a write that ended with another status than 0 since the last write
-// that ended well or the last report. The guest may have it whole (the
+// of a write that ended with another status than 0 (and not one of
+// NOTHING_WRITTEN) since the last write that ended well or the last report. The guest may have it whole (the
 // page stopped waiting, and the guest ran it later) or in part (tar wrote
 // the file, then failed), and clmux does not tag it p.
 const guestTexts = new WeakMap();
@@ -132,7 +137,8 @@ export function createFileSync({
    * leaves the edit unsynced, so the next edit or a guest change (a
    * conflict) writes it again. Until then, a t report of its text is this
    * write's, and one of the text known before is not "no change": the
-   * guest may have run the write after all.
+   * guest may have run the write after all. A write that wrote nothing
+   * (NOTHING_WRITTEN) leaves what is known as it was.
    */
   function track(text, start) {
     const { generation } = vm;
@@ -141,7 +147,7 @@ export function createFileSync({
       if (ended) return;
       ended = true;
       writing -= 1;
-      rememberText(vm, generation, dir, name, text, status !== 0);
+      if (!NOTHING_WRITTEN.has(status)) rememberText(vm, generation, dir, name, text, status !== 0);
     };
     writing += 1;
     let put;

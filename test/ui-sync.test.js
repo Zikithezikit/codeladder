@@ -425,6 +425,34 @@ describe('file sync', () => {
     });
   }
 
+  for (const status of [254, 127]) {
+    test(`S9 after a take: a PUT that wrote nothing (status ${status}), then the unchanged file reported t: no notice`, async () => {
+      // 254: no archive, no fork, no folder; 127: no tar. The guest still
+      // has the text the editor took, so its report again (WATCH after
+      // the shell's exit, or the record dropped) is no change.
+      const { vm, editor, notes, guestChanges, type, echo, guest } = setup({ text: 'int t;\n' });
+      const warn = mock.method(console, 'warn', () => {});
+      type('int e;\n');
+      mock.timers.tick(500);
+      await settle();
+      echo('int e;\n');
+      guest('int vi;\n'); // vi's save: taken
+      assert.equal(editor.text, 'int vi;\n');
+      vm.status = status;
+      type('int vi; int typed;\n');
+      mock.timers.tick(500);
+      await settle();
+      vm.status = 0;
+      guest('int vi;\n');
+      assert.deepEqual(notes, []);
+      assert.deepEqual(guestChanges, [1]);
+      assert.equal(editor.text, 'int vi; int typed;\n');
+      assert.deepEqual(written(vm), ['int e;\n', 'int vi; int typed;\n', 'int vi; int typed;\n']);
+      await settle();
+      warn.mock.restore();
+    });
+  }
+
   test('S9: a PUT given up on (-1) that the guest runs later comes back p: no notice', async () => {
     const { vm, type, echo, guest, editor, quietPage } = setup({ text: 'int t;\n' });
     const warn = mock.method(console, 'warn', () => {});
