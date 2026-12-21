@@ -33,6 +33,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#define PROTOCOL_VERSION 1     /* CLVERSION: the page checks it */
 #define LEARNER_UID 1001
 #define LEARNER_GID 1001
 #define OUT_LIMIT (256 * 1024) /* stop reading the shell and the job above this */
@@ -509,9 +510,18 @@ static void check_foreground(void)
 
 /* ------------------------------------------------------------ watching */
 
-static int watch_wd = -1, watch_dir_fd = -1;
+/*
+ * The watched file is <home>/<watch_dir>/<watch_name>. The folder is
+ * watched (watch_wd) and so is home (home_wd), for a folder of that name
+ * made or moved in: a folder replaced or removed and made again (mv, rm -r,
+ * the page writing it after a restart) is watched again, and its file sent.
+ */
+static int watch_wd = -1, watch_dir_fd = -1, home_wd = -1;
 static char watch_dir[130], watch_name[130];
 
+static void send_watched_file(void);
+
+/* Watch <home>/<dir>/<name> and send the file as it is now, if it exists. */
 static void watch(const char *dir, const char *name)
 {
     char path[4096];
@@ -520,16 +530,20 @@ static void watch(const char *dir, const char *name)
     if (watch_dir_fd >= 0)
         close(watch_dir_fd);
     watch_wd = watch_dir_fd = -1;
+    watch_dir[0] = watch_name[0] = 0;
     if (!safe_name(dir) || !safe_name(name))
         return;
+    strcpy(watch_dir, dir);
+    strcpy(watch_name, name);
     snprintf(path, sizeof path, "%s/%s", home, dir);
     watch_dir_fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
     if (watch_dir_fd < 0)
-        return;
+        return; /* not there (yet): home_wd says when it is */
     watch_wd = inotify_add_watch(inotify_fd, path,
-                                 IN_CLOSE_WRITE | IN_MOVED_TO | IN_ONLYDIR | IN_DONT_FOLLOW);
-    strcpy(watch_dir, dir);
-    strcpy(watch_name, name);
+                                 IN_CLOSE_WRITE | IN_MOVED_TO | IN_MOVE_SELF | IN_DELETE_SELF |
+                                     IN_ONLYDIR | IN_DONT_FOLLOW);
+    if (watch_wd >= 0)
+        send_watched_file();
 }
 
 static void send_watched_file(void)
@@ -563,17 +577,30 @@ static void send_watched_file(void)
 static void read_inotify(void)
 {
     char b[8192] __attribute__((aligned(__alignof__(struct inotify_event))));
-    int changed = 0;
+    int changed = 0, rearm = 0;
     ssize_t n;
     while ((n = read(inotify_fd, b, sizeof b)) > 0)
         for (char *p = b; p < b + n;) {
             struct inotify_event *e = (struct inotify_event *)p;
-            if (e->wd == watch_wd && e->len && !strcmp(e->name, watch_name))
+            if (e->mask & IN_Q_OVERFLOW)
+                rearm = 1; /* events were dropped: a change may be among them */
+            else if (e->wd == home_wd && e->len && !strcmp(e->name, watch_dir))
+                rearm = 1; /* the folder was made or moved in */
+            else if (watch_wd >= 0 && e->wd == watch_wd &&
+                     e->mask & (IN_IGNORED | IN_MOVE_SELF | IN_DELETE_SELF))
+                rearm = 1; /* the folder went away or was moved */
+            else if (watch_wd >= 0 && e->wd == watch_wd && e->len && !strcmp(e->name, watch_name))
                 changed = 1;
             p += sizeof *e + e->len;
         }
-    if (changed && watch_dir_fd >= 0)
+    if (rearm && watch_dir[0]) {
+        char dir[sizeof watch_dir], name[sizeof watch_name];
+        strcpy(dir, watch_dir);
+        strcpy(name, watch_name);
+        watch(dir, name); /* sends the file */
+    } else if (changed && watch_dir_fd >= 0) {
         send_watched_file();
+    }
 }
 
 /* --------------------------------------------------------- jobs and PUT */
@@ -669,7 +696,9 @@ static void start_put(const char *id, const char *dir)
         dup2(fd, 0);
         dup2(null, 1);
         dup2(null, 2);
-        execlp("tar", "tar", "-xf", "-", (char *)NULL);
+        /* -m: the files get the guest's time, not the page's (the two
+         * clocks differ, and make must not see files in the future) */
+        execlp("tar", "tar", "-xmf", "-", (char *)NULL);
         _exit(127);
     }
     close(fd);
@@ -838,6 +867,8 @@ int main(int argc, char **argv)
     sa.sa_flags = SA_RESTART | SA_NOCLDSTOP;
     sigaction(SIGCHLD, &sa, NULL);
     inotify_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    if (inotify_fd >= 0)
+        home_wd = inotify_add_watch(inotify_fd, home, IN_CREATE | IN_MOVED_TO | IN_ONLYDIR);
 
     /* Raw input without echo; output processing (\n -> \r\n) as before. */
     if (tcgetattr(0, &t) == 0) {
@@ -849,6 +880,7 @@ int main(int argc, char **argv)
     }
     set_nonblock(0);
     set_nonblock(1);
+    frame("CLVERSION %d", PROTOCOL_VERSION);
     frame("CLREADY");
 
     for (;;) {

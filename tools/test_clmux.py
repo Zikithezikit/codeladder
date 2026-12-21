@@ -238,13 +238,14 @@ def alive(pid: int) -> bool:
     return proc_state(pid) not in ("gone", "Z", "X")
 
 
-def put_tar(inbox: Path, pid: str, files: dict[str, bytes]) -> Path:
+def put_tar(inbox: Path, pid: str, files: dict[str, bytes], mtime: int = 0) -> Path:
     data = io.BytesIO()
     with tarfile.open(fileobj=data, mode="w", format=tarfile.USTAR_FORMAT) as tar:
         for name, content in files.items():
             info = tarfile.TarInfo(name)
             info.size = len(content)
             info.mode = 0o644
+            info.mtime = mtime
             tar.addfile(info, io.BytesIO(content))
     path = inbox / f"put-{pid}.tar"
     path.write_bytes(data.getvalue())
@@ -269,6 +270,11 @@ class ClmuxTest(unittest.TestCase):
 
 
 class TestBasics(ClmuxTest):
+    def test_version_comes_just_before_ready(self):
+        # The page checks the protocol version clmux speaks (a page newer
+        # or older than the guest restarts Linux, see src/vm/client.js).
+        self.assertTrue(self.mux.raw.startswith(b"\x1eCLVERSION 1\r\n\x1eCLREADY\r\n"), self.mux.raw[:80])
+
     def test_ready_and_ping(self):
         self.mux.send("PING 7")
         self.mux.wait_frame("CLPONG", ["7"])
@@ -325,20 +331,87 @@ class TestFiles(ClmuxTest):
         self.assertFalse(tar.exists())
         self.assertEqual((self.mux.home / "ex" / "a.c").read_bytes(), b"int x;\n")
         self.assertEqual((self.mux.home / "ex" / "b.h").read_bytes(), b"/* b */\n")
+        # WATCH reports the file as it is now, then its changes.
         self.mux.send("WATCH ex a.c")
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(b"int x;\n")])
         self.mux.open_shell("2", "ex")
         self.mux.type("echo x >> a.c\n")
-        frame = self.mux.wait_frame("CLFILE")
-        self.assertEqual(frame[2], ["ex", "a.c", b64(b"int x;\nx\n")])
+        self.mux.wait(lambda: len(self.mux.frames("CLFILE")) == 2, 5, "second CLFILE")
+        self.assertEqual(self.mux.frames("CLFILE")[1][2], ["ex", "a.c", b64(b"int x;\nx\n")])
         # Other files in the folder are not reported.
         self.mux.type("echo y >> b.h; echo done$((5*5))\n")
         self.mux.wait_shell(rb"done25")
         self.mux.settle(0.5)
-        self.assertEqual(len(self.mux.frames("CLFILE")), 1)
+        self.assertEqual(len(self.mux.frames("CLFILE")), 2)
         # A file moved in counts as a change too.
         self.mux.type("printf 'new\\n' > t && mv t a.c\n")
-        self.mux.wait(lambda: len(self.mux.frames("CLFILE")) == 2, 5, "second CLFILE")
-        self.assertEqual(self.mux.frames("CLFILE")[1][2], ["ex", "a.c", b64(b"new\n")])
+        self.mux.wait(lambda: len(self.mux.frames("CLFILE")) == 3, 5, "third CLFILE")
+        self.assertEqual(self.mux.frames("CLFILE")[2][2], ["ex", "a.c", b64(b"new\n")])
+
+    def test_watch_sends_the_file_as_it_is_now(self):
+        # A change made while another file was watched (vi ../ex/a.c from
+        # another exercise's terminal) reaches the page when it watches
+        # the file again.
+        (self.mux.home / "ex").mkdir()
+        (self.mux.home / "ex" / "a.c").write_bytes(b"edited elsewhere\n")
+        self.mux.send("WATCH ex a.c")
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(b"edited elsewhere\n")])
+        # A file that is not there is not reported.
+        self.mux.send("WATCH ex missing.c")
+        self.mux.send("PING 1")
+        self.mux.wait_frame("CLPONG", ["1"])
+        self.mux.settle(0.3)
+        self.assertEqual(len(self.mux.frames("CLFILE")), 1)
+
+    def test_put_files_get_the_current_time(self):
+        # The guest's clock and the page's may disagree: files written by
+        # PUT get the guest's time, so make never sees them in the future.
+        put_tar(self.mux.inbox, "6", {"a.c": b"x\n"}, mtime=4102444800)  # 2100
+        self.mux.send("PUT 6 ex")
+        self.mux.wait_frame("CLPUT", ["6", "0"])
+        self.assertLess(abs((self.mux.home / "ex" / "a.c").stat().st_mtime - time.time()), 60)
+
+    def test_watch_follows_a_replaced_folder(self):
+        (self.mux.home / "ex").mkdir()
+        (self.mux.home / "ex" / "a.c").write_bytes(b"one\n")
+        self.mux.send("WATCH ex a.c")
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(b"one\n")])
+        self.mux.open_shell("1", "ex")
+        self.mux.type("cd ..; mv ex old; cp -r old ex; echo two > ex/a.c\n")
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(b"two\n")])
+        self.mux.type("rm -r ex; sleep 0.3; mkdir ex; echo three > ex/a.c\n")
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(b"three\n")])
+        self.mux.type("echo four > ex/a.c\n")
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(b"four\n")])
+
+    def test_watch_of_a_folder_made_later(self):
+        self.mux.send("WATCH ex a.c")
+        self.mux.send("PING 1")
+        self.mux.wait_frame("CLPONG", ["1"])
+        (self.mux.home / "ex").mkdir()
+        (self.mux.home / "ex" / "a.c").write_bytes(b"late\n")
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(b"late\n")])
+
+    def test_a_lost_change_is_sent_after_an_overflow(self):
+        # More inotify events than the kernel queues (fs.inotify.
+        # max_queued_events) arrive while clmux is stopped: the change of
+        # the watched file is among those dropped, so clmux sends the file.
+        limit = int(Path("/proc/sys/fs/inotify/max_queued_events").read_text())
+        if limit > 200000:
+            self.skipTest(f"max_queued_events is {limit}")
+        folder = self.mux.home / "ex"
+        folder.mkdir()
+        (folder / "a.c").write_bytes(b"before\n")
+        self.mux.send("WATCH ex a.c")
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(b"before\n")])
+        os.kill(self.mux.proc.pid, signal.SIGSTOP)
+        try:
+            for i in range(limit + 100):
+                (folder / f"n{i % 2}").write_bytes(b"x")
+            (folder / "a.c").write_bytes(b"after\n")
+        finally:
+            os.kill(self.mux.proc.pid, signal.SIGCONT)
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(b"after\n")], timeout=10)
 
     def test_watch_reports_big_and_empty_files(self):
         (self.mux.home / "ex").mkdir()

@@ -5,8 +5,22 @@
 # job leaves in /tmp, /var/tmp, /dev/shm or /home/student. /home is a tmpfs
 # too, big enough for the terminal's exercise folders and their builds.
 mount -t proc proc /proc
+# The machine has no clock of its own and would start in 1970: the page
+# passes its time on the kernel command line (src/vm/worker.js), so date,
+# ls -l and make see today. (Not there in the native build: 1970 then.)
+for arg in $(cat /proc/cmdline); do
+  case "$arg" in
+    codeladder.epoch=[0-9]*) date -s "@${arg#codeladder.epoch=}" >/dev/null 2>&1 ;;
+  esac
+done
 mount -t sysfs sysfs /sys
 mount -t devtmpfs devtmpfs /dev 2>/dev/null
+# What udev or the init system makes on other Linux systems (lessons use
+# /dev/stdout).
+ln -sfn /proc/self/fd /dev/fd
+ln -sf /proc/self/fd/0 /dev/stdin
+ln -sf /proc/self/fd/1 /dev/stdout
+ln -sf /proc/self/fd/2 /dev/stderr
 mkdir -p /dev/pts /dev/shm
 mount -t devpts devpts /dev/pts
 mount -t tmpfs -o mode=1777,size=16m tmpfs /dev/shm

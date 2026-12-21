@@ -238,6 +238,8 @@ step_webfs() {
   log "webfs: the root file system as a 9p-over-HTTP tree"
   [ -x "$OUT/tools/build_filelist" ] || die "run the native step first"
   [ -d "$OUT/rootfs" ] || die "run the rootfs step first"
+  # The rootfs step leaves clmux out: without it the console stays silent.
+  [ -x "$OUT/rootfs/etc/codeladder/clmux" ] || die "run the clmux step first"
   out_rm "$OUT/webfs"
   # /.preload2/preload.txt tells TinyEMU's fs_net which files to fetch in
   # parallel when a given file is first opened: image/preload.txt lists the
