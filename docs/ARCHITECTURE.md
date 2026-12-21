@@ -165,7 +165,7 @@ names (letters, digits, `.`, `_`, `-`; not starting with `.`) under
 | `TOPEN <id> <dir>` | end the current shell session (SIGHUP and SIGCONT to every process in its session, SIGKILL to those left 1 s later) and start `sh -l` as `learner` on a new pseudo-terminal in `/home/learner/<dir>` (`/home/learner` if there is no such folder); there is no separate close command |
 | `TIN <base64>` | bytes for the shell's terminal (typed keys, Ctrl-C as 0x03); lines up to 64 KiB |
 | `TSIZE <cols> <rows>` | the terminal's size (`TIOCSWINSZ`, so programs get SIGWINCH); kept for later sessions |
-| `PUT <id> <dir>` | unpack `/tmp/put-<id>.tar` (imported by the page) into `/home/learner/<dir>`, creating it, as `learner` (so everything is learner's), with the guest's time as the files' time (`tar -m`: the page's clock and the guest's differ, and `make` must not see files in the future); the tar is deleted. Before tar runs, clmux reads the archive and fingerprints each regular file it puts at the top of the folder (64-bit FNV-1a of the content, and the size); if tar ends with status 0, those fingerprints replace the earlier ones for the same files, in a table of the last 128 files written (the oldest dropped first); a failed `PUT` records nothing, and a file over 200 000 bytes drops its record. The `CLFILE` tag compares against this table |
+| `PUT <id> <dir>` | unpack `/tmp/put-<id>.tar` (imported by the page) into `/home/learner/<dir>`, creating it, as `learner` (so everything is learner's), with the guest's time as the files' time (`tar -m`: the page's clock and the guest's differ, and `make` must not see files in the future); the tar is deleted. Before tar runs, clmux reads the archive and fingerprints each regular file it puts at the top of the folder (64-bit FNV-1a of the content, and the size); if tar ends with status 0, those fingerprints replace the earlier ones for the same files, in a table of the last 128 files written (the oldest dropped first); a failed `PUT` records nothing, a file over 200 000 bytes drops its record, and so does a `CLFILE` tagged `t` for the file. The `CLFILE` tag compares against this table |
 | `WATCH <dir> <name>` | send `/home/learner/<dir>/<name>` as it is now (`CLFILE`, nothing if there is no such file), then report its changes; one watch at a time, a new `WATCH` replaces it. The watch follows the folder: if it is moved away, removed, or made again (`mv`, `rm -r`, `cp -r`, a `PUT` after a restart), the folder of that name is watched again once it exists. A folder watched again (made by `mkdir` or tar, moved in, or after an inotify queue overflow) may still be being filled: its file is sent at once only if no process has it open for writing (checked with a read lease, `F_SETLEASE`, held while it is read); otherwise its close brings it; meanwhile the lease is tried again every 250 ms, and after 5 s the file is sent as it is (a writer may never close it: `exec 3>>a.c`). The retries pause while a job or `PUT` runs; a new `WATCH` ends them |
 
 | guest → page | meaning |
@@ -179,7 +179,7 @@ names (letters, digits, `.`, `_`, `-`; not starting with `.`) under
 | `CLTOPEN <id>` | the session `TOPEN <id>` asked for is running (no program in the foreground) |
 | `CLTEXIT` | the shell ended by itself (`exit`, Ctrl-D) or could not start; the page offers a new one (`TOPEN`). It names no session: while a `TOPEN` is pending the page ignores it (it is the end of the session being replaced, which may arrive just before clmux reads the `TOPEN`), and a new shell that could not start is caught by the page's time limit on `CLTOPEN` |
 | `CLPUT <id> <status>` | `PUT <id>` is done: 0 = unpacked; 254 = no such archive or a bad name; else tar's status |
-| `CLFILE <dir> <name> p\|t <base64>` | the watched file as `WATCH` found it, or after it was written and closed or a file was moved onto it: its whole content (empty payload: an empty file); `-` instead of the content if it is over 200 000 bytes (always with `t`). The tag says where the content came from: `p` if it is exactly what the last successful `PUT` wrote to that file (same size and fingerprint, see `PUT`), `t` otherwise (changed in the guest, or a file no `PUT` wrote, or whose record was dropped). A text the guest writes that equals the last `PUT`'s is `p`: the file is then the page's write. Writes by `PUT` are reported too, always after their `CLPUT` (the watch waits while a `PUT` runs). |
+| `CLFILE <dir> <name> p\|t <base64>` | the watched file as `WATCH` found it, or after it was written and closed or a file was moved onto it: its whole content (empty payload: an empty file); `-` instead of the content if it is over 200 000 bytes (always with `t`). The tag says where the content came from: `p` if it is exactly what the last successful `PUT` wrote to that file (same size and fingerprint, see `PUT`), `t` otherwise (changed in the guest, or a file no `PUT` wrote, or whose record was dropped). Sending `t` drops the file's record: the page has been told the file moved on from its write, and may have taken that change without writing. A text the guest writes that equals the last `PUT`'s is `p` while no change was reported since (the file is then the page's write), and `t` after one (vi's undo or `cp` putting back the page's write after the page took a change). Writes by `PUT` are reported too, always after their `CLPUT` (the watch waits while a `PUT` runs). |
 | `CLFG 1 <name>`, `CLFG 0` | a program other than the shell (its process group leader's name, e.g. `vi`) is or is no longer in the terminal's foreground; polled every 500 ms, sent on change |
 
 Order and flow (clmux is one `poll` loop, commands are handled in order):
@@ -430,12 +430,17 @@ programming:
   closed while the folder was written: that late `WATCH` would take the
   watch from the page now open. An editor change is written to the guest
   500 ms after typing stops. Each `CLFILE` carries clmux's tag: `p` (the
-  file is the page's last write there) never counts as a change; `t` does,
-  unless its text is what the page knows the guest has (clmux forgets a
-  write 128 files later). The page keeps, per machine, boot and file and
-  past the page, the text the guest has as far as it knows: that of the
-  last write that ended with status 0 (in the guest's order, whichever
-  page made it, even one closed since), or of the last report. On a `t`
+  file is the page's last write there, and no change was reported since)
+  never counts as a change; `t` does, unless its text is what the page
+  knows the guest has (clmux forgets a write 128 files later). The page
+  keeps, per machine, boot and file and past the page, the text the guest
+  has as far as it knows: that of the last write that ended with status 0
+  (in the guest's order, whichever page made it, even one closed since),
+  or of the last report. A write that ends with another status (the page
+  stopped waiting, or tar failed after writing the file) may still be in
+  the guest, untagged: until the next report or write that ends well, a
+  `t` of its text is the page's write, and a `t` of the text known before
+  is a change (the guest may have run the write later). On a `t`
   change, the editor takes the text (saved like typing) if it holds what
   the guest had and has no write waiting; otherwise both sides changed,
   and the editor's text is written back with the conflict notice. On a
@@ -458,7 +463,12 @@ programming:
   opens or has its own shell, so the previous page's session cannot print
   into it while the folder is written. The first change in the guest per visit
   calls `markUsed()` and prints the header's line once. Reset writes the
-  stub to the guest at once.
+  stub to the guest at once. Two orderings are known and accepted: a
+  terminal save that lands while a `PUT` of the same file runs (its events
+  merge with tar's), and one made while a job runs when the page is left
+  before the job ends (the new `WATCH` replaces the old watch with its
+  event unread, and the closed page's queued write then runs). In both,
+  the page's write replaces a change it was never told about.
 - Editor settings below the editor, kept in `localStorage` key
   `codeladder:editor` (`src/editor-settings.js`): "Vim keys"
   (`@replit/codemirror-vim`; `:w` runs the tests, `:format` formats,
