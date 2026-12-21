@@ -475,7 +475,11 @@ programming:
   behind a job, and clmux runs it after the job or `PUT` in flight. A
   write made before the report would still be pending when the report
   comes, so a change made meanwhile would be written over with the
-  conflict notice instead of taken. After a reboot the terminal says "Linux was
+  conflict notice instead of taken. Accepted: when the page gives up on a
+  `PUT` (`-1` after its time limit) that clmux is still running, the
+  page counts the `WATCH` as run at once; if a write failed since, the
+  2 s can then end before the report, and a change made meanwhile gets
+  the conflict notice instead of being taken (a guest stuck over 30 s). After a reboot the terminal says "Linux was
   restarted: programs stopped and files made in the terminal are gone.
   Your solution was written back." A file over 200 000 bytes or not UTF-8
   text leaves the editor alone, with a notice. When a change in the guest replaces the

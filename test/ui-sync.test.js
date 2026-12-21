@@ -1108,6 +1108,13 @@ describe('preparing the terminal for an exercise page', () => {
     return { prepare, notes, dispose: () => { disposed = true; } };
   }
 
+  test('needs the sync\'s watching (a revisit would wait forever without it)', () => {
+    assert.throws(() => folderPreparer({
+      getVm: () => null, ex, getText: () => '', track: () => {},
+      isDisposed: () => false, printNote: () => {}, loadFiles,
+    }), TypeError);
+  });
+
   test('writes the folder, then watches the solution; after a restart it says so', async () => {
     const { vm, sync } = setup();
     const p = page(vm, sync);

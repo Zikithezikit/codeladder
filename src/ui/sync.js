@@ -343,8 +343,10 @@ export function ensureFolder({
  *   printNote(text): a note in the terminal
  */
 export function folderPreparer({
-  getVm, ex, getText, track, watching = () => {}, isDisposed, printNote, loadFiles,
+  getVm, ex, getText, track, watching, isDisposed, printNote, loadFiles,
 }) {
+  // Without it a revisit's sync would wait for a report forever.
+  if (typeof watching !== 'function') throw new TypeError('folderPreparer needs watching');
   const { solution } = ex.files;
   let folderGeneration = 0; // the boot of Linux this page last wrote the folder in
   let watchGeneration = 0; // the boot of Linux this page watches the solution in
