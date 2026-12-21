@@ -165,7 +165,7 @@ names (letters, digits, `.`, `_`, `-`; not starting with `.`) under
 | `TOPEN <id> <dir>` | end the current shell session (SIGHUP and SIGCONT to every process in its session, SIGKILL to those left 1 s later) and start `sh -l` as `learner` on a new pseudo-terminal in `/home/learner/<dir>` (`/home/learner` if there is no such folder); there is no separate close command |
 | `TIN <base64>` | bytes for the shell's terminal (typed keys, Ctrl-C as 0x03); lines up to 64 KiB |
 | `TSIZE <cols> <rows>` | the terminal's size (`TIOCSWINSZ`, so programs get SIGWINCH); kept for later sessions |
-| `PUT <id> <dir>` | unpack `/tmp/put-<id>.tar` (imported by the page) into `/home/learner/<dir>`, creating it, as `learner` (so everything is learner's), with the guest's time as the files' time (`tar -m`: the page's clock and the guest's differ, and `make` must not see files in the future); the tar is deleted. Before tar runs, clmux reads the archive and fingerprints each regular file it puts at the top of the folder (64-bit FNV-1a of the content, and the size); if tar ends with status 0, those fingerprints replace the earlier ones for the same files, in a table of the last 128 files written (the oldest dropped first); a failed `PUT` records nothing, a file over 200 000 bytes drops its record, and so does a `CLFILE` tagged `t` for the file. The `CLFILE` tag compares against this table |
+| `PUT <id> <dir>` | unpack `/tmp/put-<id>.tar` (imported by the page) into `/home/learner/<dir>`, creating it, as `learner` (so everything is learner's), with the guest's time as the files' time (`tar -m`: the page's clock and the guest's differ, and `make` must not see files in the future); the tar is deleted. While tar runs, every `learner` process is stopped, as for a job but with no `CLPAUSE`, and a change the watch has queued is reported before tar starts (so a terminal save lands before tar, and is reported first, or after it, and is reported after `CLPUT`; never under it unseen). Before tar runs, clmux reads the archive and fingerprints each regular file it puts at the top of the folder (64-bit FNV-1a of the content, and the size); if tar ends with status 0, those fingerprints replace the earlier ones for the same files, in a table of the last 128 files written (the oldest dropped first); a failed `PUT` records nothing, a file over 200 000 bytes drops its record, and so does a `CLFILE` tagged `t` for the file. The `CLFILE` tag compares against this table |
 | `WATCH <dir> <name>` | send `/home/learner/<dir>/<name>` as it is now (`CLFILE`, nothing if there is no such file), then report its changes; one watch at a time, a new `WATCH` replaces it. The watch follows the folder: if it is moved away, removed, or made again (`mv`, `rm -r`, `cp -r`, a `PUT` after a restart), the folder of that name is watched again once it exists. A folder watched again (made by `mkdir` or tar, moved in, or after an inotify queue overflow) may still be being filled: its file is sent at once only if no process has it open for writing (checked with a read lease, `F_SETLEASE`, held while it is read); otherwise its close brings it; meanwhile the lease is tried again every 250 ms, and after 5 s the file is sent as it is (a writer may never close it: `exec 3>>a.c`). The retries pause while a job or `PUT` runs; a new `WATCH` ends them |
 
 | guest → page | meaning |
@@ -192,8 +192,11 @@ Order and flow (clmux is one `poll` loop, commands are handled in order):
   `TSIZE` (`PING`, `RUN`, `TOPEN`, `PUT`, `WATCH`); after `CLPAUSE 0` the
   held output follows and the held commands run, in the order they came.
   `PUT` is handled the same way while its tar runs, except that the shell's
-  terminal is still read: the watch waits, so the `CLFILE` of what a `PUT`
-  wrote comes after its `CLPUT`, tagged against its fingerprints.
+  terminal is still read and no `CLPAUSE` is sent: the learner's programs
+  are stopped, and the watch waits, so the `CLFILE` of what a `PUT`
+  wrote comes after its `CLPUT`, tagged against its fingerprints. A
+  change queued before the `PUT` is reported before tar starts; one the
+  pause holds back lands after tar, and is reported after `CLPUT` as `t`.
 - Console output goes through one queue. clmux stops reading the
   shell's terminal (and the job's) while more than 256 KiB wait in it,
   so a flooding program (`yes`, `cat` of a big file) is slowed to what
@@ -463,12 +466,14 @@ programming:
   opens or has its own shell, so the previous page's session cannot print
   into it while the folder is written. The first change in the guest per visit
   calls `markUsed()` and prints the header's line once. Reset writes the
-  stub to the guest at once. Two orderings are known and accepted: a
-  terminal save that lands while a `PUT` of the same file runs (its events
-  merge with tar's), and one made while a job runs when the page is left
-  before the job ends (the new `WATCH` replaces the old watch with its
-  event unread, and the closed page's queued write then runs). In both,
-  the page's write replaces a change it was never told about.
+  stub to the guest at once. A terminal save never lands under a `PUT`
+  unseen: clmux stops the learner's programs while tar runs and reports a
+  change already queued before tar starts (see `PUT`), so the save comes
+  back `t` and the rules above decide. One ordering is known and accepted:
+  a terminal save made while a job runs when the page is left before the
+  job ends (the new `WATCH` replaces the old watch with its event unread,
+  and the closed page's queued write then runs). The page's write then
+  replaces a change it was never told about.
 - Editor settings below the editor, kept in `localStorage` key
   `codeladder:editor` (`src/editor-settings.js`): "Vim keys"
   (`@replit/codemirror-vim`; `:w` runs the tests, `:format` formats,
