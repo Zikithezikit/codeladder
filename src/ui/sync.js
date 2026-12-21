@@ -2,7 +2,7 @@
 // file kept in step with the editor (spec: "Files between editor and guest").
 //
 //   const sync = createFileSync({vm, on: vmCtrl.on, dir: slug, name: solution,
-//     getText, setText, notify, announce, onGuestChange});
+//     getText, setText, notify, note, announce, undoKey, onGuestChange});
 //   const prepare = folderPreparer({getVm, ex, getText, track: sync.track,
 //     isDisposed, printNote});  // the terminal panel's prepare()
 //   prepare() writes the folder once per boot of Linux (ensureFolder), then
@@ -17,17 +17,24 @@
 // What the guest has is remembered per machine and boot, past the page
 // (guestTexts): a later visit starts from it. A guest change made meanwhile
 // (vi ../<slug>/... from another exercise's terminal) then comes with the
-// watch's first report and is taken; editor text newer than the guest's
-// (saved by another tab) is written at once.
+// watch's first report and is taken. Editor text that differs from what the
+// guest had (saved by another tab) waits for that report: if the guest
+// still has what it had, the editor's text is written; if the guest changed
+// too, both sides changed, and the editor's text is written with the
+// conflict notice. No report within reportWaitMs (no file): it is written.
 import { loadFolderFiles } from './data.js';
 import { FOLDER_FAILED_NOTE, RESTARTED_NOTE } from './shell-text.js';
 
 export const conflictNotice = (name) => `${name} was changed in the terminal and replaced by the editor's version.`;
 export const notTextNotice = (name) => `${name} in the terminal is too large or not text; the editor keeps its version.`;
-/** Said (not printed) when a change made in the terminal replaces the editor's text. */
-export const takenNotice = (name) => `${name} was updated from the terminal (Ctrl+Z in the editor undoes it).`;
+/**
+ * When a change made in the terminal replaces the editor's text: a quiet
+ * note. undoKey is the platform's undo key as the page shows it.
+ */
+export const takenNotice = (name, undoKey = 'Ctrl+Z') => `${name} was updated from the terminal (${undoKey} in the editor undoes it).`;
 
 const MAX_ECHOES = 16; // writes whose CLFILE report may still come
+const REPORT_WAIT_MS = 2000; // how long a revisit waits for the watch's first report
 
 /** The file's text, or null if it is not UTF-8 text (or over the limit: null). */
 function decodeText(data) {
@@ -59,11 +66,14 @@ function rememberText(vm, dir, name, text) {
  *   dir, name: the watched file, /home/learner/<dir>/<name>
  *   getText, setText: the editor's solution (setText saves it like typing)
  *   notify(text): a short notice for the learner
- *   announce(text): a quieter one, for screen readers (the page's live region)
+ *   note(text): a quiet one, shown (the terminal's dim notes)
+ *   announce(text): a quiet one for screen readers (the page's live region)
+ *   undoKey: the editor's undo key as the page shows it ('⌘Z', 'Ctrl+Z')
  *   onGuestChange(): the learner changed the file in the guest
  */
 export function createFileSync({
-  vm, on, dir, name, getText, setText, notify, announce = () => {}, onGuestChange = () => {}, delayMs = 500,
+  vm, on, dir, name, getText, setText, notify, note = () => {}, announce = () => {}, undoKey = 'Ctrl+Z',
+  onGuestChange = () => {}, delayMs = 500, reportWaitMs = REPORT_WAIT_MS,
 }) {
   const remembered = rememberedText(vm, dir, name);
   let known = remembered ?? getText(); // the guest's text, as far as the page knows
@@ -71,6 +81,10 @@ export function createFileSync({
   let latest = 0;        // counts writes and guest changes, newest last
   let timer = null;
   let disposed = false;
+  // The editor differs from what the guest had: wait for the watch's first
+  // report before writing (see the top of this file).
+  let awaitingReport = false;
+  let reportTimer = null;
 
   const cancel = () => {
     clearTimeout(timer);
@@ -105,9 +119,27 @@ export function createFileSync({
       }, (err) => console.warn(`could not write ${name} into Linux`, err));
   }
 
+  /** The wait for the first report is over: the guest has what it had. */
+  function endWait() {
+    if (!awaitingReport) return;
+    awaitingReport = false;
+    clearTimeout(reportTimer);
+    reportTimer = null;
+  }
+
   function fileChanged(change) {
     if (disposed || change?.dir !== dir || change?.name !== name) return;
     const text = decodeText(change.data);
+    if (awaitingReport) {
+      endWait();
+      // Unchanged in the guest: only the editor changed (another tab).
+      if (text === known) {
+        if (getText() !== known) write(getText());
+        return;
+      }
+      // Changed in the guest too: the rules below (a conflict, unless the
+      // two agree).
+    }
     if (text !== null) {
       // clmux reports the page's own writes too.
       if (text === known) return;
@@ -135,19 +167,27 @@ export function createFileSync({
     } else {
       setKnown(text);
       setText(text);
-      announce(takenNotice(name));
+      const taken = takenNotice(name, undoKey);
+      note(taken);
+      announce(taken);
     }
   }
 
   const off = on('fileChanged', fileChanged);
-  // The editor is the saved copy: text newer than the guest's (from
-  // another tab) goes to the guest now.
-  if (remembered !== undefined && getText() !== remembered) write(getText());
+  if (remembered !== undefined && getText() !== remembered) {
+    awaitingReport = true;
+    reportTimer = setTimeout(() => {
+      // No report: the file is not there, or the guest is slow. The editor
+      // is the saved copy.
+      endWait();
+      if (!disposed && getText() !== known) write(getText());
+    }, reportWaitMs);
+  }
 
   return {
     /** The editor's text changed: write it to the guest once typing stops. */
     edited() {
-      if (disposed) return;
+      if (disposed || awaitingReport) return; // the report decides
       cancel();
       if (getText() !== known) timer = setTimeout(() => write(getText()), delayMs);
     },
@@ -156,12 +196,18 @@ export function createFileSync({
     /** Reset: the guest copy gets the starting code now. */
     reset(text) {
       if (disposed) return Promise.resolve();
+      endWait();
       return write(text);
     },
-    /** Stop syncing; an edit still waiting for its delay is written now. */
+    /**
+     * Stop syncing; an edit still waiting for its delay is written now. One
+     * still waiting for the watch's report is not: the guest may have a
+     * change of its own, and the editor's text stays saved in the page.
+     */
     dispose() {
       if (disposed) return;
       if (timer) write(getText());
+      endWait();
       disposed = true;
       off();
     },

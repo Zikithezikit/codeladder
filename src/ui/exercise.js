@@ -23,6 +23,7 @@ import { vmChip } from './vm.js';
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const RUN_SHORTCUT = isMac ? '⌘ Enter' : 'Ctrl+Enter';
+const UNDO_KEY = isMac ? '⌘Z' : 'Ctrl+Z';
 const STEP_LABELS = { learn: 'Learn', example: 'Example', exercise: 'Exercise' };
 const MAKE_TEST_NOTE = 'Typing make test in the terminal runs the same tests; only Run tests records your progress.';
 
@@ -308,7 +309,9 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
       shell.printNote(text);
       announce(text);
     },
+    note: (text) => shell.printNote(text),
     announce,
+    undoKey: UNDO_KEY,
     onGuestChange: () => {
       ctx.vm.markUsed();
       if (warnedGuestChange) return;

@@ -14,6 +14,7 @@ import {
   isTerminalReply,
   leaveQuestion,
   shellStatusText,
+  showsShellOutput,
 } from '../src/ui/shell-text.js';
 
 describe('terminal panel helpers', () => {
@@ -69,6 +70,17 @@ describe('terminal panel helpers', () => {
     assert.equal(isTerminalReply('\r'), false);
     assert.equal(isTerminalReply('\x1b[A'), false); // arrow up
     assert.equal(isTerminalReply('ls -l\r'), false); // a paste
+  });
+
+  test('shell output is shown only once the panel asked for its own shell', () => {
+    // While the page writes the folder ('closed'), the previous exercise's
+    // session (yes, say) may still print: none of it reaches this terminal.
+    assert.equal(showsShellOutput('closed'), false);
+    assert.equal(showsShellOutput('ended'), false);
+    // 'opening' is set before TOPEN is sent, so the new shell's first
+    // prompt, which may share a chunk with CLTOPEN, is shown.
+    assert.equal(showsShellOutput('opening'), true);
+    assert.equal(showsShellOutput('open'), true);
   });
 
   test('dim lines end in CR LF and reset the style', () => {

@@ -55,6 +55,17 @@ export function commandKeys(cmd) {
   return `\x05\x15${cmd}\r`;
 }
 
+/**
+ * Whether the panel shows shell output in its state (src/ui/shell.js):
+ * only once it asked for its own shell ('opening': TOPEN sent; the client
+ * drops the old session's output until CLTOPEN) or has it ('open'). Before
+ * that, while the page writes the folder, the session the panel will
+ * replace (the previous exercise's) may still print.
+ */
+export function showsShellOutput(state) {
+  return state === 'opening' || state === 'open';
+}
+
 /** Whether leaving the page should ask first: once the terminal has been used. */
 export function beforeUnloadNeeded(state) {
   return Boolean(state?.used);

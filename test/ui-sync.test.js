@@ -39,9 +39,10 @@ function fakeVm({ status = 0 } = {}) {
 }
 
 /** An editor, a fake VM and the sync between them. */
-function setup({ text = 'int x;\n', delayMs, vm = fakeVm() } = {}) {
+function setup({ text = 'int x;\n', delayMs, vm = fakeVm(), undoKey } = {}) {
   const editor = { text, sets: [] };
   const notes = [];
+  const quiet = [];
   const announced = [];
   const guestChanges = [];
   const sync = createFileSync({
@@ -55,16 +56,18 @@ function setup({ text = 'int x;\n', delayMs, vm = fakeVm() } = {}) {
       editor.text = t;
     },
     notify: (t) => notes.push(t),
+    note: (t) => quiet.push(t),
     announce: (t) => announced.push(t),
     onGuestChange: () => guestChanges.push(1),
     ...(delayMs === undefined ? {} : { delayMs }),
+    ...(undoKey === undefined ? {} : { undoKey }),
   });
   const type = (t) => {
     editor.text = t;
     sync.edited();
   };
   const guest = (data) => vm.fileChanged({ dir: 'copy-file', name: 'copy_file.c', data: typeof data === 'string' ? encode(data) : data });
-  return { vm, editor, notes, announced, guestChanges, sync, type, guest };
+  return { vm, editor, notes, quiet, announced, guestChanges, sync, type, guest };
 }
 
 const ex = {
@@ -118,6 +121,24 @@ describe('file sync', () => {
     assert.equal(editor.text, 'int x; /* vi */\n');
     assert.deepEqual(announced, [takenNotice('copy_file.c')]);
     assert.match(takenNotice('copy_file.c'), /^copy_file\.c was updated from the terminal \(Ctrl\+Z in the editor undoes it\)\.$/);
+  });
+
+  test('a guest change that replaces the editor text is also shown, quietly, with the undo key given', () => {
+    const { quiet, notes, announced, guest } = setup({ text: 'int x;\n', undoKey: '⌘Z' });
+    guest('int x;\n');
+    assert.deepEqual(quiet, []);
+    guest('int x; /* vi */\n');
+    const text = 'copy_file.c was updated from the terminal (⌘Z in the editor undoes it).';
+    assert.equal(takenNotice('copy_file.c', '⌘Z'), text);
+    assert.deepEqual(quiet, [text]);
+    assert.deepEqual(announced, [text]);
+    assert.deepEqual(notes, [], 'not a notice: nothing was overwritten');
+  });
+
+  test('the undo key defaults to Ctrl+Z', () => {
+    const { quiet, guest } = setup({ text: 'int x;\n' });
+    guest('int y;\n');
+    assert.deepEqual(quiet, ['copy_file.c was updated from the terminal (Ctrl+Z in the editor undoes it).']);
   });
 
   test('takes a guest change when the editor is clean', () => {
@@ -378,15 +399,16 @@ describe('revisiting an exercise', () => {
     assert.equal(vm.puts.at(-1).files['copy_file.c'], 'int v1; /* vi */ int v2;\n');
   });
 
-  test('newer editor text from another tab is written at once; the older guest text does not replace it', async () => {
+  test('newer editor text from another tab is written once the watch reports the guest unchanged', async () => {
     const vm = fakeVm();
     const first = setup({ vm, text: 'int old;\n' });
     await writeFolder(vm, first.sync, 'int old;\n');
     first.sync.dispose();
     // Another tab saved newer code; this tab's Linux still has the old.
     const again = setup({ vm, text: 'int newer;\n' });
+    assert.equal(vm.puts.length, 1, 'nothing written before the report');
+    again.guest('int old;\n'); // the report on WATCH: the guest has what it had
     assert.deepEqual(vm.puts.at(-1), { dir: 'copy-file', files: { 'copy_file.c': 'int newer;\n' } });
-    again.guest('int old;\n'); // the report on WATCH, before that write
     assert.equal(again.editor.text, 'int newer;\n');
     await settle();
     again.guest('int newer;\n'); // the write's own report
@@ -394,6 +416,57 @@ describe('revisiting an exercise', () => {
     assert.deepEqual(again.notes, []);
     assert.deepEqual(again.announced, []);
     assert.equal(vm.puts.length, 2);
+    mock.timers.tick(5000);
+    assert.equal(vm.puts.length, 2);
+  });
+
+  test('editor and guest both changed since the last visit: the editor wins, with the conflict notice', async () => {
+    const vm = fakeVm();
+    const first = setup({ vm, text: 'int t;\n' });
+    await writeFolder(vm, first.sync, 'int t;\n');
+    first.sync.dispose();
+    // In this tab, another exercise's terminal: vi ../copy-file/copy_file.c
+    // makes it T'. Another tab saved E for this exercise.
+    const again = setup({ vm, text: 'int e;\n' });
+    again.type('int e2;\n'); // typing while the report is awaited writes nothing yet
+    mock.timers.tick(1000);
+    assert.equal(vm.puts.length, 1);
+    again.guest("int t; /* T' */\n"); // the report on WATCH
+    assert.equal(again.editor.text, 'int e2;\n');
+    assert.deepEqual(again.editor.sets, []);
+    assert.deepEqual(vm.puts.at(-1).files, { 'copy_file.c': 'int e2;\n' });
+    assert.deepEqual(again.notes, [conflictNotice('copy_file.c')]);
+    mock.timers.tick(5000);
+    assert.equal(vm.puts.length, 2);
+  });
+
+  test('no report on a revisit (no file, or a slow guest): the editor text is written after 2 s', async () => {
+    const vm = fakeVm();
+    const first = setup({ vm, text: 'int old;\n' });
+    await writeFolder(vm, first.sync, 'int old;\n');
+    first.sync.dispose();
+    const again = setup({ vm, text: 'int newer;\n' });
+    mock.timers.tick(1999);
+    assert.equal(vm.puts.length, 1);
+    mock.timers.tick(1);
+    assert.deepEqual(vm.puts.at(-1).files, { 'copy_file.c': 'int newer;\n' });
+    assert.deepEqual(again.notes, []);
+    // A report that comes late is the write's echo or a change, as usual.
+    await settle();
+    again.guest('int newer;\n');
+    assert.deepEqual(again.editor.sets, []);
+    assert.deepEqual(again.notes, []);
+  });
+
+  test('a page closed while it waits for the report writes nothing', async () => {
+    const vm = fakeVm();
+    const first = setup({ vm, text: 'int old;\n' });
+    await writeFolder(vm, first.sync, 'int old;\n');
+    first.sync.dispose();
+    const again = setup({ vm, text: 'int newer;\n' });
+    again.sync.dispose();
+    mock.timers.tick(5000);
+    assert.equal(vm.puts.length, 1);
   });
 
   test('the first visit after a boot writes nothing extra and says nothing', async () => {

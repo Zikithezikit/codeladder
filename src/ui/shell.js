@@ -31,6 +31,7 @@ import {
   formatPauseNote,
   isTerminalReply,
   shellStatusText,
+  showsShellOutput,
 } from './shell-text.js';
 
 export { beforeUnloadNeeded, formatPauseNote };
@@ -161,8 +162,12 @@ export function createShellPanel(vmCtrl, { dir, onUsed = () => {}, prepare = asy
   };
 
   function printNote(text) {
-    if (shell === 'open' && fg.busy) deferredNotes.push(text);
-    else aboveThePrompt(dimLines(text));
+    if (shell === 'open' && fg.busy) {
+      // Each :w in vi may bring the same note: show it once.
+      if (!deferredNotes.includes(text)) deferredNotes.push(text);
+    } else {
+      aboveThePrompt(dimLines(text));
+    }
   }
 
   function printTranscript(text) {
@@ -228,6 +233,8 @@ export function createShellPanel(vmCtrl, { dir, onUsed = () => {}, prepare = asy
         if (machine.generation === generation && READY.has(vmCtrl.state().status)) break;
       }
       fitToScreen();
+      // Before TOPEN goes out (openShell sends it): the new shell's first
+      // prompt may come in the same chunk as CLTOPEN.
       shell = 'opening';
       await machine.openShell(dir, { cols: term.cols, rows: term.rows });
       if (disposed || shell !== 'opening') return;
@@ -318,7 +325,9 @@ export function createShellPanel(vmCtrl, { dir, onUsed = () => {}, prepare = asy
   };
   const unsubscribers = [
     vmCtrl.subscribe(renderStatus),
-    vmCtrl.on('shellOutput', (bytes) => term.write(bytes)),
+    vmCtrl.on('shellOutput', (bytes) => {
+      if (showsShellOutput(shell)) term.write(bytes);
+    }),
     vmCtrl.on('shellExit', () => {
       if (shell === 'open') ended(); // a pending open reports its own failure
     }),

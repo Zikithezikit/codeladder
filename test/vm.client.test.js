@@ -393,8 +393,10 @@ test('openShell sends TOPEN and resolves on CLTOPEN', async () => {
   vm.terminate();
 });
 
-test('openShell rejects when the shell cannot start', async () => {
-  const vm = makeVM(echoJob);
+test('a shell that cannot start: openShell rejects after the shell timeout', async () => {
+  // clmux answers a TOPEN whose shell cannot start with a bare CLTEXIT,
+  // which the page cannot tell from the old session's end (see below).
+  const vm = makeVM(echoJob, { shellTimeoutSeconds: 0.05 });
   await vm.boot();
   FakeWorker.instances[0].guest = (w, line) => {
     if (!line.startsWith('TOPEN')) return false;
@@ -403,7 +405,37 @@ test('openShell rejects when the shell cannot start', async () => {
   };
   let exits = 0;
   vm.onShellExit = () => exits++;
-  await assert.rejects(vm.openShell('x', { cols: 80, rows: 24 }), /shell/);
+  await assert.rejects(vm.openShell('x', { cols: 80, rows: 24 }), (err) => err.timedOut && /did not start/.test(err.message));
+  assert.equal(exits, 0);
+  vm.terminate();
+});
+
+test("the old session's end, arriving while a new shell opens, does not end the new one", async () => {
+  const vm = makeVM(echoJob);
+  let exits = 0;
+  vm.onShellExit = () => exits++;
+  await vm.openShell('a', { cols: 80, rows: 24 });
+  const w = FakeWorker.instances[0];
+  let topen = null;
+  w.guest = (w, line) => {
+    if (!line.startsWith('TOPEN')) return false;
+    topen = line.split(' ')[1];
+    return true;
+  };
+  const open = vm.openShell('b', { cols: 80, rows: 24 });
+  let rejected = null;
+  open.catch((err) => { rejected = err; });
+  await new Promise((r) => setTimeout(r, 10));
+  // The old shell exited just before clmux read the TOPEN.
+  w.out(`${RS}CLTEXIT\n`);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(rejected, null);
+  assert.equal(exits, 0);
+  w.out(`${RS}CLTOPEN ${topen}\n`);
+  await open;
+  // The new shell's own end is heard.
+  w.out(`${RS}CLTEXIT\n`);
+  await new Promise((r) => setTimeout(r, 10));
   assert.equal(exits, 1);
   vm.terminate();
 });
@@ -641,14 +673,13 @@ test('until the new shell runs, the old one is not heard and typing waits for th
 });
 
 test('typing held for a shell that did not start is dropped', async () => {
-  const vm = makeVM(echoJob);
+  const vm = makeVM(echoJob, { shellTimeoutSeconds: 0.05 });
   await vm.boot();
   const w = FakeWorker.instances[0];
   w.guest = (w, line) => line.startsWith('TOPEN');
   const open = vm.openShell('x', { cols: 80, rows: 24 });
   await new Promise((r) => setTimeout(r, 10));
   vm.shellInput('lost');
-  w.out(`${RS}CLTEXIT\n`);
   await assert.rejects(open, /shell/);
   w.guest = null;
   await vm.openShell('x', { cols: 80, rows: 24 });

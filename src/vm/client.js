@@ -173,8 +173,12 @@ export class LinuxVM {
         open?.resolve();
       },
       onShellExit: () => {
+        // CLTEXIT names no session. While a TOPEN is pending it is the end
+        // of the session that TOPEN replaces (it ended just before clmux
+        // read the TOPEN), not of the new shell; a new shell that cannot
+        // start is caught by openShell's time limit.
+        if (this._shellOpens.size) return;
         this._shellRunning = false;
-        this._rejectShellOpens('the shell could not start');
         this.onShellExit?.();
       },
       onPut: (id, status) => {
@@ -324,9 +328,10 @@ export class LinuxVM {
   /**
    * End the terminal's shell session, if any, and start a new one in
    * /home/learner/<dir> (boots the machine if needed). Resolves when the
-   * shell runs; rejects if it cannot start, the machine reboots first, or
-   * the guest does not answer (shellTimeoutSeconds). Until then the old
-   * session's output is dropped and shellInput is kept for the new shell.
+   * shell runs; rejects if the machine reboots or stops first, or the
+   * guest does not answer (shellTimeoutSeconds; that includes a shell that
+   * could not start). Until then the old session's output and its end
+   * (CLTEXIT) are dropped, and shellInput is kept for the new shell.
    */
   async openShell(dir, { cols, rows } = {}) {
     await this._ensureBooted();
