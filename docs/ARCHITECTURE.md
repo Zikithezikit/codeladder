@@ -436,9 +436,11 @@ programming:
   terminal says "Linux was restarted: programs stopped and files made in
   the terminal are gone. Your solution was written back." An editor change
   is written to the guest 500 ms after typing stops. A `CLFILE` equal to a
-  text the page wrote is its own write coming back (a page left with a
-  write still waiting, behind a job, hands it on to the next visit, so its
-  late `CLFILE` is not taken for a change); any other is a change
+  text the page wrote in this boot of Linux is its own write coming back,
+  and confirms the writes before it too, whose own `CLFILE` may never come
+  (a page left with a write still waiting, behind a job, hands it on to
+  the next visit, so its late `CLFILE` is not taken for a change); any
+  other is a change
   in the guest: the editor takes it (saved like typing) unless it has an
   edit not yet written, in which case the editor's text is written back
   with a notice; a file over 200 000 bytes or not UTF-8 text leaves the
