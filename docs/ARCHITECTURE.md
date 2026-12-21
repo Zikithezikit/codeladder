@@ -95,7 +95,7 @@ framed with the ASCII record separator (RS, 0x1E):
 page -> guest:  RUN <id> <timeout-seconds>\n
 guest -> page:  <RS>CLBEGIN <id>\n ... output of run.sh ... \n<RS>CLEND <id> <status>\n
 page -> guest:  PING <id>\n          guest -> page: <RS>CLPONG <id>\n
-at boot:        <RS>CLVERSION 1\n<RS>CLREADY\n
+at boot:        <RS>CLVERSION 2\n<RS>CLREADY\n
 ```
 
 Before `RUN`, the page imports `job-<id>.tar` into the guest's `/tmp`
@@ -165,12 +165,12 @@ names (letters, digits, `.`, `_`, `-`; not starting with `.`) under
 | `TOPEN <id> <dir>` | end the current shell session (SIGHUP and SIGCONT to every process in its session, SIGKILL to those left 1 s later) and start `sh -l` as `learner` on a new pseudo-terminal in `/home/learner/<dir>` (`/home/learner` if there is no such folder); there is no separate close command |
 | `TIN <base64>` | bytes for the shell's terminal (typed keys, Ctrl-C as 0x03); lines up to 64 KiB |
 | `TSIZE <cols> <rows>` | the terminal's size (`TIOCSWINSZ`, so programs get SIGWINCH); kept for later sessions |
-| `PUT <id> <dir>` | unpack `/tmp/put-<id>.tar` (imported by the page) into `/home/learner/<dir>`, creating it, as `learner` (so everything is learner's), with the guest's time as the files' time (`tar -m`: the page's clock and the guest's differ, and `make` must not see files in the future); the tar is deleted |
-| `WATCH <dir> <name>` | send `/home/learner/<dir>/<name>` as it is now (`CLFILE`, nothing if there is no such file), then report its changes; one watch at a time, a new `WATCH` replaces it. The watch follows the folder: if it is moved away, removed, or made again (`mv`, `rm -r`, `cp -r`, a `PUT` after a restart), the folder of that name is watched again once it exists. A folder watched again (made by `mkdir` or tar, moved in, or after an inotify queue overflow) may still be being filled: its file is sent at once only if no process has it open for writing (checked with a read lease, `F_SETLEASE`, held while it is read); otherwise its close brings it; meanwhile the lease is tried again every 250 ms, and after 5 s the file is sent as it is (a writer may never close it: `exec 3>>a.c`). The retries pause while a job runs; a new `WATCH` ends them |
+| `PUT <id> <dir>` | unpack `/tmp/put-<id>.tar` (imported by the page) into `/home/learner/<dir>`, creating it, as `learner` (so everything is learner's), with the guest's time as the files' time (`tar -m`: the page's clock and the guest's differ, and `make` must not see files in the future); the tar is deleted. Before tar runs, clmux reads the archive and fingerprints each regular file it puts at the top of the folder (64-bit FNV-1a of the content, and the size); if tar ends with status 0, those fingerprints replace the earlier ones for the same files, in a table of the last 128 files written (the oldest dropped first); a failed `PUT` records nothing, and a file over 200 000 bytes drops its record. The `CLFILE` tag compares against this table |
+| `WATCH <dir> <name>` | send `/home/learner/<dir>/<name>` as it is now (`CLFILE`, nothing if there is no such file), then report its changes; one watch at a time, a new `WATCH` replaces it. The watch follows the folder: if it is moved away, removed, or made again (`mv`, `rm -r`, `cp -r`, a `PUT` after a restart), the folder of that name is watched again once it exists. A folder watched again (made by `mkdir` or tar, moved in, or after an inotify queue overflow) may still be being filled: its file is sent at once only if no process has it open for writing (checked with a read lease, `F_SETLEASE`, held while it is read); otherwise its close brings it; meanwhile the lease is tried again every 250 ms, and after 5 s the file is sent as it is (a writer may never close it: `exec 3>>a.c`). The retries pause while a job or `PUT` runs; a new `WATCH` ends them |
 
 | guest → page | meaning |
 |---|---|
-| `CLVERSION <n>` | the protocol version clmux speaks, sent just before every `CLREADY` (now `1`; `PROTOCOL_VERSION` in `clmux.c` and `src/vm/protocol.js`). A page that gets no `CLVERSION` or another number treats the guest as a Linux of another build (see "Deploys" under "In the browser") |
+| `CLVERSION <n>` | the protocol version clmux speaks, sent just before every `CLREADY` (now `2`; `PROTOCOL_VERSION` in `clmux.c` and `src/vm/protocol.js`; 2 added the `CLFILE` tag). A page that gets no `CLVERSION` or another number treats the guest as a Linux of another build (see "Deploys" under "In the browser") |
 | `CLREADY` | clmux (re)started; a job or shell session in progress is gone |
 | `CLPONG <id>` | reply to `PING` |
 | `CLBEGIN <id>` ... `CLEND <id> <status>` | a job's output, unchanged, in between (see "Running a job") |
@@ -179,7 +179,7 @@ names (letters, digits, `.`, `_`, `-`; not starting with `.`) under
 | `CLTOPEN <id>` | the session `TOPEN <id>` asked for is running (no program in the foreground) |
 | `CLTEXIT` | the shell ended by itself (`exit`, Ctrl-D) or could not start; the page offers a new one (`TOPEN`). It names no session: while a `TOPEN` is pending the page ignores it (it is the end of the session being replaced, which may arrive just before clmux reads the `TOPEN`), and a new shell that could not start is caught by the page's time limit on `CLTOPEN` |
 | `CLPUT <id> <status>` | `PUT <id>` is done: 0 = unpacked; 254 = no such archive or a bad name; else tar's status |
-| `CLFILE <dir> <name> <base64>` | the watched file as `WATCH` found it, or after it was written and closed or a file was moved onto it: its whole content (empty payload: an empty file); `-` instead of the content if it is over 200 000 bytes. Writes by `PUT` are reported too. |
+| `CLFILE <dir> <name> p\|t <base64>` | the watched file as `WATCH` found it, or after it was written and closed or a file was moved onto it: its whole content (empty payload: an empty file); `-` instead of the content if it is over 200 000 bytes (always with `t`). The tag says where the content came from: `p` if it is exactly what the last successful `PUT` wrote to that file (same size and fingerprint, see `PUT`), `t` otherwise (changed in the guest, or a file no `PUT` wrote, or whose record was dropped). A text the guest writes that equals the last `PUT`'s is `p`: the file is then the page's write. Writes by `PUT` are reported too, always after their `CLPUT` (the watch waits while a `PUT` runs). |
 | `CLFG 1 <name>`, `CLFG 0` | a program other than the shell (its process group leader's name, e.g. `vi`) is or is no longer in the terminal's foreground; polled every 500 ms, sent on change |
 
 Order and flow (clmux is one `poll` loop, commands are handled in order):
@@ -191,7 +191,9 @@ Order and flow (clmux is one `poll` loop, commands are handled in order):
   the shell is stopped anyway) and holds every command except `TIN` and
   `TSIZE` (`PING`, `RUN`, `TOPEN`, `PUT`, `WATCH`); after `CLPAUSE 0` the
   held output follows and the held commands run, in the order they came.
-  `PUT` is handled the same way while its tar runs.
+  `PUT` is handled the same way while its tar runs, except that the shell's
+  terminal is still read: the watch waits, so the `CLFILE` of what a `PUT`
+  wrote comes after its `CLPUT`, tagged against its fingerprints.
 - Console output goes through one queue. clmux stops reading the
   shell's terminal (and the job's) while more than 256 KiB wait in it,
   so a flooding program (`yes`, `cat` of a big file) is slowed to what
@@ -223,7 +225,7 @@ import { LinuxVM } from './vm/client.js';
 const vm = new LinuxVM({ base: '/linux/' });   // nothing loads until boot()
 vm.onStatus = (s) => {};       // 'idle' | 'loading' | 'booting' | 'ready' | 'busy' | 'crashed'
 vm.onProgress = (p) => {};     // {loadedBytes, phase} while downloading/booting
-await vm.boot();               // resolves at CLREADY (after CLVERSION 1)
+await vm.boot();               // resolves at CLREADY (after CLVERSION 2)
 const out = await vm.runJob({ files: {'name': Uint8Array|string, ...}, timeoutSeconds });
 // out = { status: <number>, output: '<text between CLBEGIN and CLEND, \r stripped>',
 //         timedOut: status === 137, crashed: <bool>, truncated: <bool>, durationMs }
@@ -238,7 +240,8 @@ vm.generation                  // bumped by every boot and reboot (read-only)
 vm.onShellOutput = (bytes) => {};          // CLTOUT, decoded (Uint8Array)
 vm.onShellExit = () => {};                 // CLTEXIT (none while a TOPEN is pending),
                                            // or clmux restarted under the shell
-vm.onFileChanged = ({dir, name, data}) => {};  // CLFILE; data null: over 200 000 bytes
+vm.onFileChanged = ({dir, name, data, fromPage}) => {};  // CLFILE; data null: over 200 000 bytes;
+                                           // fromPage: tagged p
 vm.onForeground = ({busy, name}) => {};    // CLFG (name '' when not busy)
 vm.onPause = (paused) => {};               // CLPAUSE around every job
 vm.onRebooted = () => {};                  // after the CLREADY of every boot but the first
@@ -249,9 +252,12 @@ vm.shellInput(data);                       // TIN lines of at most 3072 raw byte
                                            // a TOPEN is pending, kept for the new shell
 vm.resizeShell(cols, rows);                // TSIZE
 vm.watchFile(dir, name);                   // WATCH (the file comes at once, then changes)
-const status = await vm.putFiles(dir, {'name': Uint8Array|string});
+const status = await vm.putFiles(dir, {'name': Uint8Array|string}, {onEnd});
 // tar imported as /tmp/put-<id>.tar, then PUT <id> <dir>; resolves with
 // the CLPUT status (-1: no answer in 30 s, or the machine went away).
+// onEnd(status), optional, comes as the PUT ends, before any later frame
+// is handled (the promise resolves later): the file sync sees the PUT's
+// end and the reports in the guest's order.
 // Queued with runJob, so a PUT never overlaps a job.
 ```
 
@@ -285,7 +291,7 @@ the service worker already serves a different Linux build, it answers 409
 with `X-CodeLadder-Stale-Linux`; `LinuxVM` then restarts the machine on
 the current build and re-runs the job, so one machine never mixes files
 of two builds (the root filesystem's file names are sequential ids). A
-guest whose clmux sends no `CLVERSION 1` before `CLREADY` (an older
+guest whose clmux sends no `CLVERSION 2` before `CLREADY` (an older
 Linux, from a service worker that has not taken the new build yet) is
 handled the same way: one restart, and if the guest is still the wrong
 one a minute later, the machine stops with "the site was updated while
@@ -422,29 +428,28 @@ programming:
   tried again with the next shell. Then it sends `WATCH <slug> <solution>`
   every time (a restart of clmux or Linux forgets it), unless the page was
   closed while the folder was written: that late `WATCH` would take the
-  watch from the page now open. The text the guest's solution last had,
-  as far as any page knows, is kept per machine, boot and exercise past
-  the page; a later visit starts from it. A change made in the guest
-  meanwhile (vi on `../<slug>/...` from another exercise's terminal) comes
-  with the `CLFILE` that `WATCH` sends first, and is handled like any
-  other change. If the editor's text differs from the remembered one
-  (saved by another tab), the page waits for that first `CLFILE` before
-  writing: if the guest still has the remembered text, or a text a page
-  wrote, the editor's text is written; if the guest's changed too, the editor's text is written
-  with the conflict notice; with no `CLFILE` within 2 s (no file), it is
-  written. After a reboot the
-  terminal says "Linux was restarted: programs stopped and files made in
-  the terminal are gone. Your solution was written back." An editor change
-  is written to the guest 500 ms after typing stops. A `CLFILE` equal to a
-  text the page wrote in this boot of Linux is its own write coming back,
-  and confirms the writes before it too, whose own `CLFILE` may never come
-  (a page left with a write still waiting, behind a job, hands it on to
-  the next visit, so its late `CLFILE` is not taken for a change); any
-  other is a change
-  in the guest: the editor takes it (saved like typing) unless it has an
-  edit not yet written, in which case the editor's text is written back
-  with a notice; a file over 200 000 bytes or not UTF-8 text leaves the
-  editor alone, with a notice. When a change in the guest replaces the
+  watch from the page now open. An editor change is written to the guest
+  500 ms after typing stops. Each `CLFILE` carries clmux's tag: `p` (the
+  file is the page's last write there) never counts as a change; `t` does,
+  unless its text is what the page knows the guest has (clmux forgets a
+  write 128 files later). The page keeps, per machine, boot and file and
+  past the page, the text the guest has as far as it knows: that of the
+  last write that ended with status 0 (in the guest's order, whichever
+  page made it, even one closed since), or of the last report. On a `t`
+  change, the editor takes the text (saved like typing) if it holds what
+  the guest had and has no write waiting; otherwise both sides changed,
+  and the editor's text is written back with the conflict notice. On a
+  `p` report, an editor text that differs (typed meanwhile, or saved by
+  another tab) is written, silently, unless a write is already waiting. A
+  revisit (the folder was written in this boot) writes nothing before the
+  `CLFILE` that `WATCH` sends first, so a change made meanwhile (vi on
+  `../<slug>/...` from another exercise's terminal) is taken, and another
+  tab's text is written silently or with the conflict notice by the rules
+  above; with no `CLFILE` within 2 s (no file), the editor's text is
+  written if it differs. After a reboot the terminal says "Linux was
+  restarted: programs stopped and files made in the terminal are gone.
+  Your solution was written back." A file over 200 000 bytes or not UTF-8
+  text leaves the editor alone, with a notice. When a change in the guest replaces the
   editor's text, a dim note in the terminal and the page's live region say
   "<solution> was updated from the terminal (Ctrl+Z in the editor undoes
   it)." (⌘Z on a Mac; the replacement is one undoable editor change). The
