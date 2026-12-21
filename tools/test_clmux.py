@@ -310,10 +310,15 @@ class TestBasics(ClmuxTest):
     def test_shell_echo(self):
         self.mux.send("TSIZE 100 30")
         self.mux.open_shell()
+        # Typed before the shell printed its prompt, a line is echoed
+        # first and the prompt comes after it, just before the output: the
+        # output is looked for from where the command was typed.
+        start = len(self.mux.shell)
         self.mux.type("echo $((40+2))\n")
-        self.mux.wait_shell(rb"\n42\r\n")
+        self.mux.wait_shell(rb"42\r\n", start=start)
+        start = len(self.mux.shell)
         self.mux.type("stty size\n")
-        self.mux.wait_shell(rb"\n30 100\r\n")
+        self.mux.wait_shell(rb"30 100\r\n", start=start)
         self.mux.type("pwd\n")
         self.mux.wait_shell(re.escape(str(self.mux.home / "ex").encode()) + rb"\r\n")
         for _, _, args in self.mux.frames("CLTOUT"):
@@ -322,8 +327,9 @@ class TestBasics(ClmuxTest):
     def test_tsize_resizes_a_running_session(self):
         self.mux.open_shell()
         self.mux.send("TSIZE 120 40")
+        start = len(self.mux.shell)
         self.mux.type("stty size\n")
-        self.mux.wait_shell(rb"\n40 120\r\n")
+        self.mux.wait_shell(rb"40 120\r\n", start=start)
 
     def test_terminal_output_with_rs_bytes(self):
         self.mux.open_shell()
