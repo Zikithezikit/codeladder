@@ -168,12 +168,12 @@ offset 0, size 1000004
 $ head -c 5 notes.db; echo
 fiXst
 $ ./stamp /dev/stdout 0 hi | cat
-stamp: pwrite: Illegal seek
+stamp: pwrite: Invalid seek
 $ ./stamp notes.db -1 oops
 stamp: pwrite: Invalid argument
 ```
 
-The file is a million bytes long, but `du` shows that it takes only a few kilobytes of disk: the hole is not stored. `od` prints the zeros of the hole once and marks the repeats with `*`. Stamping `X` at byte 2 replaced one byte in the middle and left the size alone. With `| cat`, `/dev/stdout` is a pipe, and `pwrite` on it fails.
+The file is a million bytes long, but `du` shows that it takes only a few kilobytes of disk: the hole is not stored. `od` prints the zeros of the hole once and marks the repeats with `*`. Stamping `X` at byte 2 replaced one byte in the middle and left the size alone. With `| cat`, `/dev/stdout` is a pipe, and `pwrite` on it fails. (These runs are from the Linux in this page; with glibc, as on most desktop Linux systems, that line says `Illegal seek` instead.)
 
 ## When there is no offset
 

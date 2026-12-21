@@ -15,7 +15,7 @@
 When you call `write(fd, buf, 3000)`, you are asking for 3000 bytes. The kernel answers with how many it actually took. Usually that is all of them, but only the return value tells you:
 
 ```flow
-[3000 bytes in `buf`] --write()--> {kernel} --took 1024--> [file at its size limit]
+[3000 bytes in `buf`] --write()--> {kernel} --took 512--> [file at its size limit]
 ```
 
 A **short write** is not an error. It happens when:
@@ -43,7 +43,7 @@ After each call, move `p` forward by `w` and take `w` off `left`. When `left` re
 Why would the next call do any better? Often it simply does: the reader drained the pipe, the signal is over. And when it cannot, it now fails with `-1`, and `errno` says why. A file size limit shows both steps:
 
 ```flow
-[3000 left] --write() takes 1024--> [1976 left] --write() fails--> {`EFBIG`}
+[3000 left] --write() takes 512--> [2488 left] --write() fails--> {`EFBIG`}
 ```
 
 The first call fills the file up to the limit and reports a short count. Only the second call, which cannot write a single byte, fails with `EFBIG` (if the program ignores the signal `SIGXFSZ`; see Things to know). That error is the real reason, and it is the one your caller wants to see. A full disk works the same way with `ENOSPC`.
@@ -127,7 +127,7 @@ int main(void) {
 3. The loop reads until `read` returns `0`. An `EINTR` is reported and the loop simply reads again. Any other error ends the program.
 4. Each chunk gets a single `write`, and both counts are printed. On purpose, the meter does **not** write the rest after a short write.
 
-Compile it and feed it input in different ways. `sleep` makes the data arrive late, `ulimit -f 1` limits files to one block in a subshell (bash counts 1024-byte blocks; the `sh` of the Linux in this page counts 512-byte blocks, so there the run below shows `512` where this shows `1024`), and `/dev/full` fails every write as if the disk were full:
+Compile it and feed it input in different ways. `sleep` makes the data arrive late, `ulimit -f 1` limits files to one block in a subshell (the `sh` of the Linux in this page counts 512-byte blocks, as in the run below; bash counts 1024-byte blocks, so in bash that run shows `1024` instead), and `/dev/full` fails every write as if the disk were full:
 
 ```console
 $ gcc -Wall -Wextra -o meter meter.c
@@ -144,10 +144,10 @@ read 5, wrote 5
 end of input
 $ head -c 3000 /dev/zero > zeros.bin
 $ (ulimit -f 1; ./meter < zeros.bin > copy.bin)
-read 3000, wrote 1024
+read 3000, wrote 512
 end of input
 $ wc -c < copy.bin
-1024
+512
 $ echo hi | ./meter > /dev/full
 meter: write: No space left on device
 ```
@@ -156,7 +156,7 @@ Look at what each run shows:
 
 - The pipe gave two short reads, `4` and `6`, because that is how the data arrived, though the buffer had room for 65536.
 - The alarm went off while `read` waited for the late writer. It failed with `EINTR`, the next `read` got the data, and nothing was lost.
-- The size limit cut the `write` short at one block, 1024 bytes here. The meter did not try again, so the other 1976 bytes silently went missing. Had it called `write` for the rest, the kernel would have sent it `SIGXFSZ`, which kills a program by default. A program that ignores that signal gets `EFBIG` from the call instead, and learns why.
+- The size limit cut the `write` short at one block: 512 bytes in this page's terminal (1024 in bash). The meter did not try again, so the other 2488 bytes (1976 in bash) silently went missing. Had it called `write` for the rest, the kernel would have sent it `SIGXFSZ`, which kills a program by default. A program that ignores that signal gets `EFBIG` from the call instead, and learns why.
 - The last run is a plain failure: every write to `/dev/full` fails with `ENOSPC`, and `perror` prints the message for it.
 
 ## Your turn
