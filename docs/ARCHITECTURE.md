@@ -259,7 +259,9 @@ await vm.openShell(dir, {cols, rows});     // TSIZE + TOPEN; resolves on CLTOPEN
 vm.shellInput(data);                       // TIN lines of at most 3072 raw bytes; while
                                            // a TOPEN is pending, kept for the new shell
 vm.resizeShell(cols, rows);                // TSIZE
-vm.watchFile(dir, name);                   // WATCH (the file comes at once, then changes)
+await vm.watchFile(dir, name);             // WATCH (the file comes at once, then changes);
+                                           // resolves when clmux runs it: at once, or
+                                           // when the job or PUT in flight ends
 const status = await vm.putFiles(dir, {'name': Uint8Array|string}, {onEnd});
 // tar imported as /tmp/put-<id>.tar, then PUT <id> <dir>; resolves with
 // the CLPUT status (-1: no answer in 30 s, or the machine went away).
@@ -466,7 +468,14 @@ programming:
   `../<slug>/...` from another exercise's terminal) is taken, and another
   tab's text is written silently or with the conflict notice by the rules
   above; with no `CLFILE` within 2 s (no file), the editor's text is
-  written if it differs, or if a write failed since. After a reboot the terminal says "Linux was
+  written if it differs, or if a write failed since. The 2 s count from
+  when clmux runs the page's `WATCH` (`folderPreparer` passes
+  `watchFile`'s promise to the sync's `watching`), not from the page's
+  opening: the `WATCH` goes out after the folder write, which may queue
+  behind a job, and clmux runs it after the job or `PUT` in flight. A
+  write made before the report would still be pending when the report
+  comes, so a change made meanwhile would be written over with the
+  conflict notice instead of taken. After a reboot the terminal says "Linux was
   restarted: programs stopped and files made in the terminal are gone.
   Your solution was written back." A file over 200 000 bytes or not UTF-8
   text leaves the editor alone, with a notice. When a change in the guest replaces the
