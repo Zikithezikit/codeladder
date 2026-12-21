@@ -22,7 +22,8 @@
 //              compile and run the lesson's demo, `make test` twice (no
 //              clock skew, no rebuild), edit the solution in vi
 //              (onForeground, onFileChanged), a file changed while another
-//              was watched (reported on WATCH), a test job while a program
+//              was watched (reported on WATCH), the p and t tags of the
+//              reports (the page's writes and the terminal's), a test job while a program
 //              runs in the background (onPause) and while the shell floods
 //              the console, then a reboot (onRebooted)
 //   --trace    list the guest files fetched during boot and each job
@@ -316,6 +317,7 @@ async function shellChecks(vm) {
   vm.watchFile(slug, solution);
   const first = await w.until('the report on WATCH', () => changes()[before], 10000);
   check(first.text === folder[solution], 'WATCH reports the file as it is');
+  check(first.fromPage === true, "the file putFiles wrote is reported as the page's write (p)", JSON.stringify(first).slice(-300));
 
   // vi: busybox vi takes an Esc followed within milliseconds by more keys
   // for an escape sequence, so wait before :wq.
@@ -329,6 +331,7 @@ async function shellChecks(vm) {
   const change = await w.until('the file change', () => changes()[before], 10000);
   check(change.dir === slug && change.text?.endsWith('/* edited in vi */\n'),
     'onFileChanged reports the file vi saved', JSON.stringify(change).slice(-300));
+  check(change.fromPage === false, 'the file vi saved is reported as a change in the guest (t)');
   await w.until('vi to leave the foreground', () => w.events.lastIndexOf('fg -') > w.events.indexOf('fg vi'), 10000);
   check(true, 'onForeground: vi, then the shell again');
 
@@ -340,8 +343,32 @@ async function shellChecks(vm) {
   before = changes().length;
   vm.watchFile(slug, solution);
   const rewatched = await w.until('the report on WATCH', () => changes()[before], 10000);
-  check(rewatched.text?.endsWith('/* edited in vi */\n/* from elsewhere */\n'),
-    'a change made while another file was watched is reported on WATCH', JSON.stringify(rewatched).slice(-300));
+  check(rewatched.text?.endsWith('/* edited in vi */\n/* from elsewhere */\n') && rewatched.fromPage === false,
+    'a change made while another file was watched is reported on WATCH (t)', JSON.stringify(rewatched).slice(-300));
+
+  // A write of the page's to the watched file comes back as p, after the
+  // PUT ended; the starting text put back from the terminal is then a
+  // change (t), and the page's last write made again is p.
+  before = changes().length;
+  let ended = null;
+  const putStatus = await vm.putFiles(slug, { [solution]: rewatched.text }, {
+    onEnd: (status) => { ended = { status, reports: changes().length }; },
+  });
+  const echoed = await w.until("the report of the page's write", () => changes()[before], 10000);
+  check(putStatus === 0 && ended?.status === 0 && ended.reports === before && echoed.fromPage === true &&
+    echoed.text === rewatched.text, "the page's write is reported after its PUT ended, as p", JSON.stringify(ended));
+  await w.run(`cp ${solution} saved.c`);
+  check(await vm.putFiles(slug, { 'start.c': folder[solution] }) === 0, 'putFiles writes another file');
+  before = changes().length;
+  await w.run(`cp start.c ${solution}`);
+  const putBack = await w.until('the report of the starting text', () => changes()[before], 10000);
+  check(putBack.text === folder[solution] && putBack.fromPage === false,
+    'the starting text put back from the terminal is a change (t)', JSON.stringify(putBack).slice(-300));
+  before = changes().length;
+  await w.run(`cp saved.c ${solution}`);
+  const again2 = await w.until("the report of the page's last write made again", () => changes()[before], 10000);
+  check(again2.text === rewatched.text && again2.fromPage === true,
+    "the page's last write made again in the terminal is p", JSON.stringify(again2).slice(-300));
 
   // The folder moved away and back is watched again and its file sent:
   // clmux takes a read lease on it first (nobody is writing it).
