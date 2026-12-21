@@ -617,10 +617,16 @@ test('an openShell the guest never answers rejects after the shell timeout', asy
 });
 
 test('the shell timeout does not run while a job holds the guest', async () => {
-  // clmux runs TOPEN only after the job in flight.
+  // clmux runs TOPEN only after the job in flight: CLTOPEN comes right
+  // after CLEND (in one chunk here, so the test's short time limit cannot
+  // run out between the two).
   let pending = null;
   const vm = makeVM((w, line) => {
-    pending = () => echoJob(w, line);
+    const [, id] = line.split(' ');
+    pending = () => w.emit({
+      type: 'output',
+      data: enc.encode(`${RS}CLBEGIN ${id}\r\nhello\r\n\r\n${RS}CLEND ${id} 0\r\n${RS}CLTOPEN t1\r\n`),
+    });
   }, { shellTimeoutSeconds: 0.05 });
   await vm.boot();
   const w = FakeWorker.instances[0];
@@ -634,7 +640,6 @@ test('the shell timeout does not run while a job holds the guest', async () => {
   assert.equal(settled, false);
   pending();
   await job;
-  w.out(`${RS}CLTOPEN t1\n`);
   await open;
   vm.terminate();
 });
