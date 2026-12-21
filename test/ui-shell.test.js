@@ -11,6 +11,7 @@ import {
   dimLines,
   formatPauseNote,
   isTerminalReply,
+  leaveQuestion,
   shellStatusText,
 } from '../src/ui/shell-text.js';
 
@@ -36,6 +37,13 @@ describe('terminal panel helpers', () => {
     assert.match(RESTART_CONFIRM, /running programs stop/i);
     assert.match(RESTART_CONFIRM, /files made in the terminal are deleted/i);
     assert.match(RESTART_CONFIRM, /solution is kept and written back/i);
+  });
+
+  test('leaving with a program in the foreground asks, in the spec\'s words', () => {
+    assert.equal(leaveQuestion({ busy: true, name: 'vi' }), 'vi is still running in the terminal; leave anyway?');
+    assert.equal(leaveQuestion({ busy: true, name: '' }), 'A program is still running in the terminal; leave anyway?');
+    assert.equal(leaveQuestion({ busy: false, name: '' }), null);
+    assert.equal(leaveQuestion(null), null);
   });
 
   test('status: starting until Linux is ready', () => {

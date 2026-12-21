@@ -3,24 +3,31 @@
 // Rich text is returned as an array of segments: plain strings and
 // {code: '...'} for inline code. src/ui/results.js turns them into nodes.
 
+import { isStep } from './steps.js';
+
 /* global __SITE_URL__ */
 export const SITE_URL = typeof __SITE_URL__ !== 'undefined' ? __SITE_URL__ : 'https://codeladder.pages.dev';
 
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
-/** '#/ex/copy-file' -> {name: 'exercise', slug: 'copy-file'} */
+/**
+ * '#/ex/copy-file/example' -> {name: 'exercise', slug: 'copy-file', step: 'example'};
+ * '#/ex/copy-file' has step null (the page opens the remembered step).
+ */
 export function parseRoute(hash) {
   const path = String(hash ?? '').replace(/^#\/?/, '').replace(/\/+$/, '');
   const [first, second, ...rest] = path.split('/');
   if (!first) return { name: 'home' };
-  if (first === 'ex' && second && rest.length === 0) {
+  if (first === 'ex' && second && rest.length <= 1) {
     let slug = second;
     try {
       slug = decodeURIComponent(second);
     } catch {
       return { name: 'not-found' };
     }
-    return SLUG_RE.test(slug) ? { name: 'exercise', slug } : { name: 'not-found' };
+    const step = rest.length ? rest[0] : null;
+    if (step !== null && !isStep(step)) return { name: 'not-found' };
+    return SLUG_RE.test(slug) ? { name: 'exercise', slug, step } : { name: 'not-found' };
   }
   if (first === 'about' && !second) return { name: 'about' };
   if (first === 'local' && !second) return { name: 'local' };

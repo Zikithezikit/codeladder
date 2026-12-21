@@ -22,6 +22,15 @@ export function formatPauseNote(paused) {
   return paused ? 'terminal paused while the tests run' : null;
 }
 
+/**
+ * The question before leaving an exercise while a program runs in the
+ * foreground of its terminal (spec: "When Linux restarts"), or null.
+ */
+export function leaveQuestion(fg) {
+  if (!fg?.busy) return null;
+  return `${fg.name || 'A program'} is still running in the terminal; leave anyway?`;
+}
+
 /** Whether leaving the page should ask first: once the terminal has been used. */
 export function beforeUnloadNeeded(state) {
   return Boolean(state?.used);

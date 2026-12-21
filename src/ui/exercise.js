@@ -1,5 +1,9 @@
-// The exercise page: instructions beside the editor, the Linux VM status,
-// results, the terminal, and the "Work locally" box.
+// The exercise page, in three steps (spec: "The page"): Learn, the lesson
+// alone; Example, the demo beside the terminal; Exercise, the rest of the
+// lesson beside the editor, results and the terminal, and "Work locally".
+// One terminal panel and one file sync per visit: the panel moves between
+// Example and Exercise, and a step change (#/ex/<slug>/<step>) keeps the
+// editor, the panel and the sync.
 import { createEditor } from '../editor.js';
 import { getEditorSettings, onEditorSettings, setEditorSettings } from '../editor-settings.js';
 import { fileUri, languageServer, unsupportedReason } from '../lsp/client.js';
@@ -11,12 +15,15 @@ import { VM_UNAVAILABLE_TEXT, downloadUrl, localCommand, summaryText } from './f
 import { difficultyBadge } from './home.js';
 import { renderResults } from './results.js';
 import { createShellPanel } from './shell.js';
-import { HEADER_NOTE, RESTARTED_NOTE } from './shell-text.js';
+import { HEADER_NOTE, RESTARTED_NOTE, leaveQuestion } from './shell-text.js';
+import { STEPS, isStep, rememberStep } from './steps.js';
 import { createFileSync, ensureFolder } from './sync.js';
 import { vmChip } from './vm.js';
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const RUN_SHORTCUT = isMac ? '⌘ Enter' : 'Ctrl+Enter';
+const STEP_LABELS = { learn: 'Learn', example: 'Example', exercise: 'Exercise' };
+const MAKE_TEST_NOTE = 'Typing make test in the terminal runs the same tests; only Run tests records your progress.';
 const FOLDER_FAILED_NOTE = 'The exercise files could not be written into Linux; '
   + 'they are written again when the next shell starts.';
 
@@ -57,7 +64,12 @@ export function workLocallyBox(slug) {
       ' · ', h('a', { href: '#/local' }, 'How working locally works'), ' ', message));
 }
 
-export async function renderExercise(root, slug, ctx) {
+/**
+ * Render the exercise page at `step`. Returns null when the exercise is not
+ * found, else {slug, showStep(step), leaveQuestion(), dispose()}:
+ * leaveQuestion() is the question to ask before leaving the exercise, or null.
+ */
+export async function renderExercise(root, slug, ctx, step = 'learn') {
   const { progress } = ctx;
   let index;
   let ex;
@@ -67,8 +79,10 @@ export async function renderExercise(root, slug, ctx) {
     console.error(err);
     ex = undefined;
   }
-  if (!ex) return renderNotFound(root, slug, ex === undefined);
-  document.title = `${ex.title} · CodeLadder`;
+  if (!ex) {
+    renderNotFound(root, slug, ex === undefined);
+    return null;
+  }
 
   // Boot Linux in the background while the student reads.
   ctx.vm.warmUp();
@@ -82,22 +96,37 @@ export async function renderExercise(root, slug, ctx) {
     { name: test, editable: false, text: ex.contents[test] },
   ];
 
-  // ---- instructions column ----
-  const body = h('div', { class: 'prose ex-body' });
-  body.innerHTML = ex.readmeHtml; // rendered at build time from the repo's README.md
-  body.querySelector('h1')?.remove(); // the page shows its own title
-  const description = h('article', { class: 'ex-description', 'aria-labelledby': 'ex-title' },
-    h('header', { class: 'ex-header' },
-      h('nav', { class: 'breadcrumb', 'aria-label': 'Breadcrumb' },
-        h('a', { href: '#/' }, 'Ladder'), h('span', { 'aria-hidden': 'true' }, ' / '),
-        h('span', null, unit?.title ?? '')),
-      h('h1', { id: 'ex-title', class: 'ex-title' }, ex.title),
-      h('div', { class: 'ex-tags' },
-        difficultyBadge(ex.difficulty),
-        ...(ex.syscalls ?? []).map((s) => h('code', { class: 'chip chip-code' }, s)),
-        ...(ex.concepts ?? []).filter((c) => !/\(\)$/.test(c)).map((c) => h('span', { class: 'chip' }, c)))),
-    body,
-    workLocallyBox(slug));
+  // ---- the lesson, split into its steps at build time ----
+  const lesson = document.createElement('div');
+  lesson.innerHTML = ex.readmeHtml; // rendered at build time from the repo's README.md
+  const part = (name) => [...(lesson.querySelector(`section[data-step="${name}"]`)?.childNodes ?? [])];
+  const hook = h('div', { class: 'prose ex-hook' }, part('head'));
+  hook.querySelector('h1')?.remove(); // the page shows its own title
+  const pageHeader = h('header', { class: 'ex-header' },
+    h('nav', { class: 'breadcrumb', 'aria-label': 'Breadcrumb' },
+      h('a', { href: '#/' }, 'Ladder'), h('span', { 'aria-hidden': 'true' }, ' / '),
+      h('span', null, unit?.title ?? '')),
+    h('h1', { id: 'ex-title', class: 'ex-title' }, ex.title),
+    h('div', { class: 'ex-tags' },
+      difficultyBadge(ex.difficulty),
+      ...(ex.syscalls ?? []).map((s) => h('code', { class: 'chip chip-code' }, s)),
+      ...(ex.concepts ?? []).filter((c) => !/\(\)$/.test(c)).map((c) => h('span', { class: 'chip' }, c))),
+    hook);
+
+  const stepHref = (name) => `#/ex/${slug}/${name}`;
+  const stepLinks = new Map(STEPS.map((name, i) => [name, h('a', { class: 'step-link', href: stepHref(name) },
+    h('span', { class: 'step-number', 'aria-hidden': 'true' }, String(i + 1)), STEP_LABELS[name])]));
+  const stepBar = h('nav', { class: 'step-bar', 'aria-label': 'Steps' },
+    h('ol', null, STEPS.map((name) => h('li', null, stepLinks.get(name)))));
+  const nextStepLink = (name) => h('p', { class: 'step-next' },
+    h('a', { class: 'button button-primary', href: stepHref(name) },
+      `Next: ${STEP_LABELS[name]}`, h('span', { 'aria-hidden': 'true' }, ' →')));
+  const stepViews = new Map(STEPS.map((name) => [name, h('div', { class: 'ex-step', dataset: { step: name } },
+    h('div', { class: 'prose ex-body' }, part(name)))]));
+  stepViews.get('learn').append(nextStepLink('example'));
+  stepViews.get('example').append(nextStepLink('exercise'));
+  stepViews.get('exercise').append(workLocallyBox(slug));
+  const lessonColumn = h('section', { class: 'ex-lesson', 'aria-label': 'Lesson' }, [...stepViews.values()]);
 
   // ---- workspace column ----
   const editorHosts = new Map();
@@ -175,6 +204,7 @@ export async function renderExercise(root, slug, ctx) {
   });
   const nextSlot = h('span', { class: 'next-slot' });
   const toolbar = h('div', { class: 'toolbar' }, runButton, resetButton, chip.el, nextSlot);
+  const makeTestNote = h('p', { class: 'muted small make-test-note' }, MAKE_TEST_NOTE);
 
   const resultsBody = h('div', { class: 'results-body' });
   const results = h('section', { class: 'results', 'aria-labelledby': 'results-title', 'aria-busy': 'false' },
@@ -213,10 +243,14 @@ export async function renderExercise(root, slug, ctx) {
   vimBox.addEventListener('change', () => setEditorSettings({ vim: vimBox.checked }));
   assistBox.addEventListener('change', () => setEditorSettings({ assist: assistBox.checked }));
 
+  // The terminal panel sits in one of these, depending on the step.
+  const exampleSide = h('div', { class: 'ex-side' });
+  const exerciseShellSlot = h('div', { class: 'ex-shell-slot' });
   const workspace = h('section', { class: 'ex-workspace', 'aria-label': 'Editor and results' },
-    tabList, editorArea, settingsBar, toolbar, results, shell.el, keyboardNote);
+    tabList, editorArea, settingsBar, toolbar, makeTestNote, results, exerciseShellSlot, keyboardNote);
 
-  root.replaceChildren(h('div', { class: 'ex-layout' }, description, workspace));
+  const layout = h('div', { class: 'ex-layout' }, lessonColumn, exampleSide, workspace);
+  root.replaceChildren(h('article', { class: 'ex-page', 'aria-labelledby': 'ex-title' }, pageHeader, stepBar, layout));
 
   // ---- editors ----
   let settings = getEditorSettings();
@@ -462,9 +496,65 @@ export async function renderExercise(root, slug, ctx) {
     mainEditor.focus();
   });
 
+  // ---- click-to-run: a Run button on every `$ ` line of Example and
+  // Exercise; before the shell runs, the panel queues the command ----
+  const runCommandButtons = [];
+  for (const name of ['example', 'exercise']) {
+    for (const command of stepViews.get(name).querySelectorAll('.console-command[data-command]')) {
+      const cmd = command.dataset.command;
+      const button = h('button', {
+        type: 'button',
+        class: 'console-run',
+        'aria-label': `Run in the terminal: ${cmd}`,
+        onclick: () => shell.typeCommand(cmd),
+      }, icon('play'), 'Run');
+      command.after(button);
+      runCommandButtons.push(button);
+    }
+  }
+  const renderRunButtons = ({ status }) => {
+    for (const button of runCommandButtons) button.disabled = status === 'unavailable';
+  };
+  const unsubscribeRunButtons = ctx.vm.subscribe(renderRunButtons);
+  renderRunButtons(ctx.vm.state());
+
+  // Linux boots and the folder is written while the learner reads Learn.
   shell.open();
 
+  // ---- steps ----
+  function showStep(next, { focus = true } = {}) {
+    step = isStep(next) ? next : 'learn';
+    rememberStep(slug, step);
+    document.title = `${ex.title} (${STEP_LABELS[step]}) · CodeLadder`;
+    layout.dataset.step = step;
+    for (const [name, view] of stepViews) view.hidden = name !== step;
+    for (const [name, link] of stepLinks) {
+      if (name === step) link.setAttribute('aria-current', 'step');
+      else link.removeAttribute('aria-current');
+    }
+    exampleSide.hidden = step !== 'example';
+    workspace.hidden = step !== 'exercise';
+    // One panel, one shell session: it moves with the learner.
+    if (step === 'example' && shell.el.parentNode !== exampleSide) exampleSide.append(shell.el);
+    if (step === 'exercise' && shell.el.parentNode !== exerciseShellSlot) exerciseShellSlot.append(shell.el);
+    if (step === 'exercise') {
+      // The editors were measured while hidden.
+      const shown = [...tabButtons].find(([, b]) => b.getAttribute('aria-selected') === 'true')?.[0];
+      editors.get(shown ?? solution)?.requestMeasure();
+    }
+    shell.fit();
+    if (!focus) return;
+    // Keyboard and screen reader users land on the new step's first heading.
+    const view = stepViews.get(step);
+    const target = view.querySelector('h2') ?? view;
+    target.setAttribute('tabindex', '-1');
+    target.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }
+  showStep(step, { focus: false });
+
   const onKey = (event) => {
+    if (step !== 'exercise') return;
     if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.defaultPrevented) {
       event.preventDefault();
       runTests();
@@ -472,10 +562,11 @@ export async function renderExercise(root, slug, ctx) {
   };
   document.addEventListener('keydown', onKey);
 
-  return () => {
+  const dispose = () => {
     disposed = true;
     clearTimeout(lintTimer);
     document.removeEventListener('keydown', onKey);
+    unsubscribeRunButtons();
     unsubscribeProgress();
     unsubscribeSettings();
     unsubscribeServer();
@@ -485,6 +576,13 @@ export async function renderExercise(root, slug, ctx) {
     shell.dispose();
     progress.flush();
     for (const ed of editors.values()) ed.destroy();
+  };
+
+  return {
+    slug,
+    showStep,
+    leaveQuestion: () => leaveQuestion(shell.foreground()),
+    dispose,
   };
 }
 

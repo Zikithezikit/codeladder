@@ -5,6 +5,7 @@ import { renderExercise } from './ui/exercise.js';
 import { inPageAnchor, parseRoute, storageProblemText } from './ui/format.js';
 import { renderHome } from './ui/home.js';
 import { renderAbout, renderLocal, renderNotFound } from './ui/pages.js';
+import { stepToOpen } from './ui/steps.js';
 import { createVmController } from './ui/vm.js';
 
 /* global __DEV__ */
@@ -18,6 +19,10 @@ const ctx = {
 const main = document.getElementById('main');
 let cleanup = null;
 let renderToken = 0;
+// The exercise page shown ({slug, showStep, leaveQuestion}), and the hash it
+// is shown at: a step change keeps the page, leaving it may ask first.
+let exercisePage = null;
+let shownHash = location.hash;
 
 function setActiveNav(name) {
   for (const a of document.querySelectorAll('.site-nav a')) {
@@ -26,8 +31,20 @@ function setActiveNav(name) {
   }
 }
 
+/**
+ * '#/ex/<slug>' opens the step last visited (or Learn): the address then
+ * names that step, so Back, Forward and the step links agree.
+ */
+function withStep(r) {
+  if (r.name !== 'exercise' || r.step) return r;
+  const step = stepToOpen(r.slug);
+  history.replaceState(history.state, '', `#/ex/${r.slug}/${step}`);
+  return { ...r, step };
+}
+
 async function route() {
   const token = ++renderToken;
+  exercisePage = null;
   if (cleanup) {
     try {
       cleanup();
@@ -38,7 +55,8 @@ async function route() {
   }
   // A page opened at an in-page anchor such as #main shows the ladder.
   const anchor = inPageAnchor(location.hash);
-  const r = anchor !== null && document.getElementById(anchor) ? { name: 'home' } : parseRoute(location.hash);
+  const r = anchor !== null && document.getElementById(anchor) ? { name: 'home' } : withStep(parseRoute(location.hash));
+  shownHash = location.hash;
   setActiveNav(r.name === 'exercise' ? 'home' : r.name);
   document.body.dataset.route = r.name;
   const view = h('div', { class: 'view' });
@@ -46,16 +64,20 @@ async function route() {
   try {
     let result;
     if (r.name === 'home') result = await renderHome(view, ctx);
-    else if (r.name === 'exercise') result = await renderExercise(view, r.slug, ctx);
+    else if (r.name === 'exercise') result = await renderExercise(view, r.slug, ctx, r.step);
     else if (r.name === 'about') result = renderAbout(view, ctx);
     else if (r.name === 'local') result = await renderLocal(view, ctx);
     else result = renderNotFound(view);
+    // Pages return a cleanup function; the exercise page returns itself.
+    const page = result && typeof result === 'object' ? result : null;
+    const dispose = page ? page.dispose : result;
     if (token !== renderToken) {
       // A newer navigation started while this one was loading.
-      if (typeof result === 'function') result();
+      if (typeof dispose === 'function') dispose();
       return;
     }
-    if (typeof result === 'function') cleanup = result;
+    exercisePage = page;
+    if (typeof dispose === 'function') cleanup = dispose;
   } catch (err) {
     console.error(err);
     if (token !== renderToken) return;
@@ -102,6 +124,19 @@ window.addEventListener('hashchange', () => {
   // A hash like #main typed or restored from history: scroll, do not route.
   const id = inPageAnchor(location.hash);
   if (id !== null && focusAnchor(id)) return;
+  const r = parseRoute(location.hash);
+  if (exercisePage && r.name === 'exercise' && r.slug === exercisePage.slug) {
+    exercisePage.showStep(withStep(r).step);
+    shownHash = location.hash;
+    return;
+  }
+  // Leaving the exercise ends its shell: a program still running there
+  // (vi, a demo waiting for input) asks first.
+  const question = exercisePage?.leaveQuestion();
+  if (question && !window.confirm(question)) {
+    history.replaceState(history.state, '', shownHash);
+    return;
+  }
   route();
 });
 

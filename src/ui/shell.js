@@ -6,6 +6,9 @@
 //   parent.append(panel.el);
 //   panel.open();
 //
+// The panel may move between parents (the exercise page's steps share it);
+// it refits on size changes, and panel.fit() refits at once.
+//
 // prepare() (optional, async) runs before every new shell once Linux is
 // ready, so the folder can be written first. The page says what a restart
 // of Linux lost (its folder is written again), and calls vmCtrl.markUsed()
@@ -332,6 +335,8 @@ export function createShellPanel(vmCtrl, { dir, onUsed = () => {}, prepare = asy
     printTranscript,
     isIdle,
     foreground: () => ({ ...fg }),
+    /** Fit the terminal to its screen again (after the panel moved or was shown). */
+    fit: fitToScreen,
     restart,
     dispose() {
       if (disposed) return;

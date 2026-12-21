@@ -27,13 +27,19 @@ describe('routes', () => {
   test('known routes', () => {
     assert.deepEqual(parseRoute(''), { name: 'home' });
     assert.deepEqual(parseRoute('#/'), { name: 'home' });
-    assert.deepEqual(parseRoute('#/ex/copy-file'), { name: 'exercise', slug: 'copy-file' });
-    assert.deepEqual(parseRoute('#/ex/copy-file/'), { name: 'exercise', slug: 'copy-file' });
+    assert.deepEqual(parseRoute('#/ex/copy-file'), { name: 'exercise', slug: 'copy-file', step: null });
+    assert.deepEqual(parseRoute('#/ex/copy-file/'), { name: 'exercise', slug: 'copy-file', step: null });
     assert.deepEqual(parseRoute('#/about'), { name: 'about' });
     assert.deepEqual(parseRoute('#/local'), { name: 'local' });
   });
+  test('an exercise step', () => {
+    assert.deepEqual(parseRoute('#/ex/copy-file/learn'), { name: 'exercise', slug: 'copy-file', step: 'learn' });
+    assert.deepEqual(parseRoute('#/ex/copy-file/example'), { name: 'exercise', slug: 'copy-file', step: 'example' });
+    assert.deepEqual(parseRoute('#/ex/copy-file/exercise/'), { name: 'exercise', slug: 'copy-file', step: 'exercise' });
+  });
   test('anything else is not found', () => {
-    for (const hash of ['#/ex/', '#/ex/Copy_File', '#/ex/a/b', '#/ex/%E0%A4%A', '#/nope', '#/about/x']) {
+    for (const hash of ['#/ex/', '#/ex/Copy_File', '#/ex/a/b', '#/ex/copy-file/Example', '#/ex/copy-file/head',
+      '#/ex/copy-file/example/x', '#/ex/copy-file/constructor', '#/ex/%E0%A4%A', '#/nope', '#/about/x']) {
       assert.equal(parseRoute(hash).name, 'not-found', hash);
     }
   });

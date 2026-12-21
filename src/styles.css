@@ -791,7 +791,91 @@ kbd.shortcut {
   color: var(--fail);
 }
 
-/* ---- exercise page ---- */
+/* ---- exercise page: the header, the step bar and three steps (Learn:
+   the lesson alone; Example: lesson and terminal; Exercise: lesson and
+   editor, results and terminal), stacked on narrow screens ---- */
+
+.ex-header {
+  margin-block-end: 1rem;
+}
+
+.ex-hook {
+  max-inline-size: 52rem;
+}
+
+.ex-hook p {
+  margin-block: 0;
+}
+
+.step-bar ol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 1.25rem;
+  padding: 0;
+  list-style: none;
+}
+
+.step-bar li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.step-bar li + li::before {
+  content: "";
+  inline-size: 2rem;
+  border-block-start: 2px solid var(--border);
+}
+
+.step-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.3rem 0.85rem 0.3rem 0.35rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--fg);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.step-link:hover {
+  border-color: var(--primary);
+}
+
+.step-link[aria-current="step"] {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-fg);
+}
+
+.step-number {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  font-size: 0.8rem;
+}
+
+.step-next {
+  margin-block: 1.75rem 0;
+}
+
+/* Phones: the three steps fit on one line without the connectors. */
+@media (max-width: 480px) {
+  .step-bar ol {
+    gap: 0.4rem;
+  }
+
+  .step-bar li + li::before {
+    display: none;
+  }
+}
 
 .ex-layout {
   display: grid;
@@ -804,6 +888,16 @@ kbd.shortcut {
   min-inline-size: 0;
 }
 
+.ex-layout > [hidden],
+.ex-step[hidden] {
+  display: none;
+}
+
+/* Learn: one reading column. */
+.ex-layout[data-step="learn"] {
+  max-inline-size: 52rem;
+}
+
 .ex-body pre {
   max-inline-size: 100%;
   /* Function signatures in the instructions wrap rather than scroll. */
@@ -812,19 +906,35 @@ kbd.shortcut {
 }
 
 @media (min-width: 960px) {
-  .ex-layout {
+  .ex-layout[data-step="example"],
+  .ex-layout[data-step="exercise"] {
     grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
   }
 
-  .ex-description {
+  /* Exercise: the lesson scrolls on its own beside the editor. */
+  .ex-layout[data-step="exercise"] .ex-lesson {
     position: sticky;
     inset-block-start: 1rem;
     max-block-size: calc(100vh - 2rem);
     overflow-y: auto;
   }
+
+  /* Example: the terminal stays in view while the demo is read. */
+  .ex-side {
+    position: sticky;
+    inset-block-start: 1rem;
+  }
 }
 
-.ex-description {
+.ex-side .shell {
+  margin-block: 0;
+}
+
+.ex-side .shell-screen {
+  block-size: clamp(20rem, 60vh, 34rem);
+}
+
+.ex-lesson {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -1048,6 +1158,10 @@ kbd.shortcut {
 
 .editor-note {
   margin-block: 0.75rem 0;
+}
+
+.make-test-note {
+  margin-block: 0 0.5rem;
 }
 
 .editor-note kbd {
@@ -1365,7 +1479,7 @@ kbd.shortcut {
     grid-column: 2;
   }
 
-  .ex-description {
+  .ex-lesson {
     padding: 1rem;
   }
 }
@@ -1451,6 +1565,11 @@ kbd.shortcut {
   }
 
   .rung-passed .rung-marker {
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .step-link[aria-current="step"] {
     background: Highlight;
     color: HighlightText;
   }
@@ -2860,4 +2979,30 @@ kbd.shortcut {
 
 .console-output {
   color: var(--muted);
+}
+
+/* Click-to-run on a command line (Example and Exercise steps). */
+.console-run {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-inline-start: 0.6rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--link);
+  font: 600 0.72rem/1.5 var(--font-sans);
+  vertical-align: 0.1em;
+  cursor: pointer;
+  user-select: none;
+}
+
+.console-run:hover {
+  border-color: var(--primary);
+}
+
+.console-run:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
 }

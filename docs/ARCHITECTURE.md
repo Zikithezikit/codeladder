@@ -318,11 +318,28 @@ programming:
 
 ## UI: `src/`
 
-- Hash router: `#/` (the ladder), `#/ex/<slug>`, `#/about`, `#/local`
-  (how to work locally).
-- Exercise page: instructions (README.md rendered) beside a CodeMirror 6
-  editor (C mode) with tabs for the editable `.c`, the read-only `.h` and
-  the read-only test file.
+- Hash router: `#/` (the ladder), `#/ex/<slug>/<step>` with step `learn`,
+  `example` or `exercise`, `#/about`, `#/local` (how to work locally).
+  `#/ex/<slug>` opens the step last visited for that exercise
+  (`localStorage` key `codeladder:steps`, `src/ui/steps.js`), or Learn, and
+  the address is rewritten to name it. A step change keeps the page (editor,
+  terminal and file sync); leaving the exercise while a program runs in
+  the terminal's foreground asks "vi is still running in the terminal;
+  leave anyway?", and a cancel puts the previous address back.
+- Exercise page (`src/ui/exercise.js`), in three steps under a step bar,
+  from the build's `<section data-step>` parts of README.html; the title
+  and hook head every step. Learn: one reading column, which never waits
+  for Linux. Example: the demo part beside the terminal. Exercise: the
+  rest of the lesson and "Work locally" beside a CodeMirror 6 editor (C
+  mode) with tabs for the editable `.c`, the read-only `.h` and the
+  read-only test file, the toolbar, a note that `make test` in the
+  terminal records no progress, the results and the terminal. One terminal
+  panel per visit moves between Example and Exercise (same shell); it is
+  opened when the page opens, so Linux and the folder get ready during
+  Learn. On Example and Exercise every `$ ` line of a console block has a
+  Run button that types the command at the prompt (queued until the shell
+  runs; disabled when Linux cannot run here). Narrower than 960 px the
+  columns stack.
   Run tests (Ctrl/Cmd+Enter), reset to the stub. A status chip shows the
   Linux VM state ("Linux: booting... 2.1 s", "Linux: ready"). Results:
   per-test status with failure details (expected/actual, errno names),
