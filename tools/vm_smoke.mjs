@@ -23,7 +23,8 @@
 //              clock skew, no rebuild), edit the solution in vi
 //              (onForeground, onFileChanged), a file changed while another
 //              was watched (reported on WATCH), the p and t tags of the
-//              reports (the page's writes and the terminal's), a test job while a program
+//              reports (the page's writes and the terminal's), a terminal
+//              save made while a page's write runs, a test job while a program
 //              runs in the background (onPause) and while the shell floods
 //              the console, then a reboot (onRebooted)
 //   --trace    list the guest files fetched during boot and each job
@@ -377,6 +378,25 @@ async function shellChecks(vm) {
   check(again2.text === rewatched.text && again2.fromPage === false,
     "after a reported change, the page's last write made again in the terminal is a change (t)",
     JSON.stringify(again2).slice(-300));
+
+  // A terminal save made while a page's write runs is never lost unseen:
+  // clmux stops the learner's programs while tar runs, so the save lands
+  // before tar (reported first) or after it (reported after the PUT), and
+  // either way it comes back as a change (t). The big file only widens
+  // the window.
+  const savesSeen = [];
+  for (const delay of ['0.02', '0.05', '0.1']) {
+    before = changes().length;
+    vm.shellInput(`sleep ${delay}; cp start.c ${solution}\n`);
+    await vm.putFiles(slug, { 'big.bin': 'x'.repeat(8 << 20), [solution]: `${rewatched.text}/* editor ${delay} */\n` });
+    await w.run('true');
+    const saved = await w.until('the report of the terminal save', () =>
+      changes().slice(before).find((c) => c.text === folder[solution] && c.fromPage === false), 10000).catch(() => null);
+    savesSeen.push(saved ? 'reported' : 'lost');
+  }
+  await w.run(`rm -f big.bin; cp saved.c ${solution}`);
+  check(savesSeen.every((s) => s === 'reported'), 'a terminal save made while a PUT runs is reported as a change (t)',
+    savesSeen.join(', '));
 
   // The folder moved away and back is watched again and its file sent:
   // clmux takes a read lease on it first (nobody is writing it).

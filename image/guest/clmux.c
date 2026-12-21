@@ -531,6 +531,15 @@ static void check_foreground(void)
  * is then not taken for the page's. While a PUT runs, the watch waits (as
  * during a job), so its report comes after CLPUT and is tagged against the
  * fingerprints of that PUT.
+ *
+ * And while a PUT runs, the learner's programs are stopped, as for a job
+ * (pause_learner) but with no CLPAUSE: a PUT comes with every edit, and
+ * the page shows nothing for it. Otherwise a terminal save landing before
+ * tar writes the file would be overwritten with its event unread, and the
+ * file then read after CLPUT would be tar's: p, and the save lost unseen.
+ * A save made before the pause is reported before tar runs (start_put
+ * reads the queued events first); one the pause holds back lands after
+ * tar, and its report, after CLPUT, is t.
  */
 struct put_record {
     char dir[130], name[130];
@@ -912,6 +921,11 @@ static void start_put(const char *id, const char *dir)
         return;
     }
     unlink(path);
+    /* The learner's programs wait for tar, as for a job but with no
+     * CLPAUSE (see "what PUTs wrote"); a change they made before is
+     * reported now, before tar can write over it. */
+    pause_learner();
+    read_inotify();
     snprintf(put_dir, sizeof put_dir, "%s", dir);
     put_fingerprint(fd, dir);
     snprintf(path, sizeof path, "%s/%s", home, dir);
@@ -934,8 +948,10 @@ static void start_put(const char *id, const char *dir)
         _exit(127);
     }
     close(fd);
-    if (put_pid < 0)
+    if (put_pid < 0) {
+        resume_learner();
         frame("CLPUT %s 254", put_id);
+    }
 }
 
 static void reap_children(void)
@@ -955,6 +971,7 @@ static void reap_children(void)
             if (code == 0)
                 put_commit(put_dir);
             put_pending_n = put_pending_all = 0;
+            resume_learner();
             frame("CLPUT %s %d", put_id, code);
         } else if (pid == shell_pid) {
             sh_exited = 1;

@@ -68,7 +68,7 @@ class Mux:
     outside frames (job output). shell holds the decoded CLTOUT bytes.
     """
 
-    def __init__(self, tmp: Path, run_job: str = DEFAULT_JOB):
+    def __init__(self, tmp: Path, run_job: str = DEFAULT_JOB, env: dict[str, str] | None = None):
         self.home = tmp / "home"
         self.inbox = tmp / "inbox"
         self.home.mkdir()
@@ -78,7 +78,7 @@ class Mux:
         job.chmod(0o755)
         self.tag = uuid.uuid4().hex
         env = dict(os.environ, CLMUX_HOME=str(self.home), CLMUX_RUN_JOB=str(job),
-                   CLMUX_TMP=str(self.inbox), CLMUX_TEST_TAG=self.tag)
+                   CLMUX_TMP=str(self.inbox), CLMUX_TEST_TAG=self.tag, **(env or {}))
         master, slave = pty.openpty()
         self.log = open(tmp / "stderr", "wb")
         self.proc = subprocess.Popen([str(BINARY), "--test"], stdin=slave, stdout=slave,
@@ -255,9 +255,13 @@ def put_tar(inbox: Path, pid: str, files: dict[str, bytes], mtime: int = 0) -> P
 class ClmuxTest(unittest.TestCase):
     run_job = DEFAULT_JOB
 
+    def env(self) -> dict[str, str]:
+        """More environment for clmux (self.tmp exists by then)."""
+        return {}
+
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="clmux-test-"))
-        self.mux = Mux(self.tmp, self.run_job)
+        self.mux = Mux(self.tmp, self.run_job, self.env())
         self.mux.wait_frame("CLREADY", [], timeout=5)
 
     def tearDown(self):
@@ -668,7 +672,7 @@ class TestFiles(ClmuxTest):
         self.assertFalse((self.tmp / "escape").exists())
 
 
-class TestTags(ClmuxTest):
+class TagTest(ClmuxTest):
     """Every CLFILE says whether its content is what the last PUT wrote to
     that file (p) or not (t). See "what PUTs wrote" in clmux.c."""
 
@@ -685,6 +689,8 @@ class TestTags(ClmuxTest):
         self.mux.wait(lambda: len(self.mux.frames("CLFILE")) > count, 5, f"CLFILE {tag} {content!r}")
         self.assertEqual(self.mux.frames("CLFILE")[count][2], ["ex", name, tag, b64(content)])
 
+
+class TestTags(TagTest):
     def test_a_put_is_p_and_the_put_s_text_made_again_p(self):
         self.put("1", {"a.c": b"one\n"})
         self.mux.send("WATCH ex a.c")
@@ -800,6 +806,68 @@ SLOW_TAR = """#!/bin/sh
 sleep 1
 exec {tar} "$@"
 """
+
+
+class TestTerminalWritesAndPuts(TagTest):
+    """A PUT pauses the learner's programs, as a job does, without
+    CLPAUSE: a terminal save cannot land under tar unseen. tar here waits
+    1 s before it unpacks, so a save made meanwhile would be overwritten."""
+
+    def env(self) -> dict[str, str]:
+        bin_dir = self.tmp / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "tar").write_text(SLOW_TAR.format(tar=shutil.which("tar")))
+        (bin_dir / "tar").chmod(0o755)
+        return {"PATH": f"{bin_dir}:{os.environ['PATH']}"}
+
+    def test_a_terminal_save_during_a_put_comes_after_it_as_t(self):
+        self.put("1", {"a.c": b"orig\n"})
+        self.mux.open_shell()
+        self.mux.send("WATCH ex a.c")
+        self.next_file("p", b"orig\n")
+        self.mux.type("sleep 0.3; printf 'vi save\\n' > a.c\n")
+        put_tar(self.mux.inbox, "2", {"a.c": b"editor\n"})
+        self.mux.send("PUT 2 ex")
+        done = self.mux.wait_frame("CLPUT", ["2", "0"])
+        saved = self.mux.wait_frame("CLFILE", ["ex", "a.c", "t", b64(b"vi save\n")])
+        self.assertLess(self.mux.items.index(done), self.mux.items.index(saved))
+        self.mux.settle(0.3)
+        self.assertEqual((self.mux.home / "ex" / "a.c").read_bytes(), b"vi save\n")
+        self.assertEqual(self.mux.frames("CLFILE")[-1], saved)
+        self.assertEqual(self.mux.frames("CLPAUSE"), [])
+
+    def test_a_put_resumes_the_learner_s_programs(self):
+        self.mux.open_shell()
+        self.mux.type("sh -c 'while :; do :; done' & echo LOOP=$!\n")
+        loop = int(self.mux.wait_shell(rb"LOOP=(\d+)").group(1))
+        put_tar(self.mux.inbox, "1", {"a.c": b"one\n"})
+        self.mux.send("PUT 1 ex")
+        self.mux.wait(lambda: proc_state(loop) == "T", 0.8, "the loop to be stopped during the PUT")
+        self.mux.wait_frame("CLPUT", ["1", "0"])
+        self.mux.wait(lambda: proc_state(loop) in ("R", "S"), 2, "the loop to run again")
+        self.mux.type("kill %1; echo back$((4+4))\n")
+        self.mux.wait_shell(rb"back8")
+
+
+class TestChangesQueuedBeforeAPut(TagTest):
+    def test_a_change_queued_before_a_put_is_reported_before_tar_runs(self):
+        self.put("1", {"a.c": b"orig\n"})
+        self.mux.send("WATCH ex a.c")
+        self.next_file("p", b"orig\n")
+        # The save's event and the PUT reach clmux in the same poll.
+        os.kill(self.mux.proc.pid, signal.SIGSTOP)
+        try:
+            self.write(b"vi save\n")
+            put_tar(self.mux.inbox, "2", {"a.c": b"editor\n"})
+            self.mux.send("PUT 2 ex")
+            time.sleep(0.1)
+        finally:
+            os.kill(self.mux.proc.pid, signal.SIGCONT)
+        done = self.mux.wait_frame("CLPUT", ["2", "0"])
+        saved = self.mux.wait_frame("CLFILE", ["ex", "a.c", "t", b64(b"vi save\n")])
+        echo = self.mux.wait_frame("CLFILE", ["ex", "a.c", "p", b64(b"editor\n")])
+        self.assertLess(self.mux.items.index(saved), self.mux.items.index(done))
+        self.assertLess(self.mux.items.index(done), self.mux.items.index(echo))
 
 
 class TestSessions(ClmuxTest):
