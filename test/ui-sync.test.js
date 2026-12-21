@@ -520,6 +520,32 @@ describe('revisiting an exercise', () => {
     assert.deepEqual(vm2.puts.at(-1).files, { 'copy_file.c': 'int e2;\n' });
   });
 
+  test('a report of the newest write confirms the older ones: a later visit takes an older text back as a change', async () => {
+    const vm = fakeVm();
+    const first = setup({ vm, text: 'int t;\n' });
+    await writeFolder(vm, first.sync, 'int t;\n');
+    first.type('int e1;\n');
+    mock.timers.tick(500);
+    await settle();
+    first.type('int e2;\n');
+    mock.timers.tick(500);
+    await settle(); // every PUT ended (CLPUT) before any report came
+    first.guest('int e2;\n'); // one report for the three writes
+    first.sync.dispose();
+    // From another exercise's terminal, vi ../copy-file/copy_file.c makes it
+    // e1 again.
+    const again = setup({ vm, text: 'int e2;\n' });
+    again.guest('int e1;\n'); // the report on WATCH
+    assert.equal(again.editor.text, 'int e1;\n');
+    assert.deepEqual(again.guestChanges, [1]);
+    assert.deepEqual(again.announced, [takenNotice('copy_file.c')]);
+    assert.deepEqual(again.notes, []);
+    again.type('int e1; int e3;\n');
+    mock.timers.tick(500);
+    assert.deepEqual(vm.puts.at(-1).files, { 'copy_file.c': 'int e1; int e3;\n' });
+    assert.deepEqual(again.notes, []);
+  });
+
   test('the first visit after a boot writes nothing extra and says nothing', async () => {
     const vm = fakeVm();
     const old = setup({ vm, text: 'int a;\n' });

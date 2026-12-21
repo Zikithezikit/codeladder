@@ -159,9 +159,14 @@ export function createFileSync({
     const waited = awaitingReport;
     endWait();
     if (text !== null) {
-      // clmux reports the page's own writes too.
+      // clmux reports the page's own writes too. A report of what the page
+      // knows also confirms the writes before it, whose own reports may never
+      // come (clmux reads the file once for several writes). Left in the
+      // list, they would make an older text the learner writes again in the
+      // terminal look like an echo. The oldest match: a text written twice
+      // keeps its later write in the list.
       let unchanged = text === known;
-      const i = unchanged ? -1 : echoes.indexOf(text);
+      const i = echoes.indexOf(text);
       if (i >= 0) {
         echoes.splice(0, i + 1);
         setKnown(text); // the guest has it, even if its PUT has not ended
