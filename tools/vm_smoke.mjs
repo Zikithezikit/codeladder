@@ -343,6 +343,14 @@ async function shellChecks(vm) {
   check(rewatched.text?.endsWith('/* edited in vi */\n/* from elsewhere */\n'),
     'a change made while another file was watched is reported on WATCH', JSON.stringify(rewatched).slice(-300));
 
+  // The folder moved away and back is watched again and its file sent:
+  // clmux takes a read lease on it first (nobody is writing it).
+  before = changes().length;
+  await w.run(`cd .. && mv ${slug} ${slug}.away && mv ${slug}.away ${slug} && cd ${slug}`);
+  const moved = await w.until('the report after the move', () => changes()[before], 10000);
+  check(moved.text === rewatched.text, 'a folder moved away and back is watched again and its file sent',
+    JSON.stringify(moved).slice(-300));
+
   // A test job while a program runs in the background: the terminal is
   // paused around the job, which passes.
   await w.run('yes > /dev/null &');

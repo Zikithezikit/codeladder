@@ -444,10 +444,104 @@ class TestFiles(ClmuxTest):
         made.rename(self.mux.home / "ex")
         self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(b"moved\n")])
 
-    def test_a_put_into_a_removed_folder_reports_only_the_whole_file(self):
+    def assert_sent_only_once_closed(self, f, before: int, rest: bytes, whole: bytes) -> None:
+        """No CLFILE past the first `before`; once f gets the rest and is
+        closed, one with all of it."""
+        self.mux.send("PING 2")
+        self.mux.wait_frame("CLPONG", ["2"])
+        self.mux.settle(0.3)
+        self.assertEqual(self.mux.frames("CLFILE")[before:], [])
+        count = before
+        f.write(rest)
+        f.close()
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(whole)])
+        self.mux.settle(0.3)
+        self.assertEqual(len(self.mux.frames("CLFILE")), count + 1)
+
+    def test_a_folder_moved_in_with_its_file_still_written_waits_for_its_close(self):
+        self.mux.send("WATCH ex a.c")
+        self.mux.send("PING 1")
+        self.mux.wait_frame("CLPONG", ["1"])
+        made = self.mux.home / "made"
+        made.mkdir()
+        f = open(made / "a.c", "wb")
+        f.write(b"half")
+        f.flush()
+        made.rename(self.mux.home / "ex")
+        self.assert_sent_only_once_closed(f, 0, b" and the rest\n", b"half and the rest\n")
+
+    def test_a_folder_replaced_while_its_file_is_written_waits_for_its_close(self):
+        # mv ~/ex ~/ex.old, then a folder moved in whose file is still being
+        # written, seen by clmux in one go (it is stopped meanwhile): the old
+        # folder's IN_MOVE_SELF and the new one's IN_MOVED_TO re-arm the
+        # watch; the file is sent once it is closed, not half written.
+        folder = self.mux.home / "ex"
+        folder.mkdir()
+        (folder / "a.c").write_bytes(b"one\n")
+        self.mux.send("WATCH ex a.c")
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(b"one\n")])
+        made = self.mux.home / "made"
+        made.mkdir()
+        os.kill(self.mux.proc.pid, signal.SIGSTOP)
+        try:
+            folder.rename(self.mux.home / "ex.old")
+            f = open(made / "a.c", "wb")
+            f.write(b"half")
+            f.flush()
+            made.rename(folder)
+        finally:
+            os.kill(self.mux.proc.pid, signal.SIGCONT)
+        self.assert_sent_only_once_closed(f, 1, b" and the rest\n", b"half and the rest\n")
+
+    def test_a_put_whose_file_is_half_written_when_the_folder_is_watched_again_waits(self):
+        # rm -r ~/ex, then the page's PUT makes the folder again. The
+        # archive comes through a pipe, so tar stops halfway through a.c;
+        # then the folder is moved away and back, and clmux watches it
+        # again while tar still writes a.c. Only the whole file is sent,
+        # when tar closes it.
+        folder = self.mux.home / "ex"
+        folder.mkdir()
+        (folder / "a.c").write_bytes(b"one\n")
+        self.mux.send("WATCH ex a.c")
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(b"one\n")])
+        shutil.rmtree(folder)
+        content = b"int v;\n" * 20000  # 140 000 bytes: many tar records
+        archive = io.BytesIO()
+        with tarfile.open(fileobj=archive, mode="w", format=tarfile.USTAR_FORMAT) as tar:
+            info = tarfile.TarInfo("a.c")
+            info.size = len(content)
+            info.mode = 0o644
+            tar.addfile(info, io.BytesIO(content))
+        archive = archive.getvalue()
+        fifo = self.mux.inbox / "put-q.tar"
+        os.mkfifo(fifo)
+        pipe = os.open(fifo, os.O_RDWR)  # so clmux's open does not wait
+        try:
+            self.mux.send("PUT q ex")
+            first = 512 + 60000
+            os.write(pipe, archive[:first])
+            self.mux.wait(lambda: (folder / "a.c").exists() and (folder / "a.c").stat().st_size >= 40960,
+                          5, "a.c half written")
+            self.mux.settle(0.2)
+            folder.rename(self.mux.home / "ex.tmp")
+            (self.mux.home / "ex.tmp").rename(folder)
+            self.mux.settle(0.5)
+            self.assertEqual(self.mux.frames("CLFILE"), [("F", "CLFILE", ["ex", "a.c", b64(b"one\n")])])
+            os.write(pipe, archive[first:])
+        finally:
+            os.close(pipe)
+        self.mux.wait_frame("CLPUT", ["q", "0"])
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(content)])
+        self.mux.settle(0.3)
+        self.assertEqual(len(self.mux.frames("CLFILE")), 2)
+
+    def test_puts_into_a_removed_folder_echo_only_whole_files(self):
         # rm -r ~/ex, then an edit in the editor: the page's PUT makes the
-        # folder again. Only the whole file comes back (its echo), never an
-        # empty or partial one, which the page would take for a change.
+        # folder again, and its file comes back whole (its echo). A check
+        # that nothing else comes back; whether clmux watches the new
+        # folder before or after tar writes a.c depends on timing, so the
+        # half-written cases are the tests above (a new folder, one moved
+        # in or replaced, and a PUT stopped halfway).
         folder = self.mux.home / "ex"
         folder.mkdir()
         (folder / "a.c").write_bytes(b"one\n")

@@ -517,17 +517,18 @@ static void check_foreground(void)
  * made or moved in: a folder replaced or removed and made again (mv, rm -r,
  * the page writing it after a restart) is watched again, and its file sent.
  *
- * A folder just made (IN_CREATE: mkdir, or tar unpacking a PUT) is still
- * being filled, so its file may be empty or half written. The writes that
- * follow bring their own IN_CLOSE_WRITE, so nothing is sent at once; but a
- * file written and closed between the mkdir and inotify_add_watch brought
- * its events to no watch. So the file found is sent only if nobody has it
- * open for writing: a read lease (F_SETLEASE F_RDLCK) is granted only then,
- * and while it is held (just for the read) a writer's open() waits. If a
- * writer has it open, its close is seen (the watch is in place by then).
- * If the lease cannot be had for another reason, nothing is sent: a file
- * of the page's own PUT then only misses its echo, which the page does not
- * need.
+ * A folder watched again after an inotify event (made: mkdir, tar
+ * unpacking a PUT; moved in; the old one moved or removed; a queue
+ * overflow) may still be being filled, so its file may be empty or half
+ * written. A write that follows brings its own IN_CLOSE_WRITE; but a file
+ * written and closed before inotify_add_watch brought its events to no
+ * watch. So the file found is sent only if nobody has it open for writing:
+ * a read lease (F_SETLEASE F_RDLCK) is granted only then, and while it is
+ * held (just for the read) a writer's open() waits. If a writer has it
+ * open, its close is seen (the watch is in place by then). If the lease
+ * cannot be had for another reason, nothing is sent: a file of the page's
+ * own PUT then only misses its echo, which the page does not need. WATCH
+ * sends the file as it is.
  */
 static int watch_wd = -1, watch_dir_fd = -1, home_wd = -1;
 static char watch_dir[130], watch_name[130];
@@ -593,7 +594,7 @@ static void send_watched_file(int how)
 static void read_inotify(void)
 {
     char b[8192] __attribute__((aligned(__alignof__(struct inotify_event))));
-    int changed = 0, rearm = 0, made = 0;
+    int changed = 0, rearm = 0;
     ssize_t n;
     while ((n = read(inotify_fd, b, sizeof b)) > 0)
         for (char *p = b; p < b + n;) {
@@ -602,8 +603,6 @@ static void read_inotify(void)
                 rearm = 1; /* events were dropped: a change may be among them */
             } else if (e->wd == home_wd && e->len && !strcmp(e->name, watch_dir)) {
                 rearm = 1; /* the folder was made or moved in */
-                if (e->mask & IN_CREATE)
-                    made = 1; /* and may still be filled */
             } else if (watch_wd >= 0 && e->wd == watch_wd &&
                        e->mask & (IN_IGNORED | IN_MOVE_SELF | IN_DELETE_SELF)) {
                 rearm = 1; /* the folder went away or was moved */
@@ -616,7 +615,7 @@ static void read_inotify(void)
         char dir[sizeof watch_dir], name[sizeof watch_name];
         strcpy(dir, watch_dir);
         strcpy(name, watch_name);
-        watch(dir, name, made ? SEND_IF_CLOSED : SEND_NOW);
+        watch(dir, name, SEND_IF_CLOSED);
     } else if (changed && watch_dir_fd >= 0) {
         send_watched_file(SEND_NOW);
     }
