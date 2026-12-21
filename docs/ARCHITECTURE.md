@@ -165,7 +165,7 @@ names (letters, digits, `.`, `_`, `-`; not starting with `.`) under
 | `TOPEN <id> <dir>` | end the current shell session (SIGHUP and SIGCONT to every process in its session, SIGKILL to those left 1 s later) and start `sh -l` as `learner` on a new pseudo-terminal in `/home/learner/<dir>` (`/home/learner` if there is no such folder); there is no separate close command |
 | `TIN <base64>` | bytes for the shell's terminal (typed keys, Ctrl-C as 0x03); lines up to 64 KiB |
 | `TSIZE <cols> <rows>` | the terminal's size (`TIOCSWINSZ`, so programs get SIGWINCH); kept for later sessions |
-| `PUT <id> <dir>` | unpack `/tmp/put-<id>.tar` (imported by the page) into `/home/learner/<dir>`, creating it, as `learner` (so everything is learner's), with the guest's time as the files' time (`tar -m`: the page's clock and the guest's differ, and `make` must not see files in the future); the tar is deleted. While tar runs, every `learner` process is stopped, as for a job but with no `CLPAUSE`, and a change the watch has queued is reported before tar starts (so a terminal save lands before tar, and is reported first, or after it, and is reported after `CLPUT`; never under it unseen). Before tar runs, clmux reads the archive and fingerprints each regular file it puts at the top of the folder (64-bit FNV-1a of the content, and the size); if tar ends with status 0, those fingerprints replace the earlier ones for the same files, in a table of the last 128 files written (the oldest dropped first); a failed `PUT` records nothing, a file over 200 000 bytes drops its record, and so does a `CLFILE` tagged `t` for the file. The `CLFILE` tag compares against this table |
+| `PUT <id> <dir>` | unpack `/tmp/put-<id>.tar` (imported by the page) into `/home/learner/<dir>`, creating it, as `learner` (so everything is learner's), with the guest's time as the files' time (`tar -m`: the page's clock and the guest's differ, and `make` must not see files in the future); the tar is deleted. While tar runs, every `learner` process is stopped, as for a job but with no `CLPAUSE`, and before tar starts a change the watch has queued is reported, and so is the watched file (if the `PUT` is into its folder) when it differs from what was last sent: a writer that has not closed it yet (`cat > a.c`, `exec 3>a.c`) brings no event. So a save closed before tar is reported first, and one the pause holds back lands after tar and is reported after `CLPUT`. Not reported: what a writer holding the file open across the `PUT` (or a save stopped between its open and its close) writes after it: tar replaces the file, so that goes into the old one, and its close reports tar's file. The stop and continue are visible to the learner's programs, on every `PUT`: calls never restarted after a stop (`sigtimedwait`, `sigwaitinfo`, `epoll_wait`, `semop`; see signal(7)) return `EINTR`, and a parent gets `SIGCHLD` with `CLD_STOPPED` and `CLD_CONTINUED` for its children (`strace` shows them). Before tar runs, clmux reads the archive and fingerprints each regular file it puts at the top of the folder (64-bit FNV-1a of the content, and the size); if tar ends with status 0, those fingerprints replace the earlier ones for the same files, in a table of the last 128 files written (the oldest dropped first); a failed `PUT` records nothing and drops the records of its files (tar may have written some), a file over 200 000 bytes drops its record, and so does a `CLFILE` tagged `t` for the file. The `CLFILE` tag compares against this table |
 | `WATCH <dir> <name>` | send `/home/learner/<dir>/<name>` as it is now (`CLFILE`, nothing if there is no such file), then report its changes; one watch at a time, a new `WATCH` replaces it. The watch follows the folder: if it is moved away, removed, or made again (`mv`, `rm -r`, `cp -r`, a `PUT` after a restart), the folder of that name is watched again once it exists. A folder watched again (made by `mkdir` or tar, moved in, or after an inotify queue overflow) may still be being filled: its file is sent at once only if no process has it open for writing (checked with a read lease, `F_SETLEASE`, held while it is read); otherwise its close brings it; meanwhile the lease is tried again every 250 ms, and after 5 s the file is sent as it is (a writer may never close it: `exec 3>>a.c`). The retries pause while a job or `PUT` runs; a new `WATCH` ends them |
 
 | guest → page | meaning |
@@ -195,8 +195,11 @@ Order and flow (clmux is one `poll` loop, commands are handled in order):
   terminal is still read and no `CLPAUSE` is sent: the learner's programs
   are stopped, and the watch waits, so the `CLFILE` of what a `PUT`
   wrote comes after its `CLPUT`, tagged against its fingerprints. A
-  change queued before the `PUT` is reported before tar starts; one the
+  change queued before the `PUT`, or written into the watched file by a
+  writer that has not closed it, is reported before tar starts; one the
   pause holds back lands after tar, and is reported after `CLPUT` as `t`.
+  What a writer holding the file open writes after the `PUT` goes into
+  the file tar replaced, and is not reported.
 - Console output goes through one queue. clmux stops reading the
   shell's terminal (and the job's) while more than 256 KiB wait in it,
   so a flooding program (`yes`, `cat` of a big file) is slowed to what
@@ -439,7 +442,8 @@ programming:
   keeps, per machine, boot and file and past the page, the text the guest
   has as far as it knows: that of the last write that ended with status 0
   (in the guest's order, whichever page made it, even one closed since),
-  or of the last report. A write that ends with another status (the page
+  or of the last report. A write that ends with 254 or 127 wrote nothing
+  and changes nothing of this. One that ends with another status (the page
   stopped waiting, or tar failed after writing the file) may still be in
   the guest, untagged: until the next report or write that ends well, a
   `t` of its text is the page's write, and a `t` of the text known before
@@ -466,10 +470,16 @@ programming:
   opens or has its own shell, so the previous page's session cannot print
   into it while the folder is written. The first change in the guest per visit
   calls `markUsed()` and prints the header's line once. Reset writes the
-  stub to the guest at once. A terminal save never lands under a `PUT`
-  unseen: clmux stops the learner's programs while tar runs and reports a
-  change already queued before tar starts (see `PUT`), so the save comes
-  back `t` and the rules above decide. One ordering is known and accepted:
+  stub to the guest at once. A terminal save closed before or after a
+  `PUT` is reported: clmux stops the learner's programs while tar runs and
+  reports a change already queued, or the file as an unclosed writer left
+  it, before tar starts (see `PUT`), so the save comes back `t` and the
+  rules above decide. Not reported: a write through a descriptor opened
+  before the `PUT` and written after it (`cat > file` typed on, `exec
+  3>file`, a save stopped mid-write); tar replaced the file, so it lands
+  in the old one. What that writer wrote before the `PUT` is reported,
+  so the page was told of the change (with the conflict notice, as its
+  own write is pending). One ordering is known and accepted:
   a terminal save made while a job runs when the page is left before the
   job ends (the new `WATCH` replaces the old watch with its event unread,
   and the closed page's queued write then runs). The page's write then
