@@ -37,6 +37,7 @@ import * as esbuild from 'esbuild';
 import { Marked } from 'marked';
 import { classHighlighter, highlightCode } from '@lezer/highlight';
 import { parser as cppParser } from '@lezer/cpp';
+import { renderCall, renderConsole, renderFlow } from './diagrams.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const SITE_URL = (process.env.CODELADDER_SITE_URL || 'https://codeladder.pages.dev').replace(/\/+$/, '');
@@ -171,10 +172,15 @@ const marked = new Marked({
   gfm: true,
   renderer: {
     code({ text, lang }) {
-      const language = (lang || '').trim().split(/\s+/)[0].toLowerCase();
+      const [language = '', file] = (lang || '').trim().toLowerCase().split(/\s+/);
+      if (language === 'call') return renderCall(text);
+      if (language === 'flow') return renderFlow(text);
+      if (language === 'console') return renderConsole(text);
       const body = C_LANGS.has(language) ? highlightC(text) : escapeHtml(text);
       const cls = language ? ` class="language-${escapeHtml(language)}"` : '';
-      return `<pre class="code-block"><code${cls}>${body}</code></pre>\n`;
+      const pre = `<pre class="code-block"><code${cls}>${body}</code></pre>\n`;
+      // ```c name.c: a whole program, shown with its file name.
+      return file ? `<figure class="code-file"><figcaption>${escapeHtml(file)}</figcaption>${pre}</figure>\n` : pre;
     },
     link({ href, title, tokens }) {
       const text = this.parser.parseInline(tokens);
@@ -512,7 +518,9 @@ clean:
 export function downloadReadme(readme, meta, siteUrl = SITE_URL) {
   const bin = meta.files.test.replace(/\.c$/, '');
   const first = meta.tests[0]?.id ?? 'test_name';
-  return `${readme.replace(/\s*$/, '')}
+  // Links to other lessons (#/ex/...) point at the site in the download.
+  const text = readme.replace(/\]\(#\//g, `](${siteUrl}/#/`).replace(/\s*$/, '');
+  return `${text}
 
 ## Running the tests
 

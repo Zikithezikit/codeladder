@@ -11,7 +11,12 @@ For each exercise (exercises/<slug>/ with .meta/config.json):
      descriptors, unreaped children);
   2. the stub builds with gcc -Wall -Werror and its test program runs to
      the end (its tests are expected to fail);
-  3. with --guest, the reference solution also passes inside the website's
+  3. the README follows the lesson format (docs/EXERCISES.md): its
+     sections are in order, every whole program in it (a ```c name.c
+     block) compiles and links with gcc -Wall -Wextra -Werror and does
+     not contain the exercise's own functions, and lesson links lead to
+     real exercises;
+  4. with --guest, the reference solution also passes inside the website's
      64-bit RISC-V Linux guest, compiled by TinyCC, exactly as the site
      runs it. This boots the guest once with the native TinyEMU build in a
      Docker container. The VM directory (temu, vm.cfg, bbl64.bin,
@@ -25,6 +30,7 @@ import argparse
 import io
 import json
 import os
+import re
 import select
 import shutil
 import subprocess
@@ -166,6 +172,50 @@ def check_host(slug: str, config: dict) -> list[str]:
             errors.append(f"{slug}: stub's test run never finished (exit {res['exit']})")
         else:
             errors += stub_problems(slug, res, "on the host")
+    return errors
+
+
+# Lesson sections, in order. A Demo heading reads "## Demo: <what it shows>".
+LESSON_SECTIONS = ["## In this lesson", "## Demo", "## Your turn", "## Things to know",
+                   "## Summary", "## Useful man pages"]
+GCC_DEMO = ["-std=gnu11", "-Wall", "-Wextra", "-Werror", "-pthread"]
+
+
+def check_lesson(slug: str, config: dict) -> list[str]:
+    errors = []
+    ex = EXERCISES / slug
+    readme = (ex / "README.md").read_text()
+    headings = [line for line in readme.splitlines() if line.startswith("## ")]
+    at = 0
+    for want in LESSON_SECTIONS:
+        found = next((i for i, h in enumerate(headings) if i >= at and h.startswith(want)), None)
+        if found is None:
+            errors.append(f"{slug}: README has no '{want}' section after the previous one")
+        else:
+            at = found + 1
+    if not readme.startswith("# "):
+        errors.append(f"{slug}: README must start with '# <title>'")
+
+    known = {p.parent.parent.name for p in EXERCISES.glob("*/.meta/config.json")}
+    for target in re.findall(r"\]\(#/ex/([^)\s]+)\)", readme):
+        if target not in known:
+            errors.append(f"{slug}: README links to #/ex/{target}, which is not an exercise")
+
+    header = (ex / config["files"]["header"]).read_text()
+    own = set(re.findall(r"^[A-Za-z_][\w\s\*]*?\b([a-z_][a-z0-9_]*)\s*\([^;{]*\)\s*;", header, re.M))
+    programs = re.findall(r"^```c ([\w.-]+\.c)\n(.*?)^```$", readme, re.M | re.S)
+    with tempfile.TemporaryDirectory() as t:
+        for name, source in programs:
+            used = sorted(f for f in own if re.search(rf"\b{re.escape(f)}\s*\(", source))
+            if used:
+                errors.append(f"{slug}: README program {name} contains the exercise's own "
+                              f"function(s) {', '.join(used)}: the demo must not solve the exercise")
+            src = Path(t) / name
+            src.write_text(source)
+            r = subprocess.run(["gcc", *GCC_DEMO, "-o", str(Path(t) / "demo"), str(src)],
+                               capture_output=True, text=True)
+            if r.returncode != 0:
+                errors.append(f"{slug}: README program {name} does not compile:\n{r.stderr}")
     return errors
 
 
@@ -333,7 +383,7 @@ def main() -> int:
         for slug in slugs:
             config, errs = load(slug)
             if not errs:
-                errs = check_host(slug, config)
+                errs = check_lesson(slug, config) + check_host(slug, config)
             if not errs and guest is not None:
                 errs = check_guest(guest, slug, config)
             print(f"{'ok' if not errs else 'FAIL':4} {slug}", flush=True)

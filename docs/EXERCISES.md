@@ -6,7 +6,7 @@ reference: read all its files before writing a new one.
 
 ```
 exercises/<slug>/
-  README.md             instructions shown on the site and in the download
+  README.md             the lesson shown on the site and in the download
   <name>.h              the API: prototypes, types, documented (read-only for students)
   <name>.c              the stub the student edits
   test_<name>.c         the tests, using harness/ladder.h
@@ -111,29 +111,95 @@ EINTR where relevant, closes what it opens, preserves `errno` across
 cleanup. Must compile with `-std=gnu11 -Wall -Wextra -Werror` and run
 clean under ASan/UBSan.
 
-## README.md
+## README.md: the lesson
+
+Each README is a short lesson in the style of a good lecture module: say
+what is coming, explain one idea at a time with a picture of the call,
+show a small complete program at work, then hand over the exercise and
+recap. `exercises/copy-file/README.md` is the model.
 
 ```markdown
 # <Title>
 
 <One or two sentences: what you will build and why it matters.>
 
-## Instructions
+## In this lesson
 
-<The function signature(s) in a ```c block, then exactly what to implement,
-including the error convention. Mention every behavior the tests check.>
+<3-6 bullets: the ideas, in the order the sections teach them.>
+
+## <One idea>            (two to five of these concept sections)
+
+<Short paragraphs. Show each new call as a ```call diagram, and how data
+or processes connect as a ```flow diagram. One idea per section.>
+
+## Demo: <what the program shows>
+
+<One sentence on what the program does, then a ```c name.c block: a whole
+program, 15-45 lines, lines at most 60 characters. It shows this lesson's
+calls at work on a different task than the exercise, so it never solves
+it. Then a numbered walk through the lines that matter. Then a ```console
+block: compile it, run it, check the result, including one failure. The
+output must be real: run the program on Linux and paste what it printed.>
+
+## <One more idea>       (optional: what the demo leads to, e.g. error paths)
+
+## Your turn
+
+<The function signature(s) in a ```c block, then exactly what to
+implement, including the error convention. Mention every behavior the
+tests check, and end with a sentence on what the tests try.>
 
 ## Things to know
 
-<3-6 bullets: the Linux facts and pitfalls this exercise is about.>
+<2-5 bullets: details for the exercise not already taught above.>
+
+## Summary
+
+<3-6 bullets that restate the lesson's facts. Then one line pointing to the
+next lesson, linked as [Title](#/ex/<slug>); the last lesson of the
+ladder says so.>
 
 ## Useful man pages
 
 `man 2 open`, ...
 ```
 
-American English, second person, short sentences. Code and identifiers
-in backticks.
+Diagram blocks (rendered by `tools/diagrams.mjs`, plain text in the
+download):
+
+````markdown
+```call
+n = read(fd, buf, size)
+n: bytes actually read; `0` at end of file, `-1` on error
+fd: an open file descriptor
+buf: where the bytes go
+size: the most to read; never more than `buf` holds
+```
+````
+
+The first line is the call; each other line labels a part of it (a whole
+word that occurs in the call). Keep the call short, about 36 characters at
+most, so the labeled lines fit beside the lesson. Label the result too.
+Split a call with many flags into two diagrams (the call with `flags`, then
+the flags), as in write-message and append-log.
+
+````markdown
+```flow
+[source file] --read()--> [buf] --write()--> [destination file]
+{kernel} <--system call-- [your program]
+```
+````
+
+Each line is a row of `[boxes]` (or `{highlighted boxes}`) joined by
+arrows: `-->`, `<--`, `<-->`, or with a label, `--label-->`. At most four
+boxes in a row, with short text. Rows turn into columns on a narrow screen.
+
+Lesson links (`#/ex/<slug>`) point at the website in the download.
+
+Voice: American English, second person, short sentences. Code and
+identifiers in backticks. Explain why, not just what: what the kernel
+does, what goes wrong without the step. No sentences copied from other
+courses or man pages.
 
 ## Checking
 
