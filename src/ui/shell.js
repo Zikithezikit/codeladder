@@ -14,11 +14,13 @@ import { Terminal } from '@xterm/xterm';
 import { h, icon } from './dom.js';
 import {
   HEADER_NOTE,
+  KEYS_NOTE,
   RESTARTED_NOTE,
   RESTART_CONFIRM,
   RESTART_TITLE,
   SHELL_ENDED,
   beforeUnloadNeeded,
+  createFocusEscape,
   dimLines,
   formatPauseNote,
   isTerminalReply,
@@ -39,7 +41,7 @@ export function createShellPanel(vmCtrl, { dir, onUsed = () => {}, prepare = asy
   let opening = null;
   let fg = { busy: false, name: '' };
   let disposed = false;
-  const usage = { used: false };
+  let used = false; // onUsed fired for this panel
   const deferredNotes = [];  // notes held while a program owns the screen
   const queuedCommands = []; // typeCommand before the shell runs
   const waiters = new Set(); // cancel functions of whenReady()
@@ -50,6 +52,7 @@ export function createShellPanel(vmCtrl, { dir, onUsed = () => {}, prepare = asy
   const restartButton = h('button', { type: 'button', class: 'button button-small button-quiet shell-restart' },
     icon('reset'), 'Restart Linux');
   const screen = h('div', { class: 'shell-screen' });
+  const keysNote = h('p', { class: 'shell-keys muted small', id: `shell-keys-${id}` }, KEYS_NOTE);
   const pauseLine = h('p', { class: 'shell-pause', role: 'status', hidden: true });
   const confirmButton = h('button', { type: 'button', class: 'button button-primary' }, 'Restart Linux');
   const cancelButton = h('button', { type: 'button', class: 'button' }, 'Cancel');
@@ -65,6 +68,7 @@ export function createShellPanel(vmCtrl, { dir, onUsed = () => {}, prepare = asy
     h('p', { class: 'shell-note muted small' }, HEADER_NOTE),
     screen,
     pauseLine,
+    keysNote,
     dialog);
 
   // ---- terminal ----
@@ -76,11 +80,17 @@ export function createShellPanel(vmCtrl, { dir, onUsed = () => {}, prepare = asy
   });
   const fit = new FitAddon();
   term.loadAddon(fit);
+  // xterm.js keeps Tab (completion) and Shift+Tab: Esc then Tab leaves.
+  // Esc reaches the shell only while a program (vi, less) runs.
+  term.attachCustomKeyEventHandler(createFocusEscape(() => !isIdle()));
 
   /** xterm.js measures its font when opened, so it opens once it is on the page. */
   const fitToScreen = () => {
     if (disposed || !screen.isConnected || !screen.clientWidth || !screen.clientHeight) return;
-    if (!term.element) term.open(screen);
+    if (!term.element) {
+      term.open(screen);
+      term.textarea?.setAttribute('aria-describedby', keysNote.id);
+    }
     fit.fit();
   };
   const resizeObserver = new ResizeObserver(fitToScreen);
@@ -104,16 +114,12 @@ export function createShellPanel(vmCtrl, { dir, onUsed = () => {}, prepare = asy
     if (shellRuns()) vm()?.resizeShell(cols, rows);
   });
 
-  // ---- leaving the page once the terminal was used ----
-  const onBeforeUnload = (event) => {
-    if (!beforeUnloadNeeded(usage)) return;
-    event.preventDefault();
-    event.returnValue = ''; // older Safari and Firefox
-  };
+  // ---- once the terminal was used, leaving the tab asks first (the VM
+  // controller keeps that for the tab: the files outlive this page) ----
   function markUsed() {
-    if (usage.used || disposed) return;
-    usage.used = true;
-    window.addEventListener('beforeunload', onBeforeUnload);
+    if (used || disposed) return;
+    used = true;
+    vmCtrl.markUsed();
     onUsed();
   }
 
@@ -336,7 +342,6 @@ export function createShellPanel(vmCtrl, { dir, onUsed = () => {}, prepare = asy
       for (const cancel of [...waiters]) cancel();
       for (const off of unsubscribers) off();
       resizeObserver.disconnect();
-      window.removeEventListener('beforeunload', onBeforeUnload);
       if (dialog.open) dialog.close('');
       term.dispose();
     },

@@ -52,4 +52,26 @@ describe('VM controller', () => {
       assert.equal(typeof fake[name], 'function', name);
     }
   });
+
+  test('once the terminal was used, leaving the tab asks first, for good', () => {
+    const added = [];
+    const removed = [];
+    const win = {
+      addEventListener: (type, fn) => added.push([type, fn]),
+      removeEventListener: (type, fn) => removed.push([type, fn]),
+    };
+    const ctrl = createVmController({ supported: () => false, win });
+    assert.equal(ctrl.used(), false);
+    assert.deepEqual(added, []);
+    ctrl.markUsed();
+    ctrl.markUsed();
+    assert.equal(ctrl.used(), true);
+    assert.equal(added.length, 1);
+    assert.equal(added[0][0], 'beforeunload');
+    const event = { defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+    added[0][1](event);
+    assert.equal(event.defaultPrevented, true);
+    assert.deepEqual(removed, []);
+  });
 });
+

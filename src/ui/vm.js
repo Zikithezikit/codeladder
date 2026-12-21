@@ -3,6 +3,7 @@
 import { LinuxVM } from '../vm/client.js';
 import { h } from './dom.js';
 import { vmStatusText } from './format.js';
+import { beforeUnloadNeeded } from './shell-text.js';
 
 const VM_EVENTS = ['shellOutput', 'shellExit', 'fileChanged', 'foreground', 'pause', 'rebooted'];
 
@@ -15,9 +16,15 @@ export function browserCanRunVM(g = globalThis) {
  *   createVM:   factory for the LinuxVM (tests)
  *   supported:  () => boolean, default browserCanRunVM; when false, status
  *               is 'unavailable' and vm() returns null
+ *   win:        where the beforeunload listener goes (tests), default window
  */
-export function createVmController({ createVM, supported = createVM ? () => true : browserCanRunVM } = {}) {
+export function createVmController({
+  createVM,
+  supported = createVM ? () => true : browserCanRunVM,
+  win = globalThis.window,
+} = {}) {
   let vm = null;
+  const usage = { used: false };
   let status = 'idle';
   let loadedBytes = 0;
   let startedAt = 0;
@@ -80,6 +87,13 @@ export function createVmController({ createVM, supported = createVM ? () => true
     return vm;
   }
 
+  // Files made in the guest outlive any one exercise page but not the tab.
+  const onBeforeUnload = (event) => {
+    if (!beforeUnloadNeeded(usage)) return;
+    event.preventDefault();
+    event.returnValue = ''; // older Safari and Firefox
+  };
+
   const ctrl = {
     /** The LinuxVM (created on first use), or null if it cannot be created. */
     vm: get,
@@ -110,6 +124,17 @@ export function createVmController({ createVM, supported = createVM ? () => true
       events.get(event).add(fn);
       return () => events.get(event).delete(fn);
     },
+    /**
+     * The learner used the terminal (typed into it or changed a file in the
+     * guest): from now on leaving the tab asks first ("Leave site?"). The
+     * listener stays for the tab's life, whatever page is shown.
+     */
+    markUsed() {
+      if (usage.used) return;
+      usage.used = true;
+      win?.addEventListener('beforeunload', onBeforeUnload);
+    },
+    used: () => usage.used,
   };
   return ctrl;
 }

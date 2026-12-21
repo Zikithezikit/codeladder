@@ -5,7 +5,9 @@ import { describe, test } from 'node:test';
 import {
   HEADER_NOTE,
   RESTART_CONFIRM,
+  KEYS_NOTE,
   beforeUnloadNeeded,
+  createFocusEscape,
   dimLines,
   formatPauseNote,
   isTerminalReply,
@@ -59,5 +61,59 @@ describe('terminal panel helpers', () => {
   test('dim lines end in CR LF and reset the style', () => {
     assert.equal(dimLines('a\nb'), '\x1b[2ma\x1b[22m\r\n\x1b[2mb\x1b[22m\r\n');
     assert.equal(dimLines('one\r\n'), '\x1b[2mone\x1b[22m\r\n');
+  });
+
+  describe('Esc and then Tab moves focus out of the terminal', () => {
+    const down = (key, mods = {}) => ({ type: 'keydown', key, shiftKey: false, ctrlKey: false, altKey: false,
+      metaKey: false, ...mods });
+    const up = (key) => ({ ...down(key), type: 'keyup' });
+
+    test('Tab alone goes to the shell (completion)', () => {
+      const handle = createFocusEscape();
+      assert.equal(handle(down('Tab')), true);
+      assert.equal(handle(down('Tab')), true);
+    });
+
+    test('Esc goes to the shell; the Tab right after it leaves the terminal', () => {
+      const handle = createFocusEscape();
+      assert.equal(handle(down('Escape')), true);
+      assert.equal(handle(up('Escape')), true);
+      assert.equal(handle(down('Tab')), false);
+      assert.equal(handle(down('Tab')), true, 'only the first Tab after Esc');
+    });
+
+    test('Shift+Tab after Esc leaves backwards; pressing Shift does not cancel it', () => {
+      const handle = createFocusEscape();
+      handle(down('Escape'));
+      assert.equal(handle(down('Shift', { shiftKey: true })), true);
+      assert.equal(handle(down('Tab', { shiftKey: true })), false);
+    });
+
+    test('another key between Esc and Tab cancels it (vi, Esc-sequences)', () => {
+      const handle = createFocusEscape();
+      handle(down('Escape'));
+      assert.equal(handle(down('a')), true);
+      assert.equal(handle(down('Tab')), true);
+      handle(down('Escape'));
+      assert.equal(handle(down('Tab', { ctrlKey: true })), true);
+    });
+
+    test('Esc reaches the shell only when it should (a program like vi runs)', () => {
+      // busybox's prompt reads a lone ESC as the start of a key sequence and
+      // throws away the next burst of input (a paste, a typed command).
+      let program = false;
+      const handle = createFocusEscape(() => program);
+      assert.equal(handle(down('Escape')), false, 'kept from the idle prompt');
+      assert.equal(handle(down('Tab')), false, 'and still arms the way out');
+      program = true;
+      assert.equal(handle(down('Escape')), true, 'vi gets it');
+      assert.equal(handle(down('Tab')), false);
+    });
+
+    test('the terminal says how to leave it', () => {
+      assert.match(KEYS_NOTE, /Esc/);
+      assert.match(KEYS_NOTE, /Tab/);
+      assert.match(KEYS_NOTE, /move focus out of the terminal/);
+    });
   });
 });

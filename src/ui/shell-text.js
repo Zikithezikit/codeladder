@@ -12,6 +12,9 @@ export const RESTART_CONFIRM = 'Running programs stop and files made in the term
 export const RESTARTED_NOTE = 'Linux was restarted.';
 export const SHELL_ENDED = '[shell ended: press Enter for a new one]';
 
+/** Under the terminal: the way out for keyboard users (see createFocusEscape). */
+export const KEYS_NOTE = 'In the terminal, Tab completes. To move focus out of the terminal, press Esc and then Tab.';
+
 /** The dim line shown while clmux pauses the learner's programs for a test run. */
 export function formatPauseNote(paused) {
   return paused ? 'terminal paused while the tests run' : null;
@@ -53,4 +56,25 @@ export function dimLines(text) {
     .split(/\r?\n/)
     .map((line) => `\x1b[2m${line}\x1b[22m\r\n`)
     .join('');
+}
+
+const MODIFIERS = new Set(['Shift', 'Control', 'Alt', 'Meta']);
+
+/**
+ * xterm.js key handler (term.attachCustomKeyEventHandler) that keeps the
+ * terminal from trapping the keyboard: a Tab or Shift+Tab right after Esc is
+ * left to the browser, which moves focus. Esc itself goes to the shell only
+ * when escapeToShell() says so: a program like vi needs it, but busybox's
+ * prompt reads a lone ESC as the start of a key sequence and throws away the
+ * next burst of input. Returns false for the events xterm.js must not handle.
+ */
+export function createFocusEscape(escapeToShell = () => true) {
+  let armed = false;
+  return (event) => {
+    if (event.type !== 'keydown' || MODIFIERS.has(event.key)) return true;
+    const leave = armed && event.key === 'Tab' && !event.ctrlKey && !event.altKey && !event.metaKey;
+    armed = event.key === 'Escape';
+    if (armed) return escapeToShell();
+    return !leave;
+  };
 }

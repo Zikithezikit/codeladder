@@ -340,11 +340,16 @@ programming:
   reboot it says "Linux was restarted." and opens a new one. Notes and
   transcripts go above the prompt only while no program owns the screen
   (the shell redraws its line on a size change, so the panel sends one).
-  While a test job pauses the learner's programs a dim line says so. Once
-  the terminal was used (typed into, or a file changed in the guest),
-  leaving the page asks the browser to confirm. The controller
-  (`src/ui/vm.js`, `on(event, fn)`) passes the VM's shell and file events
-  to every listener.
+  While a test job pauses the learner's programs a dim line says so. Tab
+  goes to the shell; Esc and then Tab moves focus out (a note under the
+  terminal says so). Esc itself reaches the shell only while a program
+  (vi, less) runs: at busybox's prompt a lone ESC would make it throw away
+  the next burst of input as an unknown key sequence. Once the terminal was used (typed into, or a file
+  changed in the guest), leaving the tab asks the browser to confirm: the
+  controller's `markUsed()` adds the `beforeunload` listener for the
+  tab's life, since the guest's files outlive any one exercise page. The
+  controller (`src/ui/vm.js`, `on(event, fn)`) passes the VM's shell and
+  file events to every listener.
 - Editor settings below the editor, kept in `localStorage` key
   `codeladder:editor` (`src/editor-settings.js`): "Vim keys"
   (`@replit/codemirror-vim`; `:w` runs the tests, `:format` formats,
