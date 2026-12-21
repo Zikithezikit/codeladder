@@ -12,8 +12,9 @@
 //   <RS>CLTOPEN <id>       the shell "TOPEN <id>" asked for runs
 //   <RS>CLTEXIT            the shell ended
 //   <RS>CLPUT <id> <status>  "PUT <id>" is done
-//   <RS>CLFILE <dir> <name> <base64>|-  the watched file (on WATCH, then
-//                          each time it changed)
+//   <RS>CLFILE <dir> <name> p|t <base64>|-  the watched file (on WATCH,
+//                          then each time it changed); p: exactly what the
+//                          last PUT wrote to it, t: anything else
 //   <RS>CLFG 1 <name> | CLFG 0  a program is / is no longer in the foreground
 //
 // Between CLBEGIN and CLEND only the job frames (and CLVERSION, which marks
@@ -29,7 +30,7 @@
 export const RS = '\x1e';
 
 /** The CLVERSION this page speaks (image/guest/clmux.c, PROTOCOL_VERSION). */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 const JOB_FRAME = /^CL(READY|PONG|BEGIN|END)(?: (\S+))?(?: (-?\d+))?$/;
 // Like CLREADY, it marks clmux starting, so it counts inside a job too.
@@ -37,7 +38,7 @@ const VERSION_FRAME = /^CLVERSION (\d+)$/;
 const B64 = '[A-Za-z0-9+/]*={0,2}';
 const SHELL_FRAMES = {
   TOUT: new RegExp(`^CLTOUT (${B64})$`),
-  FILE: new RegExp(`^CLFILE (\\S+) (\\S+) (-|${B64})$`),
+  FILE: new RegExp(`^CLFILE (\\S+) (\\S+) ([pt]) (-|${B64})$`),
   FG: /^CLFG (?:1 (\S+)|0)$/,
   PAUSE: /^CLPAUSE ([01])$/,
   PUT: /^CLPUT (\S+) (-?\d+)$/,
@@ -68,8 +69,11 @@ export class ConsoleParser {
    *   onShellOpen(id)                CLTOPEN
    *   onShellExit()                  CLTEXIT
    *   onPut(id, status)              CLPUT
-   *   onFile(dir, name, data)        CLFILE; data is a Uint8Array, or
-   *                                  null for a file over the limit
+   *   onFile(dir, name, data, fromPage)
+   *                                  CLFILE; data is a Uint8Array, or
+   *                                  null for a file over the limit;
+   *                                  fromPage: the tag is p (the file is
+   *                                  what the last PUT wrote to it)
    *   onForeground(busy, name)       CLFG (name is '' when not busy)
    * @param {object} [options]
    * @param {number} [options.maxJobOutput=4194304]  keep at most this many
@@ -189,9 +193,9 @@ export class ConsoleParser {
       if (!bytes) return false;
       h.onShellOutput?.(bytes);
     } else if ((f = SHELL_FRAMES.FILE.exec(line))) {
-      const data = f[3] === '-' ? null : decodeBase64(f[3]);
+      const data = f[4] === '-' ? null : decodeBase64(f[4]);
       if (data === undefined) return false;
-      h.onFile?.(f[1], f[2], data);
+      h.onFile?.(f[1], f[2], data, f[3] === 'p');
     } else if ((f = SHELL_FRAMES.FG.exec(line))) {
       h.onForeground?.(f[1] !== undefined, f[1] ?? '');
     } else if ((f = SHELL_FRAMES.PAUSE.exec(line))) {

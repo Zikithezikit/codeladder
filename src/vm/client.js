@@ -13,13 +13,15 @@
 // protocol"):
 //
 //   vm.onShellOutput = (bytes) => {};  vm.onShellExit = () => {};
-//   vm.onFileChanged = ({dir, name, data}) => {};  // data null: too large
+//   vm.onFileChanged = ({dir, name, data, fromPage}) => {};  // data null: too large;
+//                      // fromPage: it is exactly what the last putFiles wrote there
 //   vm.onForeground = ({busy, name}) => {};  vm.onPause = (paused) => {};
 //   vm.onRebooted = () => {};  // after every boot but the first
 //   await vm.openShell(dir, {cols, rows});  // rejects after 30 s without an answer
 //   vm.shellInput(data); vm.resizeShell(cols, rows);
 //   vm.watchFile(dir, name);  // onFileChanged: the file as it is, then its changes
 //   const status = await vm.putFiles(dir, { 'name': '...' });  // 0: written
+//   vm.putFiles(dir, files, { onEnd: (status) => {} });  // onEnd: at CLPUT, in order
 
 import { ConsoleParser, PROTOCOL_VERSION } from './protocol.js';
 import { createTar } from './tar.js';
@@ -184,7 +186,7 @@ export class LinuxVM {
       onPut: (id, status) => {
         if (this._put?.id === id) this._finishPut(status);
       },
-      onFile: (dir, name, data) => this.onFileChanged?.({ dir, name, data }),
+      onFile: (dir, name, data, fromPage) => this.onFileChanged?.({ dir, name, data, fromPage }),
       onForeground: (busy, name) => this.onForeground?.({ busy, name }),
       onPause: (paused) => this.onPause?.(paused),
       onText: (text) => {
@@ -403,12 +405,18 @@ export class LinuxVM {
    * clmux's status: 0 written, 254 bad name or archive, else tar's status;
    * -1 if the guest did not answer or the machine went away.
    *
+   * onEnd(status), if given, is called with the same status as soon as the
+   * PUT ends, before any later frame of the console is handled (a CLFILE
+   * after the CLPUT, say); the promise resolves later. It is not called if
+   * the promise rejects (Linux could not start).
+   *
    * @param {string} dir
    * @param {Object<string, Uint8Array|string>} files
+   * @param {{onEnd?: (status: number) => void}} [options]
    * @returns {Promise<number>}
    */
-  putFiles(dir, files) {
-    const put = this._queue.then(() => this._putFiles(dir, files));
+  putFiles(dir, files, { onEnd } = {}) {
+    const put = this._queue.then(() => this._putFiles(dir, files, onEnd));
     this._queue = put.catch(() => {});
     return put;
   }
@@ -447,12 +455,12 @@ export class LinuxVM {
     }
   }
 
-  async _putFiles(dir, files) {
+  async _putFiles(dir, files, onEnd) {
     await this._ensureBooted();
     const id = String(this._nextPutId++);
     const tar = createTar(files);
     return new Promise((resolve) => {
-      const put = { id, resolve };
+      const put = { id, resolve, onEnd };
       this._put = put;
       const limit = (this.options.putTimeoutSeconds ?? PUT_TIMEOUT) * 1000;
       let extra = 0;
@@ -480,6 +488,11 @@ export class LinuxVM {
     if (!put) return;
     clearTimeout(put.timer);
     this._put = null;
+    try {
+      put.onEnd?.(status);
+    } catch (err) {
+      console.error(err);
+    }
     put.resolve(status);
   }
 

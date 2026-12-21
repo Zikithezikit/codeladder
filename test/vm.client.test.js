@@ -4,7 +4,7 @@ import { LinuxVM } from '../src/vm/client.js';
 
 const RS = '\x1e';
 // What clmux prints when it starts.
-const READY = `${RS}CLVERSION 1\n${RS}CLREADY\n`;
+const READY = `${RS}CLVERSION 2\n${RS}CLREADY\n`;
 const enc = new TextEncoder();
 
 // A stand-in for src/vm/worker.js plus the guest agent.
@@ -463,6 +463,32 @@ test('putFiles waits for the job in flight', async () => {
   vm.terminate();
 });
 
+test("putFiles' onEnd comes at CLPUT, before a CLFILE in the same chunk", async () => {
+  const vm = makeVM(echoJob);
+  await vm.boot();
+  const w = FakeWorker.instances[0];
+  const seen = [];
+  w.guest = (w, line) => {
+    if (!line.startsWith('PUT')) return false;
+    // One chunk, as clmux often sends them.
+    w.emit({ type: 'output', data: enc.encode(`${RS}CLPUT ${line.split(' ')[1]} 0\r\n${RS}CLFILE d a p ${b64('x')}\r\n`) });
+    return true;
+  };
+  vm.onFileChanged = (f) => seen.push(['file', f.fromPage]);
+  const put = vm.putFiles('d', { a: 'x' }, { onEnd: (status) => seen.push(['end', status]) });
+  put.then((status) => seen.push(['resolved', status]));
+  assert.equal(await put, 0);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(seen, [['end', 0], ['file', true], ['resolved', 0]]);
+  // A PUT that never ends well calls it too, with its status.
+  const ends = [];
+  w.guest = (w, line) => line.startsWith('PUT');
+  vm.options.putTimeoutSeconds = 0.05;
+  assert.equal(await vm.putFiles('d', { a: 'y' }, { onEnd: (s) => ends.push(s) }), -1);
+  assert.deepEqual(ends, [-1]);
+  vm.terminate();
+});
+
 test('a PUT the guest never answers resolves with -1', async () => {
   const vm = makeVM(echoJob, { putTimeoutSeconds: 0.05 });
   await vm.boot();
@@ -477,7 +503,7 @@ test('a PUT the guest never answers resolves with -1', async () => {
 test('guest events reach the callbacks', async () => {
   const vm = makeVM(echoJob);
   const seen = [];
-  vm.onFileChanged = (f) => seen.push(['file', f.dir, f.name, f.data && new TextDecoder().decode(f.data)]);
+  vm.onFileChanged = (f) => seen.push(['file', f.dir, f.name, f.data && new TextDecoder().decode(f.data), f.fromPage]);
   vm.onForeground = (f) => seen.push(['fg', f.busy, f.name]);
   vm.onPause = (p) => seen.push(['pause', p]);
   vm.onShellExit = () => seen.push(['exit']);
@@ -486,12 +512,12 @@ test('guest events reach the callbacks', async () => {
   vm.watchFile('copy-file', 'copy.c');
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(w.lines.at(-1), 'WATCH copy-file copy.c');
-  w.out(`${RS}CLFILE copy-file copy.c ${b64('int y;\n')}\n${RS}CLFILE copy-file copy.c -\n` +
+  w.out(`${RS}CLFILE copy-file copy.c p ${b64('int y;\n')}\n${RS}CLFILE copy-file copy.c t -\n` +
         `${RS}CLFG 1 vi\n${RS}CLFG 0\n${RS}CLPAUSE 1\n${RS}CLPAUSE 0\n${RS}CLTEXIT\n`);
   await new Promise((r) => setTimeout(r, 20));
   assert.deepEqual(seen, [
-    ['file', 'copy-file', 'copy.c', 'int y;\n'],
-    ['file', 'copy-file', 'copy.c', null],
+    ['file', 'copy-file', 'copy.c', 'int y;\n', true],
+    ['file', 'copy-file', 'copy.c', null, false],
     ['fg', true, 'vi'],
     ['fg', false, ''],
     ['pause', true],
@@ -574,7 +600,7 @@ test('a guest without the protocol version (another build) restarts Linux, then 
       // An older Linux, for example from a service worker's cache: its
       // agent says CLREADY but no CLVERSION.
       w.out = function (text) {
-        FakeWorker.prototype.out.call(this, text.replace(`${RS}CLVERSION 1\n`, ''));
+        FakeWorker.prototype.out.call(this, text.replace(`${RS}CLVERSION 2\n`, ''));
       };
       return w;
     },
@@ -586,7 +612,7 @@ test('a guest without the protocol version (another build) restarts Linux, then 
   vm.terminate();
 });
 
-test('a guest of another protocol version is restarted with the current build', async () => {
+test('a guest of another protocol version (the previous build) is restarted with the current build', async () => {
   let starts = 0;
   const vm = new LinuxVM({
     base: 'http://example.test/linux/',
@@ -594,7 +620,7 @@ test('a guest of another protocol version is restarted with the current build', 
       const w = new FakeWorker(echoJob);
       if (++starts === 1) {
         w.out = function (text) {
-          FakeWorker.prototype.out.call(this, text.replace('CLVERSION 1', 'CLVERSION 7'));
+          FakeWorker.prototype.out.call(this, text.replace('CLVERSION 2', 'CLVERSION 1'));
         };
       }
       return w;

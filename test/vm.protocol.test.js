@@ -142,7 +142,7 @@ function recordAll() {
     onShellOutput: (bytes) => events.push(['tout', Array.from(bytes)]),
     onShellOpen: (id) => events.push(['topen', id]),
     onShellExit: () => events.push(['texit']),
-    onFile: (dir, name, data) => events.push(['file', dir, name, data && Array.from(data)]),
+    onFile: (dir, name, data, fromPage) => events.push(['file', dir, name, data && Array.from(data), fromPage]),
     onForeground: (busy, name) => events.push(['fg', busy, name]),
     onPause: (paused) => events.push(['pause', paused]),
     onPut: (id, status) => events.push(['put', id, status]),
@@ -157,9 +157,10 @@ const SHELL_SESSION =
   `${RS}CLFG 0\r\n` +
   `${RS}CLPUT 3 0\r\n` +
   `${RS}CLPUT 4 254\r\n` +
-  `${RS}CLFILE ex copy.c ${b64(bytesOf('int main;\n'))}\r\n` +
-  `${RS}CLFILE ex empty.c \r\n` +
-  `${RS}CLFILE ex big.c -\r\n` +
+  `${RS}CLFILE ex copy.c p ${b64(bytesOf('int main;\n'))}\r\n` +
+  `${RS}CLFILE ex empty.c t \r\n` +
+  `${RS}CLFILE ex big.c t -\r\n` +
+
   `${RS}CLPAUSE 1\r\n` +
   `${RS}CLBEGIN 2\r\nok\r\n\r\n${RS}CLEND 2 0\r\n` +
   `${RS}CLPAUSE 0\r\n` +
@@ -172,9 +173,9 @@ const SHELL_EXPECTED = [
   ['fg', false, ''],
   ['put', '3', 0],
   ['put', '4', 254],
-  ['file', 'ex', 'copy.c', Array.from(bytesOf('int main;\n'))],
-  ['file', 'ex', 'empty.c', []],
-  ['file', 'ex', 'big.c', null],
+  ['file', 'ex', 'copy.c', Array.from(bytesOf('int main;\n')), true],
+  ['file', 'ex', 'empty.c', [], false],
+  ['file', 'ex', 'big.c', null, false],
   ['pause', true],
   ['begin', '2'],
   ['end', '2', 0, 'ok\n'],
@@ -194,6 +195,13 @@ test('parses CLTOUT, CLFILE, CLFG, CLPAUSE, CLPUT, CLTOPEN, CLTEXIT', () => {
   }
 });
 
+test('a CLFILE without its p or t tag (protocol 1) is text', () => {
+  const { parser, events } = recordAll();
+  const old = `${RS}CLFILE ex old.c ${b64(bytesOf('x'))}\r\n${RS}CLFILE ex odd.c x ${b64(bytesOf('x'))}\r\n`;
+  parser.push(`${old}${RS}CLTEXIT\r\n`);
+  assert.deepEqual(normalize(events), [['text', old.replace(/\r\n/g, '\n')], ['texit']]);
+});
+
 test('parser keeps CLTOUT payloads opaque', () => {
   const { parser, events } = recordAll();
   // A program in the terminal prints what looks like protocol, NULs and
@@ -211,7 +219,7 @@ test('parser keeps CLTOUT payloads opaque', () => {
 test("a CLTOUT-looking line inside a job's output stays job text", () => {
   const { parser, events } = recordAll();
   const line = `${RS}CLTOUT ${b64(bytesOf('hi'))}`;
-  const file = `${RS}CLFILE ex a.c ${b64(bytesOf('x'))}`;
+  const file = `${RS}CLFILE ex a.c t ${b64(bytesOf('x'))}`;
   parser.push(`${RS}CLBEGIN 7\r\n${line}\r\n${file}\r\n${RS}CLPAUSE 0\r\n\r\n${RS}CLEND 7 0\r\n`);
   assert.deepEqual(events, [
     ['begin', '7'],
@@ -224,7 +232,7 @@ test('a CLFILE line split across pushes', () => {
   for (let i = 0; i < content.length; i++) content[i] = (i * 7919) & 0xff;
   let payload = '';
   for (let i = 0; i < content.length; i += 3000) payload += b64(content.subarray(i, i + 3000));
-  const text = `${RS}CLFILE ex big.c ${payload}\r\n${RS}CLTEXIT\r\n`;
+  const text = `${RS}CLFILE ex big.c t ${payload}\r\n${RS}CLTEXIT\r\n`;
   for (const size of [1000, 4093]) {
     const { parser, events } = recordAll();
     for (let i = 0; i < text.length; i += size) parser.push(text.slice(i, i + size));
