@@ -546,6 +546,37 @@ describe('revisiting an exercise', () => {
     assert.deepEqual(again.notes, []);
   });
 
+  test('writes from before a reboot are not handed on: their text made again in the terminal is a change', async () => {
+    const vm = fakeVm();
+    const first = setup({ vm, text: 'int t;\n' });
+    await writeFolder(vm, first.sync, 'int t;\n');
+    first.type('int e1;\n');
+    mock.timers.tick(500);
+    await settle(); // neither write reported before Linux restarts
+    vm.generation += 1;
+    await writeFolder(vm, first.sync, 'int e1;\n'); // the folder, written again
+    first.sync.dispose(); // before the watch reports it
+    // From another exercise's terminal the starting code is put back.
+    const again = setup({ vm, text: 'int e1;\n' });
+    again.guest('int t;\n'); // the report on WATCH
+    assert.equal(again.editor.text, 'int t;\n');
+    assert.deepEqual(again.guestChanges, [1]);
+    assert.deepEqual(again.announced, [takenNotice('copy_file.c')]);
+  });
+
+  test('a report after a reboot is never the echo of a write from before it', async () => {
+    const vm = fakeVm();
+    const page = setup({ vm, text: 'int t;\n' });
+    await writeFolder(vm, page.sync, 'int t;\n');
+    page.type('int e1;\n');
+    mock.timers.tick(500);
+    await settle();
+    vm.generation += 1;
+    page.guest('int t;\n');
+    assert.equal(page.editor.text, 'int t;\n');
+    assert.deepEqual(page.guestChanges, [1]);
+  });
+
   test('the first visit after a boot writes nothing extra and says nothing', async () => {
     const vm = fakeVm();
     const old = setup({ vm, text: 'int a;\n' });

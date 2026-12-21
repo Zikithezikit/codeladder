@@ -65,21 +65,32 @@ function rememberText(vm, dir, name, text) {
   guestTexts.get(vm).set(`${dir}/${name}`, { generation: vm.generation, text });
 }
 
-const unconfirmedWrites = new WeakMap(); // vm -> Map("<dir>/<name>" -> {generation, texts})
+/**
+ * Drop, in place, the writes made before the current boot of Linux: their
+ * reports never come, and a text of theirs made again is a change.
+ * echoes: [{text, generation}].
+ */
+function dropStale(echoes, generation) {
+  const kept = echoes.filter((echo) => echo.generation === generation);
+  echoes.splice(0, echoes.length, ...kept);
+  return echoes;
+}
+
+const unconfirmedWrites = new WeakMap(); // vm -> Map("<dir>/<name>" -> echoes)
 
 /** A closed page's writes whose report may still come; the next page takes them. */
 function takeUnconfirmed(vm, dir, name) {
   const byFile = unconfirmedWrites.get(vm);
-  const entry = byFile?.get(`${dir}/${name}`);
+  const echoes = byFile?.get(`${dir}/${name}`) ?? [];
   byFile?.delete(`${dir}/${name}`);
-  return entry?.generation === vm.generation ? entry.texts : [];
+  return dropStale(echoes, vm.generation);
 }
 
-function handOnUnconfirmed(vm, dir, name, texts) {
+function handOnUnconfirmed(vm, dir, name, echoes) {
   if (!unconfirmedWrites.has(vm)) unconfirmedWrites.set(vm, new Map());
   // The array itself: a write the closed page still starts (its folder)
-  // lands in it too.
-  unconfirmedWrites.get(vm).set(`${dir}/${name}`, { generation: vm.generation, texts });
+  // lands in it too. Each write carries its boot of Linux.
+  unconfirmedWrites.get(vm).set(`${dir}/${name}`, echoes);
 }
 
 /**
@@ -99,7 +110,8 @@ export function createFileSync({
 }) {
   const remembered = rememberedText(vm, dir, name);
   let known = remembered ?? getText(); // the guest's text, as far as the page knows
-  const echoes = takeUnconfirmed(vm, dir, name); // texts written, oldest first, not reported yet
+  // Writes not reported yet, oldest first: [{text, generation}].
+  const echoes = takeUnconfirmed(vm, dir, name);
   let latest = 0;        // counts writes and guest changes, newest last
   let timer = null;
   let disposed = false;
@@ -125,7 +137,7 @@ export function createFileSync({
    */
   function track(text, put) {
     const mine = ++latest;
-    echoes.push(text);
+    dropStale(echoes, vm.generation).push({ text, generation: vm.generation });
     if (echoes.length > MAX_ECHOES) echoes.shift();
     return Promise.resolve(put).then((status) => {
       if (status === 0 && mine === latest) setKnown(text);
@@ -166,7 +178,7 @@ export function createFileSync({
       // terminal look like an echo. The oldest match: a text written twice
       // keeps its later write in the list.
       let unchanged = text === known;
-      const i = echoes.indexOf(text);
+      const i = dropStale(echoes, vm.generation).findIndex((echo) => echo.text === text);
       if (i >= 0) {
         echoes.splice(0, i + 1);
         setKnown(text); // the guest has it, even if its PUT has not ended
