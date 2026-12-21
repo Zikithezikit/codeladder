@@ -1,5 +1,7 @@
 // Tests for the file sync between the editor and the exercise folder in the
-// guest (src/ui/sync.js), with a fake VM.
+// guest (src/ui/sync.js), with a fake VM. clmux tags each report of the
+// file: p (fromPage) when it is exactly what the last PUT wrote there, t
+// otherwise; the scenarios S1-S15 are those of the sync's design.
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, mock, test } from 'node:test';
 
@@ -18,22 +20,41 @@ function fakeVm({ status = 0 } = {}) {
     status,
     puts: [],
     watches: [],
-    putFiles(dir, files) {
+    // An array: PUTs wait there (a job holds the guest) until finish().
+    held: null,
+    putFiles(dir, files, { onEnd } = {}) {
       vm.puts.push({ dir, files });
-      return vm.putResult ? vm.putResult() : Promise.resolve(vm.status);
+      if (vm.held) {
+        return new Promise((resolve) => {
+          vm.held.push((s) => {
+            onEnd?.(s);
+            resolve(s);
+          });
+        });
+      }
+      const s = vm.status;
+      return Promise.resolve().then(() => {
+        onEnd?.(s);
+        return s;
+      });
+    },
+    /** The oldest held PUT ends (CLPUT): its onEnd at once, as the client does. */
+    finish(s = 0) {
+      vm.held.shift()(s);
     },
     watchFile(dir, name) {
       vm.watches.push(`${dir}/${name}`);
     },
     on(event, fn) {
-      listeners.set(event, fn);
-      return () => listeners.delete(event);
+      if (!listeners.has(event)) listeners.set(event, new Set());
+      listeners.get(event).add(fn);
+      return () => listeners.get(event).delete(fn);
     },
     /** clmux reports the watched file (CLFILE). */
     fileChanged(change) {
-      listeners.get('fileChanged')?.(change);
+      for (const fn of listeners.get('fileChanged') ?? []) fn(change);
     },
-    listening: () => listeners.size,
+    listening: () => [...listeners.values()].reduce((n, set) => n + set.size, 0),
   };
   return vm;
 }
@@ -66,8 +87,22 @@ function setup({ text = 'int x;\n', delayMs, vm = fakeVm(), undoKey } = {}) {
     editor.text = t;
     sync.edited();
   };
-  const guest = (data) => vm.fileChanged({ dir: 'copy-file', name: 'copy_file.c', data: typeof data === 'string' ? encode(data) : data });
-  return { vm, editor, notes, quiet, announced, guestChanges, sync, type, guest };
+  const report = (data, tag) => vm.fileChanged({
+    dir: 'copy-file', name: 'copy_file.c', data: typeof data === 'string' ? encode(data) : data, fromPage: tag === 'p',
+  });
+  /** A report tagged t: the file changed in the guest. */
+  const guest = (data) => report(data, 't');
+  /** A report tagged p: the file is what the last PUT wrote. */
+  const echo = (data) => report(data, 'p');
+  /** Nothing said, nothing taken, no change seen. */
+  const quietPage = () => {
+    assert.deepEqual(notes, []);
+    assert.deepEqual(quiet, []);
+    assert.deepEqual(announced, []);
+    assert.deepEqual(guestChanges, []);
+    assert.deepEqual(editor.sets, []);
+  };
+  return { vm, editor, notes, quiet, announced, guestChanges, sync, type, guest, echo, quietPage };
 }
 
 const ex = {
@@ -85,8 +120,10 @@ const loadFiles = async () => ({ 'upper.c': 'demo', Makefile: 'test: ...' });
 /** The folder written as the exercise page does: the sync sees the solution's write. */
 const writeFolder = (vm, sync, solutionText) => ensureFolder({
   vm, ex, solutionText, loadFiles,
-  putFiles: (dir, files) => sync.track(files['copy_file.c'], vm.putFiles(dir, files)),
+  putFiles: (dir, files) => sync.track(files['copy_file.c'], (onEnd) => vm.putFiles(dir, files, { onEnd })),
 });
+
+const written = (vm) => vm.puts.map((put) => put.files['copy_file.c']);
 
 describe('file sync', () => {
   beforeEach(() => mock.timers.enable({ apis: ['setTimeout'] }));
@@ -152,7 +189,7 @@ describe('file sync', () => {
     assert.equal(vm.puts.length, 0);
   });
 
-  test('conflict keeps the editor and notifies', () => {
+  test('S10: a vi save while the editor has unsynced edits: the editor wins, with the conflict notice', () => {
     const { vm, editor, notes, guestChanges, type, guest } = setup();
     type('int typed;\n');
     mock.timers.tick(100);
@@ -165,6 +202,32 @@ describe('file sync', () => {
     assert.equal(guestChanges.length, 1);
     mock.timers.tick(1000); // the pending write was the one just made
     assert.equal(vm.puts.length, 1);
+  });
+
+  test('S10: a vi save while the editor\'s write waits (a job holds the guest): the conflict notice too', () => {
+    const { vm, editor, notes, type, guest } = setup({ text: 'int a;\n' });
+    vm.held = [];
+    type('int typed;\n');
+    mock.timers.tick(500);
+    guest('int from_vi;\n'); // saved before the PUT ran
+    assert.equal(editor.text, 'int typed;\n');
+    assert.deepEqual(notes, [conflictNotice('copy_file.c')]);
+    assert.deepEqual(written(vm), ['int typed;\n', 'int typed;\n']);
+  });
+
+  test('a vi save while a write is still on its way, the editor back to what the guest had: the conflict path', () => {
+    const { vm, editor, notes, quiet, type, guest } = setup({ text: 'int t;\n' });
+    vm.held = [];
+    type('int e1;\n');
+    mock.timers.tick(500); // e1's PUT waits
+    type('int t;\n'); // undone: nothing new to write
+    mock.timers.tick(500);
+    assert.deepEqual(written(vm), ['int e1;\n']);
+    guest('int t; /* vi */\n'); // saved before e1's PUT ran: e1 will land on it
+    assert.equal(editor.text, 'int t;\n');
+    assert.deepEqual(quiet, []);
+    assert.deepEqual(notes, [conflictNotice('copy_file.c')]);
+    assert.deepEqual(written(vm), ['int e1;\n', 'int t;\n']);
   });
 
   test('ignores a guest file over the limit', () => {
@@ -192,23 +255,76 @@ describe('file sync', () => {
     assert.deepEqual(editor.sets, ['']);
   });
 
-  test("the page's own writes coming back are not guest changes", async () => {
-    const { editor, notes, guestChanges, type, guest } = setup();
+  test("the page's own writes coming back (p) are not guest changes; an older text made again (t) is", async () => {
+    const { editor, notes, guestChanges, type, echo, guest } = setup();
     type('int one;\n');
     mock.timers.tick(500);
+    await settle();
     type('int two;\n');
     mock.timers.tick(500);
+    await settle();
     type('int three;\n'); // not written yet
-    // clmux reports each PUT of the watched file.
-    guest('int one;\n');
-    guest('int two;\n');
+    echo('int two;\n'); // one report for both writes
     assert.deepEqual(editor.sets, []);
     assert.deepEqual(notes, []);
     assert.equal(guestChanges.length, 0);
-    // A stale report after a newer one is a change again.
+    // vi puts back the first: a change, and the editor has an unsynced edit.
     guest('int one;\n');
     assert.equal(guestChanges.length, 1);
     assert.deepEqual(notes, [conflictNotice('copy_file.c')]);
+    assert.equal(editor.text, 'int three;\n');
+  });
+
+  test('S5/S11: vi saves an older buffer while the editor is synced: the editor takes it, visibly, each time', async () => {
+    const { vm, editor, notes, quiet, announced, type, echo, guest } = setup({ text: 'int t;\n', undoKey: '⌘Z' });
+    type('int e1;\n');
+    mock.timers.tick(500);
+    await settle();
+    echo('int e1;\n');
+    type('int e2;\n');
+    mock.timers.tick(500);
+    await settle();
+    echo('int e2;\n');
+    // vi still holds e1 and saves it: e1's write was not the last, so t.
+    guest('int e1;\n');
+    assert.equal(editor.text, 'int e1;\n');
+    const taken = takenNotice('copy_file.c', '⌘Z');
+    assert.deepEqual(quiet, [taken]);
+    assert.deepEqual(announced, [taken]);
+    assert.deepEqual(notes, []);
+    // The learner goes on in vi and saves again: taken again, no conflict.
+    guest('int e1; /* more */\n');
+    assert.equal(editor.text, 'int e1; /* more */\n');
+    assert.deepEqual(quiet, [taken, taken]);
+    assert.deepEqual(notes, []);
+    mock.timers.tick(5000);
+    assert.equal(vm.puts.length, 2);
+  });
+
+  test('S15: the terminal writing what the page last wrote is tagged p: no change (the guest has the page\'s write)', async () => {
+    const { vm, type, echo, quietPage } = setup({ text: 'int t;\n' });
+    type('int e1;\n');
+    mock.timers.tick(500);
+    await settle();
+    echo('int e1;\n');
+    echo('int e1;\n'); // cp e1-copy.c copy_file.c in the terminal: clmux says p
+    quietPage();
+    mock.timers.tick(5000);
+    assert.equal(vm.puts.length, 1);
+  });
+
+  test('a t report of what the page knows the guest has is no change (clmux forgot that write: over 128 files ago)', async () => {
+    const { vm, editor, type, guest, quietPage } = setup({ text: 'int t;\n' });
+    type('int e1;\n');
+    mock.timers.tick(500);
+    await settle();
+    guest('int e1;\n');
+    quietPage();
+    // With a newer edit in the editor, that edit is written as usual.
+    editor.text = 'int e2;\n';
+    guest('int e1;\n');
+    quietPage();
+    assert.deepEqual(written(vm), ['int e1;\n', 'int e2;\n']);
   });
 
   test('reset writes the text at once and drops a pending write', async () => {
@@ -218,6 +334,16 @@ describe('file sync', () => {
     assert.deepEqual(vm.puts.map((p) => p.files), [{ 'copy_file.c': 'int stub;\n' }]);
     mock.timers.tick(1000);
     assert.equal(vm.puts.length, 1);
+  });
+
+  test("S14: Reset writes the stub; its report is p: no notice", async () => {
+    const { vm, editor, sync, echo, quietPage } = setup({ text: 'int mine;\n' });
+    editor.text = 'int stub;\n'; // the page puts the stub in the editor
+    await sync.reset('int stub;\n');
+    echo('int stub;\n');
+    quietPage();
+    mock.timers.tick(5000);
+    assert.deepEqual(written(vm), ['int stub;\n']);
   });
 
   test('dispose writes a pending edit and stops listening', () => {
@@ -277,20 +403,76 @@ describe('file sync', () => {
     warn.mock.restore();
   });
 
-  test('a write that ends after a guest change does not hide it', async () => {
-    const { vm, editor, notes, type, guest } = setup();
-    let finish;
-    vm.putFiles = () => new Promise((resolve) => { finish = resolve; });
+  for (const status of [-1, 254]) {
+    test(`S9: a failed PUT (status ${status}): no notice, nothing lost; the next edit writes again`, async () => {
+      const { vm, editor, type, quietPage } = setup({ text: 'int t;\n' });
+      const warn = mock.method(console, 'warn', () => {});
+      vm.held = [];
+      type('int e1;\n');
+      mock.timers.tick(500);
+      vm.finish(status);
+      await settle();
+      mock.timers.tick(5000);
+      assert.deepEqual(written(vm), ['int e1;\n']);
+      quietPage();
+      type('int e1; int e2;\n');
+      mock.timers.tick(500);
+      vm.finish(0);
+      assert.deepEqual(written(vm), ['int e1;\n', 'int e1; int e2;\n']);
+      assert.equal(editor.text, 'int e1; int e2;\n');
+      await settle();
+      warn.mock.restore();
+    });
+  }
+
+  test('S9: a PUT given up on (-1) that the guest runs later comes back p: no notice', async () => {
+    const { vm, type, echo, guest, editor, quietPage } = setup({ text: 'int t;\n' });
+    const warn = mock.method(console, 'warn', () => {});
+    vm.held = [];
+    type('int e1;\n');
+    mock.timers.tick(500);
+    vm.finish(-1); // the page stopped waiting
+    await settle();
+    echo('int e1;\n'); // the guest ran it after all
+    quietPage();
+    // Now the guest has e1, and a vi save is taken.
+    guest('int e1; /* vi */\n');
+    assert.equal(editor.text, 'int e1; /* vi */\n');
+    warn.mock.restore();
+  });
+
+  test('S12: a report of the write before its CLPUT, or after it: no conflict, and vi saves after it are taken', async () => {
+    const { vm, editor, type, echo, guest, notes } = setup({ text: 'int t;\n' });
+    vm.held = [];
     type('int typed;\n');
     mock.timers.tick(500);
-    guest('int typed;\n');             // clmux reports the PUT
-    guest('int typed; /* vi */\n');    // then the learner saves in vi
+    echo('int typed;\n'); // before its CLPUT
+    vm.finish(0);
+    echo('int typed;\n'); // and after it
+    assert.deepEqual(notes, []);
+    assert.deepEqual(editor.sets, []);
+    guest('int typed; /* vi */\n');
     assert.equal(editor.text, 'int typed; /* vi */\n');
-    finish(0);
-    await settle();
     guest('int typed; /* vi again */\n');
     assert.equal(editor.text, 'int typed; /* vi again */\n');
     assert.deepEqual(notes, []);
+    mock.timers.tick(5000);
+    assert.equal(vm.puts.length, 1);
+  });
+
+  test('S13: a recreated folder (rm -r, then an edit in the editor): its report is p, no conflict', async () => {
+    const vm = fakeVm();
+    const page = setup({ vm, text: 'int x;\n' });
+    await writeFolder(vm, page.sync, 'int x;\n');
+    page.echo('int x;\n');
+    // rm -r ~/copy-file: nothing is reported. Then an edit makes it again.
+    page.type('int y;\n');
+    mock.timers.tick(500);
+    await settle();
+    page.echo('int y;\n'); // clmux watches the new folder and sends the file
+    page.quietPage();
+    mock.timers.tick(5000);
+    assert.deepEqual(written(vm), ['int x;\n', 'int y;\n']);
   });
 
   test('other files and folders are not the solution', () => {
@@ -354,7 +536,7 @@ describe('exercise folder', () => {
     vm.generation += 1;
     await ensureFolder({
       vm, ex, solutionText: editor.text, loadFiles,
-      putFiles: (dir, files) => sync.track(files['copy_file.c'], vm.putFiles(dir, files)),
+      putFiles: (dir, files) => sync.track(files['copy_file.c'], (onEnd) => vm.putFiles(dir, files, { onEnd })),
     });
     guest('int stub; /* vi */\n');
     assert.equal(editor.text, 'int stub; /* vi */\n');
@@ -376,21 +558,58 @@ describe('revisiting an exercise', () => {
   beforeEach(() => mock.timers.enable({ apis: ['setTimeout'] }));
   afterEach(() => mock.timers.reset());
 
-  test('a guest change made from another exercise\'s terminal reaches the editor; nothing is overwritten', async () => {
-    const vm = fakeVm();
-    const first = setup({ vm, text: 'int v1;\n' });
-    await writeFolder(vm, first.sync, 'int v1;\n');
+  /** A first visit: the folder written with text and reported; then the page is left. */
+  async function firstVisit(vm, text) {
+    const first = setup({ vm, text });
+    await writeFolder(vm, first.sync, text);
+    first.echo(text);
     first.sync.dispose();
+    return first;
+  }
+
+  test('S1: the first visit after a boot: the folder write\'s report gives no notice and no second write', async () => {
+    const vm = fakeVm();
+    const visit = setup({ vm, text: 'int a;\n' });
+    mock.timers.tick(5000);
+    assert.equal(vm.puts.length, 0, 'not a revisit: nothing waits, nothing written');
+    await writeFolder(vm, visit.sync, 'int a;\n');
+    visit.echo('int a;\n'); // the report on WATCH
+    mock.timers.tick(5000);
+    assert.equal(vm.puts.length, 1);
+    visit.quietPage();
+  });
+
+  test('S1: typing while the folder is written: the edit is written once, after its delay, with no notice', async () => {
+    const vm = fakeVm();
+    vm.held = [];
+    const visit = setup({ vm, text: 'int a;\n' });
+    const folder = writeFolder(vm, visit.sync, 'int a;\n');
+    await settle();
+    visit.type('int b;\n');
+    vm.finish(0);
+    await folder;
+    visit.echo('int a;\n');
+    assert.equal(vm.puts.length, 1);
+    mock.timers.tick(500);
+    assert.deepEqual(written(vm), ['int a;\n', 'int b;\n']);
+    vm.finish(0);
+    visit.echo('int b;\n');
+    visit.quietPage();
+  });
+
+  test('S2: a change made from another exercise\'s terminal reaches the editor, with the notice', async () => {
+    const vm = fakeVm();
+    await firstVisit(vm, 'int v1;\n');
     // In another exercise's terminal: vi ../copy-file/copy_file.c. That
     // exercise's file was watched, so the page heard nothing.
-    const again = setup({ vm, text: 'int v1;\n' });
+    const again = setup({ vm, text: 'int v1;\n', undoKey: '⌘Z' });
     mock.timers.tick(5000);
     assert.equal(vm.puts.length, 1, 'nothing written on the revisit');
-    // WATCH reports the file as it is.
-    again.guest('int v1; /* vi */\n');
+    again.guest('int v1; /* vi */\n'); // WATCH reports the file as it is: t
     assert.equal(again.editor.text, 'int v1; /* vi */\n');
     assert.deepEqual(again.notes, []);
-    assert.deepEqual(again.announced, [takenNotice('copy_file.c')]);
+    assert.deepEqual(again.quiet, [takenNotice('copy_file.c', '⌘Z')]);
+    assert.deepEqual(again.announced, [takenNotice('copy_file.c', '⌘Z')]);
     mock.timers.tick(5000);
     assert.equal(vm.puts.length, 1);
     // The next edit builds on the vi work.
@@ -399,36 +618,43 @@ describe('revisiting an exercise', () => {
     assert.equal(vm.puts.at(-1).files['copy_file.c'], 'int v1; /* vi */ int v2;\n');
   });
 
-  test('newer editor text from another tab is written once the watch reports the guest unchanged', async () => {
+  test('S2 after a take: the next visit starts from the text taken', async () => {
     const vm = fakeVm();
-    const first = setup({ vm, text: 'int old;\n' });
-    await writeFolder(vm, first.sync, 'int old;\n');
-    first.sync.dispose();
+    await firstVisit(vm, 'int v1;\n');
+    const second = setup({ vm, text: 'int v1;\n' });
+    second.guest('int v2;\n');
+    second.sync.dispose();
+    const third = setup({ vm, text: 'int v2;\n' });
+    third.guest('int v3;\n');
+    assert.equal(third.editor.text, 'int v3;\n');
+    assert.deepEqual(third.notes, []);
+    assert.equal(vm.puts.length, 1);
+  });
+
+  test('S3: newer editor text from another tab while the guest has this tab\'s write (p): written silently', async () => {
+    const vm = fakeVm();
+    await firstVisit(vm, 'int old;\n');
     // Another tab saved newer code; this tab's Linux still has the old.
     const again = setup({ vm, text: 'int newer;\n' });
+    again.type('int newer2;\n'); // typing while the report is awaited writes nothing yet
+    mock.timers.tick(1000);
     assert.equal(vm.puts.length, 1, 'nothing written before the report');
-    again.guest('int old;\n'); // the report on WATCH: the guest has what it had
-    assert.deepEqual(vm.puts.at(-1), { dir: 'copy-file', files: { 'copy_file.c': 'int newer;\n' } });
-    assert.equal(again.editor.text, 'int newer;\n');
+    again.echo('int old;\n'); // the report on WATCH
+    assert.deepEqual(vm.puts.at(-1), { dir: 'copy-file', files: { 'copy_file.c': 'int newer2;\n' } });
     await settle();
-    again.guest('int newer;\n'); // the write's own report
-    assert.deepEqual(again.editor.sets, []);
-    assert.deepEqual(again.notes, []);
-    assert.deepEqual(again.announced, []);
-    assert.equal(vm.puts.length, 2);
+    again.echo('int newer2;\n'); // the write's own report
+    again.quietPage();
     mock.timers.tick(5000);
     assert.equal(vm.puts.length, 2);
   });
 
-  test('editor and guest both changed since the last visit: the editor wins, with the conflict notice', async () => {
+  test('S4: another tab\'s text and a vi edit from a sibling exercise (t): the editor wins, with the conflict notice', async () => {
     const vm = fakeVm();
-    const first = setup({ vm, text: 'int t;\n' });
-    await writeFolder(vm, first.sync, 'int t;\n');
-    first.sync.dispose();
+    await firstVisit(vm, 'int t;\n');
     // In this tab, another exercise's terminal: vi ../copy-file/copy_file.c
     // makes it T'. Another tab saved E for this exercise.
     const again = setup({ vm, text: 'int e;\n' });
-    again.type('int e2;\n'); // typing while the report is awaited writes nothing yet
+    again.type('int e2;\n');
     mock.timers.tick(1000);
     assert.equal(vm.puts.length, 1);
     again.guest("int t; /* T' */\n"); // the report on WATCH
@@ -440,113 +666,7 @@ describe('revisiting an exercise', () => {
     assert.equal(vm.puts.length, 2);
   });
 
-  test('no report on a revisit (no file, or a slow guest): the editor text is written after 2 s', async () => {
-    const vm = fakeVm();
-    const first = setup({ vm, text: 'int old;\n' });
-    await writeFolder(vm, first.sync, 'int old;\n');
-    first.sync.dispose();
-    const again = setup({ vm, text: 'int newer;\n' });
-    mock.timers.tick(1999);
-    assert.equal(vm.puts.length, 1);
-    mock.timers.tick(1);
-    assert.deepEqual(vm.puts.at(-1).files, { 'copy_file.c': 'int newer;\n' });
-    assert.deepEqual(again.notes, []);
-    // A report that comes late is the write's echo or a change, as usual.
-    await settle();
-    again.guest('int newer;\n');
-    assert.deepEqual(again.editor.sets, []);
-    assert.deepEqual(again.notes, []);
-  });
-
-  test('a page closed while it waits for the report writes nothing', async () => {
-    const vm = fakeVm();
-    const first = setup({ vm, text: 'int old;\n' });
-    await writeFolder(vm, first.sync, 'int old;\n');
-    first.sync.dispose();
-    const again = setup({ vm, text: 'int newer;\n' });
-    again.sync.dispose();
-    mock.timers.tick(5000);
-    assert.equal(vm.puts.length, 1);
-  });
-
-  /** A first visit that leaves with an edit whose write is held (a job holds the guest). */
-  async function leaveWithAHeldWrite(vm, known, edit) {
-    const first = setup({ vm, text: known });
-    await writeFolder(vm, first.sync, known);
-    const held = [];
-    vm.putResult = () => new Promise((resolve) => { held.push(resolve); });
-    first.type(edit);
-    first.sync.dispose(); // writes the edit; its PUT waits
-    return held;
-  }
-
-  test("the last visit's write coming back late is not a change made in the terminal", async () => {
-    const vm = fakeVm();
-    const held = await leaveWithAHeldWrite(vm, 'int t;\n', 'int e1;\n');
-    const again = setup({ vm, text: 'int e1;\n' });
-    again.type('int e2;\n');
-    again.guest('int t;\n'); // the report on WATCH: the old write has not run yet
-    assert.deepEqual(vm.puts.at(-1).files, { 'copy_file.c': 'int e2;\n' });
-    again.guest('int e1;\n'); // the old write runs
-    again.guest('int e2;\n'); // then the new one
-    for (const resolve of held) resolve(0);
-    await settle();
-    assert.equal(again.editor.text, 'int e2;\n');
-    assert.deepEqual(again.editor.sets, []);
-    assert.deepEqual(again.notes, []);
-    assert.deepEqual(again.quiet, []);
-    assert.deepEqual(again.guestChanges, []);
-    mock.timers.tick(5000);
-    assert.equal(vm.puts.length, 3);
-  });
-
-  test("the last visit's write as the first report: no change, and a newer edit is written", async () => {
-    const vm = fakeVm();
-    await leaveWithAHeldWrite(vm, 'int t;\n', 'int e1;\n');
-    const same = setup({ vm, text: 'int e1;\n' });
-    same.guest('int e1;\n');
-    assert.deepEqual(same.guestChanges, []);
-    assert.deepEqual(same.notes, []);
-    assert.equal(vm.puts.length, 2, 'the editor already has what the guest has');
-    same.sync.dispose();
-
-    const vm2 = fakeVm();
-    await leaveWithAHeldWrite(vm2, 'int t;\n', 'int e1;\n');
-    const typed = setup({ vm: vm2, text: 'int e1;\n' });
-    typed.type('int e2;\n');
-    typed.guest('int e1;\n');
-    assert.deepEqual(typed.guestChanges, []);
-    assert.deepEqual(typed.notes, []);
-    assert.deepEqual(vm2.puts.at(-1).files, { 'copy_file.c': 'int e2;\n' });
-  });
-
-  test('handed-on writes that ended while another exercise was open are not echoes: their text made again in the terminal is a change', async () => {
-    const vm = fakeVm();
-    const held = [];
-    vm.putResult = () => new Promise((resolve) => { held.push(resolve); });
-    // A job holds the guest (another exercise's Run). This page's folder
-    // write and an edit both wait.
-    const first = setup({ vm, text: 'int t;\n' });
-    const folder = writeFolder(vm, first.sync, 'int t;\n');
-    await settle();
-    first.type('int e1;\n');
-    first.sync.dispose(); // writes the edit; its PUT waits
-    assert.equal(held.length, 2);
-    // The job ends; both PUTs run while the other exercise is watched, so
-    // their reports go to that page.
-    for (const resolve of held) resolve(0);
-    await folder;
-    await settle();
-    // From that exercise's terminal the starting code is put back.
-    const again = setup({ vm, text: 'int e1;\n' });
-    again.guest('int t;\n'); // the report on WATCH
-    assert.equal(again.editor.text, 'int t;\n');
-    assert.deepEqual(again.guestChanges, [1]);
-    assert.deepEqual(again.announced, [takenNotice('copy_file.c')]);
-    assert.deepEqual(again.notes, []);
-  });
-
-  test('a report of the newest write confirms the older ones: a later visit takes an older text back as a change', async () => {
+  test('S5: vi made the file an earlier page write (t): the next visit takes it', async () => {
     const vm = fakeVm();
     const first = setup({ vm, text: 'int t;\n' });
     await writeFolder(vm, first.sync, 'int t;\n');
@@ -555,15 +675,14 @@ describe('revisiting an exercise', () => {
     await settle();
     first.type('int e2;\n');
     mock.timers.tick(500);
-    await settle(); // every PUT ended (CLPUT) before any report came
-    first.guest('int e2;\n'); // one report for the three writes
+    await settle();
+    first.echo('int e2;\n');
     first.sync.dispose();
-    // From another exercise's terminal, vi ../copy-file/copy_file.c makes it
-    // e1 again.
+    // From another exercise's terminal, vi ../copy-file/copy_file.c makes
+    // it e1 again; clmux's last write there was e2, so t.
     const again = setup({ vm, text: 'int e2;\n' });
-    again.guest('int e1;\n'); // the report on WATCH
+    again.guest('int e1;\n');
     assert.equal(again.editor.text, 'int e1;\n');
-    assert.deepEqual(again.guestChanges, [1]);
     assert.deepEqual(again.announced, [takenNotice('copy_file.c')]);
     assert.deepEqual(again.notes, []);
     again.type('int e1; int e3;\n');
@@ -572,54 +691,168 @@ describe('revisiting an exercise', () => {
     assert.deepEqual(again.notes, []);
   });
 
-  test('writes from before a reboot are not handed on: their text made again in the terminal is a change', async () => {
+  test('S6: Linux restarts mid-visit: nothing from the old boot counts; the folder is written again', async () => {
+    const vm = fakeVm();
+    const page = setup({ vm, text: 'int t;\n' });
+    await writeFolder(vm, page.sync, 'int t;\n');
+    page.echo('int t;\n');
+    vm.held = [];
+    page.type('int e1;\n');
+    mock.timers.tick(500); // its PUT waits; Linux restarts
+    vm.generation += 1;
+    vm.finish(-1);
+    vm.held = null;
+    const warn = mock.method(console, 'warn', () => {});
+    await settle();
+    warn.mock.restore();
+    await writeFolder(vm, page.sync, 'int e1;\n'); // prepare() writes it again
+    assert.deepEqual(written(vm), ['int t;\n', 'int e1;\n', 'int e1;\n']);
+    page.echo('int e1;\n');
+    page.quietPage();
+    // The starting code made again in the terminal is a change.
+    page.guest('int t;\n');
+    assert.equal(page.editor.text, 'int t;\n');
+    assert.deepEqual(page.notes, []);
+    assert.deepEqual(page.announced, [takenNotice('copy_file.c')]);
+  });
+
+  test('S6: a visit after a restart is a first visit: no wait, and the folder is written from the editor', async () => {
+    const vm = fakeVm();
+    await firstVisit(vm, 'int a;\n');
+    vm.generation += 1; // Linux restarted: the folder is gone
+    const visit = setup({ vm, text: 'int b;\n' });
+    visit.type('int c;\n');
+    mock.timers.tick(500);
+    assert.deepEqual(written(vm), ['int a;\n', 'int c;\n'], 'not waiting for a report');
+    await settle();
+    await writeFolder(vm, visit.sync, 'int c;\n');
+    visit.echo('int c;\n');
+    mock.timers.tick(5000);
+    assert.equal(vm.puts.length, 3);
+    visit.quietPage();
+  });
+
+  test('S7: a closed page\'s queued writes run while another exercise is watched; an older text put back is a change', async () => {
+    const vm = fakeVm();
+    const first = setup({ vm, text: 'int t;\n' });
+    await writeFolder(vm, first.sync, 'int t;\n');
+    // A job holds the guest (another exercise's Run): two edits wait.
+    vm.held = [];
+    first.type('int e0;\n');
+    mock.timers.tick(500);
+    first.type('int e1;\n');
+    first.sync.dispose(); // writes the edit; its PUT waits
+    assert.equal(vm.held.length, 2);
+    // The job ends; both PUTs run while the other exercise is watched, so
+    // their reports go to that page.
+    vm.finish(0);
+    vm.finish(0);
+    // From that exercise's terminal the starting code is put back.
+    const again = setup({ vm, text: 'int e1;\n' });
+    again.guest('int t;\n'); // the report on WATCH: t
+    assert.equal(again.editor.text, 'int t;\n');
+    assert.deepEqual(again.guestChanges, [1]);
+    assert.deepEqual(again.announced, [takenNotice('copy_file.c')]);
+    assert.deepEqual(again.notes, []);
+  });
+
+  test('S8: a job queued between two writes and a revisit during it: no change, no notice, nothing lost', async () => {
     const vm = fakeVm();
     const first = setup({ vm, text: 'int t;\n' });
     await writeFolder(vm, first.sync, 'int t;\n');
     first.type('int e1;\n');
     mock.timers.tick(500);
-    await settle(); // neither write reported before Linux restarts
-    vm.generation += 1;
-    await writeFolder(vm, first.sync, 'int e1;\n'); // the folder, written again
-    first.sync.dispose(); // before the watch reports it
-    // From another exercise's terminal the starting code is put back.
-    const again = setup({ vm, text: 'int e1;\n' });
-    again.guest('int t;\n'); // the report on WATCH
-    assert.equal(again.editor.text, 'int t;\n');
-    assert.deepEqual(again.guestChanges, [1]);
-    assert.deepEqual(again.announced, [takenNotice('copy_file.c')]);
-  });
-
-  test('a report after a reboot is never the echo of a write from before it', async () => {
-    const vm = fakeVm();
-    const page = setup({ vm, text: 'int t;\n' });
-    await writeFolder(vm, page.sync, 'int t;\n');
-    page.type('int e1;\n');
-    mock.timers.tick(500);
     await settle();
-    vm.generation += 1;
-    page.guest('int t;\n');
-    assert.equal(page.editor.text, 'int t;\n');
-    assert.deepEqual(page.guestChanges, [1]);
+    first.echo('int e1;\n');
+    vm.held = []; // Run: a job now holds the guest
+    first.type('int e2;\n');
+    first.sync.dispose(); // e2's PUT waits behind the job
+    const again = setup({ vm, text: 'int e2;\n' });
+    mock.timers.tick(1000);
+    assert.equal(vm.puts.length, 3, 'nothing written before the report');
+    // The job ends: e2's PUT, then the revisit's WATCH.
+    vm.finish(0);
+    again.echo('int e2;\n');
+    mock.timers.tick(5000);
+    assert.equal(vm.puts.length, 3);
+    again.quietPage();
   });
 
-  test('the first visit after a boot writes nothing extra and says nothing', async () => {
+  test('S8: the same with a job longer than the wait: the editor\'s text is written again, quietly', async () => {
     const vm = fakeVm();
-    const old = setup({ vm, text: 'int a;\n' });
-    await writeFolder(vm, old.sync, 'int a;\n');
-    old.sync.dispose();
-    vm.generation += 1; // Linux restarted: the folder is gone
-    const visit = setup({ vm, text: 'int b;\n' });
+    const first = setup({ vm, text: 'int t;\n' });
+    await writeFolder(vm, first.sync, 'int t;\n');
+    first.echo('int t;\n');
+    vm.held = [];
+    first.type('int e2;\n');
+    first.sync.dispose();
+    const again = setup({ vm, text: 'int e2;\n' });
+    mock.timers.tick(2000); // no report: the editor's text is written
+    assert.deepEqual(written(vm), ['int t;\n', 'int e2;\n', 'int e2;\n']);
+    vm.finish(0);
+    vm.finish(0);
+    again.echo('int e2;\n');
     mock.timers.tick(5000);
-    assert.equal(vm.puts.length, 1);
-    await writeFolder(vm, visit.sync, 'int b;\n');
-    visit.guest('int b;\n'); // the report on WATCH
+    assert.equal(vm.puts.length, 3);
+    again.quietPage();
+  });
+
+  test('S12: the last visit\'s write reported late on a quick revisit is not a change; a newer edit is written', async () => {
+    const vm = fakeVm();
+    await firstVisit(vm, 'int t;\n');
+    vm.held = [];
+    const first = setup({ vm, text: 'int t;\n' });
+    mock.timers.tick(2000);
+    first.type('int e1;\n');
+    first.sync.dispose(); // its PUT waits
+    const again = setup({ vm, text: 'int e1;\n' });
+    again.type('int e2;\n'); // held until the report
+    vm.finish(0); // the old write runs
+    again.echo('int e1;\n'); // and is reported: p
+    assert.deepEqual(written(vm).at(-1), 'int e2;\n');
+    vm.finish(0);
+    again.echo('int e2;\n');
+    again.quietPage();
+    mock.timers.tick(5000);
+    assert.equal(vm.puts.length, 3);
+  });
+
+  test('S12: the last visit\'s write reported before its CLPUT: no change', async () => {
+    const vm = fakeVm();
+    await firstVisit(vm, 'int t;\n');
+    vm.held = [];
+    const first = setup({ vm, text: 'int t;\n' });
+    mock.timers.tick(2000);
+    first.type('int e1;\n');
+    first.sync.dispose();
+    const again = setup({ vm, text: 'int e1;\n' });
+    again.echo('int e1;\n');
+    vm.finish(0);
+    again.quietPage();
     mock.timers.tick(5000);
     assert.equal(vm.puts.length, 2);
-    assert.deepEqual(visit.editor.sets, []);
-    assert.deepEqual(visit.notes, []);
-    assert.deepEqual(visit.announced, []);
-    assert.deepEqual(visit.guestChanges, []);
+  });
+
+  test('no report on a revisit (no file, or a slow guest): the editor text is written after 2 s', async () => {
+    const vm = fakeVm();
+    await firstVisit(vm, 'int old;\n');
+    const again = setup({ vm, text: 'int newer;\n' });
+    mock.timers.tick(1999);
+    assert.equal(vm.puts.length, 1);
+    mock.timers.tick(1);
+    assert.deepEqual(vm.puts.at(-1).files, { 'copy_file.c': 'int newer;\n' });
+    await settle();
+    again.echo('int newer;\n');
+    again.quietPage();
+  });
+
+  test('a page closed while it waits for the report writes nothing', async () => {
+    const vm = fakeVm();
+    await firstVisit(vm, 'int old;\n');
+    const again = setup({ vm, text: 'int newer;\n' });
+    again.sync.dispose();
+    mock.timers.tick(5000);
+    assert.equal(vm.puts.length, 1);
   });
 });
 
@@ -632,7 +865,7 @@ describe('preparing the terminal for an exercise page', () => {
       getVm: () => vm,
       ex,
       getText: () => text,
-      track: (t, put) => sync.track(t, put),
+      track: (t, start) => sync.track(t, start),
       isDisposed: () => disposed,
       printNote: (t) => notes.push(t),
       loadFiles,
@@ -669,8 +902,8 @@ describe('preparing the terminal for an exercise page', () => {
 
   test('a page closed while its folder is written sends no WATCH', async () => {
     const { vm, sync } = setup();
-    let finish;
-    vm.putResult = () => new Promise((resolve) => { finish = resolve; });
+    vm.held = [];
+    const finish = (s) => vm.finish(s);
     const a = page(vm, sync);
     const prepared = a.prepare();
     await settle();
@@ -685,8 +918,8 @@ describe('preparing the terminal for an exercise page', () => {
 
   test('a page closed while its folder write fails sends no WATCH and no note', async () => {
     const { vm, sync } = setup();
-    let fail;
-    vm.putResult = () => new Promise((resolve) => { fail = () => resolve(-1); });
+    vm.held = [];
+    const fail = () => vm.finish(-1);
     const warn = mock.method(console, 'warn', () => {});
     const a = page(vm, sync);
     const prepared = a.prepare();

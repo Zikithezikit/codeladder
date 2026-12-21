@@ -183,7 +183,7 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
       ex,
       getText: () => mainEditor.getValue(),
       // The sync then knows the guest has the editor's text.
-      track: (text, put) => sync.track(text, put),
+      track: (text, start) => sync.track(text, start),
       isDisposed: () => disposed,
       printNote: (text) => shell.printNote(text),
     }),

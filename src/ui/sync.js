@@ -14,20 +14,25 @@
 // edit the guest has not got yet: then the editor's text wins and is written
 // back, with a notice.
 //
-// What the guest has is remembered per machine and boot, past the page
-// (guestTexts): a later visit starts from it. A guest change made meanwhile
-// (vi ../<slug>/... from another exercise's terminal) then comes with the
-// watch's first report and is taken. Editor text that differs from what the
-// guest had (saved by another tab) waits for that report: if the guest
-// still has what it had, the editor's text is written; if the guest changed
-// too, both sides changed, and the editor's text is written with the
-// conflict notice. No report within reportWaitMs (no file): it is written.
+// clmux tags each report of the file (CLFILE): fromPage when its content is
+// exactly what the last PUT wrote to it, else not (a change made in the
+// guest). The guest knows the order of the page's writes and the learner's;
+// the page does not, so it never guesses from the text which report is its
+// own write coming back. The guest writing a text equal to the page's last
+// write is reported fromPage, and rightly: the guest then has the page's
+// write.
 //
-// Writes whose report has not come yet are handed on to the next visit
-// (unconfirmedWrites), which keeps those whose PUT has not ended: a page left
-// with an edit whose PUT waits (a job holds the guest) is revisited before it
-// runs; its report is then that page's write coming back, not a change made
-// in the terminal.
+// What the guest has, as far as this tab knows, is remembered per machine,
+// boot and file, past the page (guestTexts): the text of the last write
+// that ended with status 0 (in the order the guest ran them, whichever page
+// made them), or of the last report. A later visit starts from it. On a
+// revisit (the folder was written in this boot), nothing is written before
+// the watch's first report: a change made meanwhile from another
+// exercise's terminal comes with it and is taken; editor text that differs
+// from what the guest had (saved by another tab) is written, silently if
+// the guest still has what it had, with the conflict notice if it changed
+// too. No report within reportWaitMs (no file): the editor's text is
+// written.
 import { loadFolderFiles } from './data.js';
 import { FOLDER_FAILED_NOTE, RESTARTED_NOTE } from './shell-text.js';
 
@@ -39,7 +44,6 @@ export const notTextNotice = (name) => `${name} in the terminal is too large or 
  */
 export const takenNotice = (name, undoKey = 'Ctrl+Z') => `${name} was updated from the terminal (${undoKey} in the editor undoes it).`;
 
-const MAX_ECHOES = 16; // writes whose CLFILE report may still come
 const REPORT_WAIT_MS = 2000; // how long a revisit waits for the watch's first report
 
 /** The file's text, or null if it is not UTF-8 text (or over the limit: null). */
@@ -55,53 +59,20 @@ function decodeText(data) {
 
 const guestTexts = new WeakMap(); // vm -> Map("<dir>/<name>" -> {generation, text})
 
-/** The text the guest had last, as far as any page knows, in this boot of Linux. */
+/** The text the guest has, as far as this tab knows, in this boot of Linux. */
 function rememberedText(vm, dir, name) {
   const entry = guestTexts.get(vm)?.get(`${dir}/${name}`);
   return entry?.generation === vm.generation ? entry.text : undefined;
 }
 
-function rememberText(vm, dir, name, text) {
+/** generation: the boot of Linux the text is from; an older one is dropped. */
+function rememberText(vm, generation, dir, name, text) {
+  if (generation !== vm.generation) return;
   if (!guestTexts.has(vm)) guestTexts.set(vm, new Map());
-  guestTexts.get(vm).set(`${dir}/${name}`, { generation: vm.generation, text });
+  guestTexts.get(vm).set(`${dir}/${name}`, { generation, text });
 }
 
-/**
- * Drop, in place, the writes made before the current boot of Linux: their
- * reports never come, and a text of theirs made again is a change.
- * echoes: [{text, generation, done}].
- */
-function dropStale(echoes, generation) {
-  const kept = echoes.filter((echo) => echo.generation === generation);
-  echoes.splice(0, echoes.length, ...kept);
-  return echoes;
-}
-
-const unconfirmedWrites = new WeakMap(); // vm -> Map("<dir>/<name>" -> echoes)
-
-/**
- * A closed page's writes whose report may still come; the next page takes
- * them. Only those whose PUT has not ended: the next page's WATCH reports the
- * file after every PUT that has, and the last of those is the text it
- * remembers. Left in the list, an ended write's text made again in another
- * exercise's terminal would look like an echo. In place: the closed page's
- * writes still land in the array.
- */
-function takeUnconfirmed(vm, dir, name) {
-  const byFile = unconfirmedWrites.get(vm);
-  const echoes = byFile?.get(`${dir}/${name}`) ?? [];
-  byFile?.delete(`${dir}/${name}`);
-  const pending = dropStale(echoes, vm.generation).filter((echo) => !echo.done);
-  echoes.splice(0, echoes.length, ...pending);
-  return echoes;
-}
-
-function handOnUnconfirmed(vm, dir, name, echoes) {
-  if (!unconfirmedWrites.has(vm)) unconfirmedWrites.set(vm, new Map());
-  // The array itself: a write the closed page still starts (its folder)
-  // lands in it too. Each write carries its boot of Linux.
-  unconfirmedWrites.get(vm).set(`${dir}/${name}`, echoes);
-}
+const folders = new WeakMap(); // vm -> Map(slug -> {generation, done}), see ensureFolder
 
 /**
  *   vm:      the LinuxVM (putFiles, generation)
@@ -118,15 +89,19 @@ export function createFileSync({
   vm, on, dir, name, getText, setText, notify, note = () => {}, announce = () => {}, undoKey = 'Ctrl+Z',
   onGuestChange = () => {}, delayMs = 500, reportWaitMs = REPORT_WAIT_MS,
 }) {
-  const remembered = rememberedText(vm, dir, name);
-  let known = remembered ?? getText(); // the guest's text, as far as the page knows
-  // Writes not reported yet, oldest first: [{text, generation, done}].
-  const echoes = takeUnconfirmed(vm, dir, name);
-  let latest = 0;        // counts writes and guest changes, newest last
-  let timer = null;
+  // Until a write of this boot ends or a report comes, the editor's text
+  // stands for the guest's (the folder is written from it).
+  let fallback = getText();
+  const known = () => rememberedText(vm, dir, name) ?? fallback;
+  const setKnown = (text) => {
+    fallback = text;
+    rememberText(vm, vm.generation, dir, name, text);
+  };
+  let writing = 0;   // this page's writes not ended yet
+  let timer = null;  // an edit waiting for its delay
   let disposed = false;
-  // The editor differs from what the guest had: wait for the watch's first
-  // report before writing (see the top of this file).
+  // A revisit: wait for the watch's first report before writing (see the
+  // top of this file).
   let awaitingReport = false;
   let reportTimer = null;
 
@@ -134,38 +109,49 @@ export function createFileSync({
     clearTimeout(timer);
     timer = null;
   };
-  const setKnown = (text) => {
-    known = text;
-    rememberText(vm, dir, name, text);
-  };
+  const pending = () => writing > 0 || timer !== null;
 
   /**
-   * put: a putFiles promise that writes text as the solution. The guest has
-   * text only once it took it (status 0) and nothing newer came meanwhile; a
-   * write that failed leaves the edit unsynced, so the next edit or a guest
-   * change (a conflict) writes it again.
+   * start(onEnd): a putFiles promise that writes text as the solution;
+   * onEnd(status) comes when the PUT ends, before any later report. A
+   * write that ended with status 0 is what the guest has; one that failed
+   * leaves the edit unsynced, so the next edit or a guest change (a
+   * conflict) writes it again.
    */
-  function track(text, put) {
-    const mine = ++latest;
-    const echo = { text, generation: vm.generation };
-    dropStale(echoes, vm.generation).push(echo);
-    if (echoes.length > MAX_ECHOES) echoes.shift();
-    // done: the PUT ended, taken or not (see takeUnconfirmed).
-    return Promise.resolve(put).finally(() => { echo.done = true; }).then((status) => {
-      if (status === 0 && mine === latest) setKnown(text);
+  function track(text, start) {
+    const { generation } = vm;
+    let ended = false;
+    const end = (status) => {
+      if (ended) return;
+      ended = true;
+      writing -= 1;
+      if (status === 0) rememberText(vm, generation, dir, name, text);
+    };
+    writing += 1;
+    let put;
+    try {
+      put = Promise.resolve(start(end));
+    } catch (err) {
+      put = Promise.reject(err);
+    }
+    return put.then((status) => {
+      end(status);
       return status;
+    }, (err) => {
+      end(-1);
+      throw err;
     });
   }
 
   function write(text) {
     cancel();
-    return track(text, vm.putFiles(dir, { [name]: text }))
+    return track(text, (onEnd) => vm.putFiles(dir, { [name]: text }, { onEnd }))
       .then((status) => {
         if (status !== 0) console.warn(`could not write ${name} into Linux (status ${status})`);
       }, (err) => console.warn(`could not write ${name} into Linux`, err));
   }
 
-  /** The wait for the first report is over: the guest has what it had. */
+  /** The wait for the first report is over. */
   function endWait() {
     if (!awaitingReport) return;
     awaitingReport = false;
@@ -176,33 +162,17 @@ export function createFileSync({
   function fileChanged(change) {
     if (disposed || change?.dir !== dir || change?.name !== name) return;
     const text = decodeText(change.data);
-    // The first report on a revisit: if the guest has what it had, or what a
-    // page wrote, only the editor changed (another tab), and its text is
-    // written. If the guest changed too, the rules below (a conflict, unless
-    // the two agree).
-    const waited = awaitingReport;
     endWait();
-    if (text !== null) {
-      // clmux reports the page's own writes too. A report of what the page
-      // knows also confirms the writes before it, whose own reports may never
-      // come (clmux reads the file once for several writes). Left in the
-      // list, they would make an older text the learner writes again in the
-      // terminal look like an echo. The oldest match: a text written twice
-      // keeps its later write in the list.
-      let unchanged = text === known;
-      const i = dropStale(echoes, vm.generation).findIndex((echo) => echo.text === text);
-      if (i >= 0) {
-        echoes.splice(0, i + 1);
-        setKnown(text); // the guest has it, even if its PUT has not ended
-        unchanged = true;
-      }
-      if (unchanged) {
-        if (waited && getText() !== known) write(getText());
-        return;
-      }
+    if (text !== null && (change.fromPage || text === known())) {
+      // The guest has a write of the page's (or what the page thinks it
+      // has: clmux forgets old writes), so nothing changed there. The
+      // editor's text, if it differs, is newer (typed meanwhile, or saved
+      // by another tab).
+      setKnown(text);
+      if (getText() !== text && !pending()) write(getText());
+      return;
     }
-    echoes.length = 0;
-    latest += 1; // a write still running ended before this change
+    // Changed in the guest since the page's last write to it.
     onGuestChange();
     if (text === null) {
       notify(notTextNotice(name));
@@ -212,26 +182,28 @@ export function createFileSync({
     if (current === text) {
       cancel();
       setKnown(text);
-    } else if (current !== known) {
-      write(current);
-      notify(conflictNotice(name));
-    } else {
+    } else if (current === known() && !pending()) {
       setKnown(text);
       setText(text);
       const taken = takenNotice(name, undoKey);
       note(taken);
       announce(taken);
+    } else {
+      // Both changed: the editor's text wins.
+      setKnown(text);
+      write(current);
+      notify(conflictNotice(name));
     }
   }
 
   const off = on('fileChanged', fileChanged);
-  if (remembered !== undefined && getText() !== remembered) {
+  if (folders.get(vm)?.get(dir)?.generation === vm.generation) {
     awaitingReport = true;
     reportTimer = setTimeout(() => {
       // No report: the file is not there, or the guest is slow. The editor
       // is the saved copy.
       endWait();
-      if (!disposed && getText() !== known) write(getText());
+      if (!disposed && getText() !== known()) write(getText());
     }, reportWaitMs);
   }
 
@@ -240,7 +212,7 @@ export function createFileSync({
     edited() {
       if (disposed || awaitingReport) return; // the report decides
       cancel();
-      if (getText() !== known) timer = setTimeout(() => write(getText()), delayMs);
+      if (getText() !== known()) timer = setTimeout(() => write(getText()), delayMs);
     },
     /** The solution written by another PUT (the folder); see track(). */
     track,
@@ -254,6 +226,7 @@ export function createFileSync({
      * Stop syncing; an edit still waiting for its delay is written now. One
      * still waiting for the watch's report is not: the guest may have a
      * change of its own, and the editor's text stays saved in the page.
+     * Writes still running go on, and what they wrote is remembered.
      */
     dispose() {
       if (disposed) return;
@@ -261,12 +234,9 @@ export function createFileSync({
       endWait();
       disposed = true;
       off();
-      handOnUnconfirmed(vm, dir, name, echoes);
     },
   };
 }
-
-const folders = new WeakMap(); // vm -> Map(slug -> {generation, done})
 
 /**
  * Write the exercise folder: the lesson's demos, the solution, header, tests,
@@ -302,7 +272,7 @@ export function ensureFolder({
  * stops there: its WATCH would take the watch from the page now open.
  *
  *   getVm(): the LinuxVM or null;  ex: the exercise;  getText(): the editor's solution
- *   track(text, put): the file sync's track (it sees the solution's write)
+ *   track(text, start): the file sync's track (it sees the solution's write)
  *   printNote(text): a note in the terminal
  */
 export function folderPreparer({ getVm, ex, getText, track, isDisposed, printNote, loadFiles }) {
@@ -318,7 +288,7 @@ export function folderPreparer({ getVm, ex, getText, track, isDisposed, printNot
         ex,
         solutionText: getText(),
         loadFiles,
-        putFiles: (dir, files) => track(files[solution], machine.putFiles(dir, files)),
+        putFiles: (dir, files) => track(files[solution], (onEnd) => machine.putFiles(dir, files, { onEnd })),
       });
       if (isDisposed()) return;
       if (folderGeneration && folderGeneration !== generation) printNote(RESTARTED_NOTE);
