@@ -29,13 +29,14 @@
 // that ended with status 0 (in the order the guest ran them, whichever page
 // made them), or of the last report; and the text of a write that failed
 // since (see guestTexts). A later visit starts from it. On a
-// revisit (the folder was written in this boot), nothing is written before
+// revisit (the folder was written in this boot, or a write of it failed
+// after it may have written: see ensureFolder), nothing is written before
 // the watch's first report: a change made meanwhile from another
 // exercise's terminal comes with it and is taken; editor text that differs
 // from what the guest had (saved by another tab) is written, silently if
 // the guest still has what it had, with the conflict notice if it changed
 // too. No report within reportWaitMs (no file): the editor's text is
-// written.
+// written if it differs, or if a write failed since.
 import { loadFolderFiles } from './data.js';
 import { FOLDER_FAILED_NOTE, RESTARTED_NOTE } from './shell-text.js';
 
@@ -91,7 +92,9 @@ function rememberText(vm, generation, dir, name, text, failed = false) {
   guestTexts.get(vm).set(`${dir}/${name}`, entry);
 }
 
-const folders = new WeakMap(); // vm -> Map(slug -> {generation, done}), see ensureFolder
+// vm -> Map(slug -> {generation, done}), see ensureFolder; done is null
+// after a write that failed and may have written.
+const folders = new WeakMap();
 
 /**
  *   vm:      the LinuxVM (putFiles, generation)
@@ -225,9 +228,11 @@ export function createFileSync({
     awaitingReport = true;
     reportTimer = setTimeout(() => {
       // No report: the file is not there, or the guest is slow. The editor
-      // is the saved copy.
+      // is the saved copy. A write that failed since the last report or
+      // good write may have left no file (see ensureFolder).
       endWait();
-      if (!disposed && getText() !== known()) write(getText());
+      const failed = guestEntry(vm, dir, name)?.failed !== undefined;
+      if (!disposed && (getText() !== known() || failed)) write(getText());
     }, reportWaitMs);
   }
 
@@ -268,23 +273,39 @@ export function createFileSync({
  * Linux (vm.generation) per exercise, so a later visit keeps the learner's
  * files. Rejects if the guest did not take them; the next call tries again.
  * putFiles (default vm.putFiles) lets the file sync see the solution's write.
+ *
+ * A write that failed after it may have written (any status but those of
+ * NOTHING_WRITTEN) leaves a mark: a later visit is a revisit (its file
+ * sync waits for the watch's report), and the next call writes the folder
+ * without the solution, since the guest's may be newer than the editor's
+ * (changed from another exercise's terminal, or the failed write ran
+ * later). The sync decides on it from the report. watched: the caller has
+ * watched the solution since that write, so a change was reported, and
+ * the solution is written too.
  */
 export function ensureFolder({
   vm, ex, solutionText, loadFiles = loadFolderFiles, putFiles = (dir, files) => vm.putFiles(dir, files),
+  watched = false,
 }) {
   if (!folders.has(vm)) folders.set(vm, new Map());
   const bySlug = folders.get(vm);
   const { generation } = vm;
   const entry = bySlug.get(ex.slug);
-  if (entry?.generation === generation) return entry.done;
+  if (entry?.generation === generation && entry.done) return entry.done;
+  const again = entry?.generation === generation;
+  let status;
   const done = (async () => {
-    const files = { ...(await loadFiles(ex)), ...ex.contents, [ex.files.solution]: solutionText };
-    const status = await putFiles(ex.slug, files);
+    const files = { ...(await loadFiles(ex)), ...ex.contents };
+    if (!again || watched) files[ex.files.solution] = solutionText;
+    status = await putFiles(ex.slug, files);
     if (status !== 0) throw new Error(`could not write the exercise folder (status ${status})`);
   })();
   bySlug.set(ex.slug, { generation, done });
   done.catch(() => {
-    if (bySlug.get(ex.slug)?.done === done) bySlug.delete(ex.slug);
+    if (bySlug.get(ex.slug)?.done !== done) return;
+    // No status: the files could not be loaded, or Linux did not start.
+    if (!again && (status === undefined || NOTHING_WRITTEN.has(status))) bySlug.delete(ex.slug);
+    else bySlug.set(ex.slug, { generation, done: null });
   });
   return done;
 }
@@ -302,6 +323,7 @@ export function ensureFolder({
 export function folderPreparer({ getVm, ex, getText, track, isDisposed, printNote, loadFiles }) {
   const { solution } = ex.files;
   let folderGeneration = 0; // the boot of Linux this page last wrote the folder in
+  let watchGeneration = 0; // the boot of Linux this page watches the solution in
   return async function prepare() {
     const machine = getVm();
     if (!machine || isDisposed()) return;
@@ -312,7 +334,10 @@ export function folderPreparer({ getVm, ex, getText, track, isDisposed, printNot
         ex,
         solutionText: getText(),
         loadFiles,
-        putFiles: (dir, files) => track(files[solution], (onEnd) => machine.putFiles(dir, files, { onEnd })),
+        putFiles: (dir, files) => (solution in files
+          ? track(files[solution], (onEnd) => machine.putFiles(dir, files, { onEnd }))
+          : machine.putFiles(dir, files)),
+        watched: watchGeneration === generation,
       });
       if (isDisposed()) return;
       if (folderGeneration && folderGeneration !== generation) printNote(RESTARTED_NOTE);
@@ -325,5 +350,6 @@ export function folderPreparer({ getVm, ex, getText, track, isDisposed, printNot
     }
     // Every time: a restart of clmux or Linux forgets the watch.
     machine.watchFile(ex.slug, solution);
+    watchGeneration = generation;
   };
 }

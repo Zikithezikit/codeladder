@@ -120,7 +120,9 @@ const loadFiles = async () => ({ 'upper.c': 'demo', Makefile: 'test: ...' });
 /** The folder written as the exercise page does: the sync sees the solution's write. */
 const writeFolder = (vm, sync, solutionText) => ensureFolder({
   vm, ex, solutionText, loadFiles,
-  putFiles: (dir, files) => sync.track(files['copy_file.c'], (onEnd) => vm.putFiles(dir, files, { onEnd })),
+  putFiles: (dir, files) => ('copy_file.c' in files
+    ? sync.track(files['copy_file.c'], (onEnd) => vm.putFiles(dir, files, { onEnd }))
+    : vm.putFiles(dir, files)),
 });
 
 const written = (vm) => vm.puts.map((put) => put.files['copy_file.c']);
@@ -965,6 +967,81 @@ describe('revisiting an exercise', () => {
     again.quietPage();
   });
 
+  /** A first visit whose folder write ends with status; then the page is left. */
+  async function failedFirstVisit(vm, text, status) {
+    const first = setup({ vm, text });
+    vm.status = status;
+    const warn = mock.method(console, 'warn', () => {});
+    await assert.rejects(writeFolder(vm, first.sync, text), /could not write/);
+    warn.mock.restore();
+    vm.status = 0;
+    first.sync.dispose();
+    return first;
+  }
+
+  test('a folder write that failed after it may have written (2, -1): the next visit waits for the report and takes a change made meanwhile', async () => {
+    for (const status of [2, -1]) {
+      const vm = fakeVm();
+      await failedFirstVisit(vm, 'int v1;\n', status);
+      // From another exercise's terminal: sed -i ../copy-file/copy_file.c.
+      const again = setup({ vm, text: 'int v1;\n' });
+      mock.timers.tick(1000);
+      assert.equal(vm.puts.length, 1, 'nothing written before the report');
+      await writeFolder(vm, again.sync, 'int v1;\n');
+      assert.equal(vm.puts.length, 2);
+      assert.equal('copy_file.c' in vm.puts[1].files, false, 'the folder is written again without the solution');
+      assert.equal(vm.puts[1].files.Makefile, 'test: ...');
+      again.guest('int v1; /* sed */\n'); // the report on WATCH
+      assert.equal(again.editor.text, 'int v1; /* sed */\n');
+      assert.deepEqual(again.notes, []);
+      assert.deepEqual(again.quiet, [takenNotice('copy_file.c')]);
+      mock.timers.tick(5000);
+      assert.equal(vm.puts.length, 2);
+      again.sync.dispose();
+      // The folder is written now: the next visit writes nothing at all.
+      await writeFolder(vm, setup({ vm, text: 'int v1; /* sed */\n' }).sync, 'int v1; /* sed */\n');
+      assert.equal(vm.puts.length, 2);
+    }
+  });
+
+  test('a folder write that failed before the solution was there: the next visit writes it after the wait', async () => {
+    const vm = fakeVm();
+    await failedFirstVisit(vm, 'int v1;\n', 2);
+    const again = setup({ vm, text: 'int v1;\n' });
+    await writeFolder(vm, again.sync, 'int v1;\n');
+    mock.timers.tick(1999);
+    assert.equal(vm.puts.length, 2);
+    mock.timers.tick(1); // no report: no file
+    assert.deepEqual(vm.puts.at(-1).files, { 'copy_file.c': 'int v1;\n' });
+    await settle();
+    again.echo('int v1;\n');
+    again.quietPage();
+  });
+
+  test('a folder write that failed again keeps the next visit a revisit', async () => {
+    const vm = fakeVm();
+    await failedFirstVisit(vm, 'int v1;\n', 2);
+    await failedFirstVisit(vm, 'int v1;\n', 254);
+    const again = setup({ vm, text: 'int v1;\n' });
+    await writeFolder(vm, again.sync, 'int v1;\n');
+    assert.deepEqual(written(vm), ['int v1;\n', undefined, undefined]);
+    again.guest('int v1; /* sed */\n');
+    assert.equal(again.editor.text, 'int v1; /* sed */\n');
+    assert.deepEqual(again.notes, []);
+  });
+
+  test('a folder write that wrote nothing (254): the next visit is a first visit', async () => {
+    const vm = fakeVm();
+    await failedFirstVisit(vm, 'int v1;\n', 254);
+    const again = setup({ vm, text: 'int v2;\n' });
+    await writeFolder(vm, again.sync, 'int v2;\n');
+    assert.deepEqual(written(vm), ['int v1;\n', 'int v2;\n']);
+    again.echo('int v2;\n');
+    mock.timers.tick(5000);
+    assert.equal(vm.puts.length, 2);
+    again.quietPage();
+  });
+
   test('a page closed while it waits for the report writes nothing', async () => {
     const vm = fakeVm();
     await firstVisit(vm, 'int old;\n');
@@ -976,6 +1053,9 @@ describe('revisiting an exercise', () => {
 });
 
 describe('preparing the terminal for an exercise page', () => {
+  beforeEach(() => mock.timers.enable({ apis: ['setTimeout'] })); // a revisit's wait
+  afterEach(() => mock.timers.reset());
+
   /** prepare() of a page whose sync is `sync`; dispose() closes the page. */
   function page(vm, sync, text = 'int x;\n') {
     let disposed = false;
@@ -1017,6 +1097,35 @@ describe('preparing the terminal for an exercise page', () => {
     warn.mock.restore();
     assert.deepEqual(p.notes, [FOLDER_FAILED_NOTE]);
     assert.deepEqual(vm.watches, ['copy-file/copy_file.c']);
+  });
+
+  test('the page whose folder write failed writes the solution again with the folder: its watch was on since', async () => {
+    const { vm, sync } = setup();
+    vm.status = 2;
+    const warn = mock.method(console, 'warn', () => {});
+    const p = page(vm, sync);
+    await p.prepare();
+    warn.mock.restore();
+    vm.status = 0;
+    await p.prepare();
+    assert.deepEqual(written(vm), ['int x;\n', 'int x;\n']);
+    assert.deepEqual(vm.watches, ['copy-file/copy_file.c', 'copy-file/copy_file.c']);
+  });
+
+  test('a new page after a failed folder write writes the folder without the solution', async () => {
+    const vm = fakeVm();
+    vm.status = 2;
+    const warn = mock.method(console, 'warn', () => {});
+    const a = page(vm, setup({ vm }).sync);
+    await a.prepare();
+    a.dispose();
+    warn.mock.restore();
+    vm.status = 0;
+    const b = page(vm, setup({ vm }).sync);
+    await b.prepare();
+    assert.deepEqual(written(vm), ['int x;\n', undefined]);
+    await b.prepare();
+    assert.equal(vm.puts.length, 2);
   });
 
   test('a page closed while its folder is written sends no WATCH', async () => {
