@@ -1,10 +1,11 @@
 // The exercise folder in the guest, /home/learner/<slug>/, and its solution
 // file kept in step with the editor (spec: "Files between editor and guest").
 //
-//   await ensureFolder({vm, ex, solutionText});  // once per boot of Linux
-//   vm.watchFile(slug, solution);
 //   const sync = createFileSync({vm, on: vmCtrl.on, dir: slug, name: solution,
 //     getText, setText, notify, onGuestChange});
+//   await ensureFolder({vm, ex, solutionText,     // once per boot of Linux
+//     putFiles: (d, files) => sync.track(files[solution], vm.putFiles(d, files))});
+//   vm.watchFile(slug, solution);
 //   editor change: sync.edited();  Reset: sync.reset(stub);  leaving: sync.dispose();
 //
 // The editor is where the solution is saved; the guest copy follows it. A
@@ -42,6 +43,7 @@ export function createFileSync({
 }) {
   let known = getText(); // the guest's text, as far as the page knows
   const echoes = [];     // texts the page wrote, oldest first
+  let latest = 0;        // counts writes and guest changes, newest last
   let timer = null;
   let disposed = false;
 
@@ -50,12 +52,25 @@ export function createFileSync({
     timer = null;
   };
 
-  function write(text) {
-    cancel();
-    known = text;
+  /**
+   * put: a putFiles promise that writes text as the solution. The guest has
+   * text only once it took it (status 0) and nothing newer came meanwhile; a
+   * write that failed leaves the edit unsynced, so the next edit or a guest
+   * change (a conflict) writes it again.
+   */
+  function track(text, put) {
+    const mine = ++latest;
     echoes.push(text);
     if (echoes.length > MAX_ECHOES) echoes.shift();
-    return Promise.resolve(vm.putFiles(dir, { [name]: text }))
+    return Promise.resolve(put).then((status) => {
+      if (status === 0 && mine === latest) known = text;
+      return status;
+    });
+  }
+
+  function write(text) {
+    cancel();
+    return track(text, vm.putFiles(dir, { [name]: text }))
       .then((status) => {
         if (status !== 0) console.warn(`could not write ${name} into Linux (status ${status})`);
       }, (err) => console.warn(`could not write ${name} into Linux`, err));
@@ -70,10 +85,12 @@ export function createFileSync({
       const i = echoes.indexOf(text);
       if (i >= 0) {
         echoes.splice(0, i + 1);
+        known = text; // the guest has it, even if its PUT has not ended
         return;
       }
     }
     echoes.length = 0;
+    latest += 1; // a write still running ended before this change
     onGuestChange();
     if (text === null) {
       notify(notTextNotice(name));
@@ -101,6 +118,8 @@ export function createFileSync({
       cancel();
       if (getText() !== known) timer = setTimeout(() => write(getText()), delayMs);
     },
+    /** The solution written by another PUT (the folder); see track(). */
+    track,
     /** Reset: the guest copy gets the starting code now. */
     reset(text) {
       if (disposed) return Promise.resolve();
@@ -123,8 +142,11 @@ const folders = new WeakMap(); // vm -> Map(slug -> {generation, done})
  * ladder.h, the Makefile the download has, and extra files. Once per boot of
  * Linux (vm.generation) per exercise, so a later visit keeps the learner's
  * files. Rejects if the guest did not take them; the next call tries again.
+ * putFiles (default vm.putFiles) lets the file sync see the solution's write.
  */
-export function ensureFolder({ vm, ex, solutionText, loadFiles = loadFolderFiles }) {
+export function ensureFolder({
+  vm, ex, solutionText, loadFiles = loadFolderFiles, putFiles = (dir, files) => vm.putFiles(dir, files),
+}) {
   if (!folders.has(vm)) folders.set(vm, new Map());
   const bySlug = folders.get(vm);
   const { generation } = vm;
@@ -132,7 +154,7 @@ export function ensureFolder({ vm, ex, solutionText, loadFiles = loadFolderFiles
   if (entry?.generation === generation) return entry.done;
   const done = (async () => {
     const files = { ...(await loadFiles(ex)), ...ex.contents, [ex.files.solution]: solutionText };
-    const status = await vm.putFiles(ex.slug, files);
+    const status = await putFiles(ex.slug, files);
     if (status !== 0) throw new Error(`could not write the exercise folder (status ${status})`);
   })();
   bySlug.set(ex.slug, { generation, done });

@@ -176,6 +176,67 @@ describe('file sync', () => {
     assert.equal(vm.puts.length, 1);
   });
 
+  test('a write Linux did not take leaves the edit unsynced', async () => {
+    const { vm, editor, notes, type, guest } = setup();
+    vm.status = -1; // timed out, or Linux restarted
+    const warn = mock.method(console, 'warn', () => {});
+    type('int typed;\n');
+    mock.timers.tick(500);
+    await settle();
+    // The guest still has the old text; the learner saves it from vi.
+    guest('int x; /* vi */\n');
+    assert.equal(editor.text, 'int typed;\n');
+    assert.deepEqual(editor.sets, []);
+    assert.deepEqual(notes, [conflictNotice('copy_file.c')]);
+    assert.deepEqual(vm.puts.map((p) => p.files['copy_file.c']), ['int typed;\n', 'int typed;\n']);
+    await settle();
+    warn.mock.restore();
+  });
+
+  test('a write that throws leaves the edit unsynced too', async () => {
+    const { vm, editor, notes, type, guest } = setup();
+    vm.putFiles = () => Promise.reject(new Error('Linux did not start'));
+    const warn = mock.method(console, 'warn', () => {});
+    type('int typed;\n');
+    mock.timers.tick(500);
+    await settle();
+    guest('int x; /* vi */\n');
+    assert.equal(editor.text, 'int typed;\n');
+    assert.deepEqual(notes, [conflictNotice('copy_file.c')]);
+    await settle();
+    assert.equal(warn.mock.callCount(), 2); // the write and the one after the conflict
+    warn.mock.restore();
+  });
+
+  test('the next edit tries a failed write again', async () => {
+    const { vm, editor, sync } = setup();
+    vm.status = -1;
+    const warn = mock.method(console, 'warn', () => {});
+    editor.text = 'int stub;\n';
+    await sync.reset(editor.text);
+    vm.status = 0;
+    sync.edited(); // the learner types on
+    mock.timers.tick(500);
+    assert.deepEqual(vm.puts.map((p) => p.files['copy_file.c']), ['int stub;\n', 'int stub;\n']);
+    warn.mock.restore();
+  });
+
+  test('a write that ends after a guest change does not hide it', async () => {
+    const { vm, editor, notes, type, guest } = setup();
+    let finish;
+    vm.putFiles = () => new Promise((resolve) => { finish = resolve; });
+    type('int typed;\n');
+    mock.timers.tick(500);
+    guest('int typed;\n');             // clmux reports the PUT
+    guest('int typed; /* vi */\n');    // then the learner saves in vi
+    assert.equal(editor.text, 'int typed; /* vi */\n');
+    finish(0);
+    await settle();
+    guest('int typed; /* vi again */\n');
+    assert.equal(editor.text, 'int typed; /* vi again */\n');
+    assert.deepEqual(notes, []);
+  });
+
   test('other files and folders are not the solution', () => {
     const { vm, editor } = setup();
     vm.fileChanged({ dir: 'copy-file', name: 'copy_file.h', data: encode('x') });
@@ -236,6 +297,24 @@ describe('exercise folder', () => {
     assert.equal(vm.puts[1].files['copy_file.c'], 'after');
     assert.equal(vm.puts[1].files.Makefile, 'test: ...');
     assert.match(RESTARTED_NOTE, /^Linux was restarted: programs stopped and files made in the terminal are gone\. Your solution was written back\.$/);
+  });
+
+  test('the folder written after a restart counts as the guest copy', async () => {
+    const { vm, editor, notes, sync, guest } = setup();
+    vm.status = -1; // Linux restarts while the stub is written
+    const warn = mock.method(console, 'warn', () => {});
+    editor.text = 'int stub;\n';
+    await sync.reset(editor.text);
+    warn.mock.restore();
+    vm.status = 0;
+    vm.generation += 1;
+    await ensureFolder({
+      vm, ex, solutionText: editor.text, loadFiles,
+      putFiles: (dir, files) => sync.track(files['copy_file.c'], vm.putFiles(dir, files)),
+    });
+    guest('int stub; /* vi */\n');
+    assert.equal(editor.text, 'int stub; /* vi */\n');
+    assert.deepEqual(notes, []);
   });
 
   test('a failed write is tried again on the next call', async () => {

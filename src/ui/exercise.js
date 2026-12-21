@@ -155,7 +155,13 @@ export async function renderExercise(root, slug, ctx) {
       if (!machine || disposed) return;
       const { generation } = machine;
       try {
-        await ensureFolder({ vm: machine, ex, solutionText: mainEditor.getValue() });
+        await ensureFolder({
+          vm: machine,
+          ex,
+          solutionText: mainEditor.getValue(),
+          // The sync then knows the guest has the editor's text.
+          putFiles: (dir, files) => sync.track(files[solution], machine.putFiles(dir, files)),
+        });
         if (folderGeneration && folderGeneration !== generation) shell.printNote(RESTARTED_NOTE);
         folderGeneration = generation;
       } catch (err) {
