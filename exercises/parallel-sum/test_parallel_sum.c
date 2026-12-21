@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/resource.h>
+#include <time.h>
 
 #include "parallel_sum.h"
 
@@ -23,6 +24,21 @@ static int count_threads(void) {
         }
     }
     closedir(d);
+    return n;
+}
+
+/* Number of threads once the ones that are ending are gone: pthread_join
+ * can return a moment before the kernel removes the thread from
+ * /proc/self/task. A thread that is still running never disappears, so
+ * this waits at most 2 seconds. */
+static int count_threads_settled(void) {
+    double deadline = ladder_now() + 2.0;
+    int n = count_threads();
+    while (n > 1 && ladder_now() < deadline) {
+        struct timespec pause = {0, 1000 * 1000};
+        nanosleep(&pause, NULL);
+        n = count_threads();
+    }
     return n;
 }
 
@@ -91,7 +107,7 @@ static void test_joins_every_thread_it_starts(void) {
     ASSERT_SYSCALL(parallel_sum(values, 64, 16, &sum));
     ASSERT_EQ_INT(2016, sum);
     /* Only the main thread is left. */
-    ASSERT_EQ_INT(1, count_threads());
+    ASSERT_EQ_INT(1, count_threads_settled());
 }
 
 static void test_fails_with_einval_without_threads(void) {
@@ -132,7 +148,7 @@ static void test_reports_the_error_of_pthread_create(void) {
     setrlimit(RLIMIT_NPROC, &old);
 
     ASSERT_EQ_INT(-1, r);
-    ASSERT_EQ_STR("EAGAIN", ladder_errno_name(saved));
+    ASSERT_EQ_ERRNO(EAGAIN, saved);
     ASSERT_EQ_INT(77, sum); /* unchanged */
 }
 

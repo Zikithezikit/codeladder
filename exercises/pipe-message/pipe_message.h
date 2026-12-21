@@ -18,7 +18,9 @@
  *
  * Returns the child's exit status (0 to 255). If the child was killed by a
  * signal, returns 128 + the signal number, as the shell does. On failure
- * returns -1 and leaves errno set by the system call that failed.
+ * returns -1 and leaves errno set by the system call that failed. On a
+ * failure after the pipe was created, both pipe ends are closed, and a child
+ * that was started is still waited for.
  */
 int send_to_child(const char *msg, size_t len, int (*reader)(int fd));
 

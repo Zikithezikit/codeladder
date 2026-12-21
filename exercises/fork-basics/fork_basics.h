@@ -19,11 +19,13 @@ pid_t spawn_child(int exit_code);
  *
  * The child creates or truncates the file (mode 0644), writes one line
  *     child pid=<its pid> ppid=<its parent's pid>\n
- * and ends with _exit(0), or _exit(1) if it could not write the line.
+ * and ends with _exit(0), or _exit(1) if it could not create or write
+ * the file.
  *
  * The parent waits for that child with waitpid, then opens the same file
  * for appending (O_WRONLY | O_APPEND, without O_CREAT) and adds
  *     parent pid=<its pid> child=<the child's pid>\n
+ * and closes the file.
  *
  * Returns the child's pid. Returns -1 with errno set if fork, waitpid or
  * the parent's open or write fails; the child has been waited for in every

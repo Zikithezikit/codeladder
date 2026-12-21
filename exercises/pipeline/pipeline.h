@@ -15,7 +15,8 @@
  * Returns what the shell would put in $? for the pipeline, which is about
  * cmd2, the last command: its exit code (0-255), or 128 + the signal number
  * if a signal killed it. On failure returns -1 and leaves errno set by the
- * system call that failed.
+ * system call that failed. On a failure after the pipe was created, both
+ * pipe ends are closed, and a command that was started is still waited for.
  */
 int run_pipeline(char *const cmd1[], char *const cmd2[]);
 

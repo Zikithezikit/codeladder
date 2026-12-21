@@ -15,9 +15,12 @@ int run_pipeline(char *const cmd1[], char *const cmd2[]);
 
 If `exec` fails, the child ends with `_exit(127)`. Do not redirect anything else: `cmd1` reads the inherited standard input, `cmd2` writes to the inherited standard output, and both share standard error.
 
-Return what the shell would put in `$?` after the pipeline, which is about `cmd2`, the last command: its exit code, or `128` plus the signal number if a signal killed it, as in `run-command`. The status of `cmd1` is ignored, but `cmd1` must still be waited for. On failure return `-1`, with `errno` set by the call that failed (for example `EMFILE` from `pipe` when no file descriptors are left; then no child must be started).
+Return what the shell would put in `$?` after the pipeline, which is about `cmd2`, the last command: its exit code, or `128` plus the signal number if a signal killed it, as in `run-command`. The status of `cmd1` is ignored, but `cmd1` must still be waited for. On failure return `-1`, with `errno` set by the call that failed:
 
-The tests run pipelines like `printf ... | tr a-z A-Z`, `printf ... | sort`, `cat big.txt | cat` and `yes | head -n 2`. They check the output and the returned status (also when `cmd1` ends after `cmd2`, and when a signal kills `cmd2`), a missing program (`127`, with nothing flushed twice), that each command holds only its own end of the pipe, and that no pipe end or child is left behind.
+- When no file descriptors are left, `pipe` fails with `EMFILE`, and no child must be started.
+- When a `fork` fails (`EAGAIN`), close both pipe ends, and if `cmd1` was already started, wait for it before returning.
+
+The tests run pipelines like `printf ... | tr a-z A-Z`, `printf ... | sort`, `cat big.txt | cat` and `yes | head -n 2`. They check the output and the returned status (also when `cmd1` ends after `cmd2`, and when a signal kills `cmd2`), a missing program (`127`, with nothing flushed twice), that each command holds only its own end of the pipe, that no pipe end or child is left behind, and the `EMFILE` and `EAGAIN` failures.
 
 ## Things to know
 

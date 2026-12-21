@@ -106,7 +106,7 @@ static void test_returns_128_plus_the_signal_for_a_killed_child(void) {
 
 static void test_waits_for_the_given_child_only(void) {
     siginfo_t info;
-    int release, r;
+    int release, second_code;
     pid_t first = start_child(1);
     pid_t second;
     ASSERT_TRUE(first > 0);
@@ -117,12 +117,13 @@ static void test_waits_for_the_given_child_only(void) {
     second = start_blocked_child(2, &release);
     ASSERT_TRUE(second > 0);
     close(release); /* second may exit now; first is already a zombie */
-    r = wait_for_child(second);
-    if (r != 2) {
+    second_code = wait_for_child(second);
+    if (second_code != 2) {
         kill_and_reap(first);
         kill_and_reap(second);
     }
-    ASSERT_EQ_INT(2, r);
+    /* 1 here means the code of first: waitpid(-1, ...) or wait() took it. */
+    ASSERT_EQ_INT(2, second_code);
     ASSERT_EQ_INT(1, wait_for_child(first));
 }
 
@@ -145,7 +146,7 @@ static void test_keeps_waiting_when_interrupted_by_a_signal(void) {
     struct sigaction sa;
     struct itimerval every_10ms, off;
     pid_t pid;
-    int r;
+    int r, err;
 
     pid = fork();
     if (pid == 0) {
@@ -167,12 +168,17 @@ static void test_keeps_waiting_when_interrupted_by_a_signal(void) {
     every_10ms.it_value.tv_usec = 10000;
     setitimer(ITIMER_REAL, &every_10ms, NULL);
 
+    errno = 0;
     r = wait_for_child(pid);
+    err = errno;
 
     memset(&off, 0, sizeof off);
     setitimer(ITIMER_REAL, &off, NULL);
     if (r == -1) {
         kill_and_reap(pid);
+        /* Usually EINTR: waitpid was interrupted and not called again. */
+        ladder_report_syscall(__LINE__, "wait_for_child(pid)", err);
+        return;
     }
     ASSERT_EQ_INT(6, r);
 }

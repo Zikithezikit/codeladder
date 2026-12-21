@@ -138,10 +138,13 @@ static void test_adds_and_subtracts_in_one_process(void) {
     int lock_value = -1;
     ASSERT_NOT_NULL(c);
     ASSERT_SYSCALL(counter_add(c, 5));
+    /* counter_add released the lock again (else the next add would wait
+     * for it forever). */
+    ASSERT_SYSCALL(sem_getvalue(&c->lock, &lock_value));
+    ASSERT_EQ_INT(1, lock_value);
     ASSERT_SYSCALL(counter_add(c, 10));
     ASSERT_SYSCALL(counter_add(c, -3));
     ASSERT_EQ_INT(12, c->value);
-    /* Every add released the lock again. */
     ASSERT_SYSCALL(sem_getvalue(&c->lock, &lock_value));
     ASSERT_EQ_INT(1, lock_value);
     ASSERT_SYSCALL(counter_destroy(c));
@@ -249,6 +252,9 @@ static void test_counter_add_waits_while_another_process_holds_the_lock(void) {
      * process: that is what pshared = 1 is for. */
     child_status = exit_status_within(pid, 4000);
     ASSERT_EQ_INT(0, seen);
+    /* -1: the child did not exit within 4 s after sem_post (still
+     * waiting in sem_wait? is the semaphore process-shared?) or it was
+     * killed by a signal. */
     ASSERT_EQ_INT(0, child_status);
     ASSERT_EQ_INT(1, c->value);
     ASSERT_SYSCALL(counter_destroy(c));
@@ -272,7 +278,10 @@ static void test_counter_add_retries_when_a_signal_interrupts_the_wait(void) {
     sleep_ms(50);
     ASSERT_SYSCALL(sem_post(&c->lock));
     child_status = exit_status_within(pid, 4000);
-    ASSERT_EQ_INT(0, child_status); /* 1 means counter_add returned -1 */
+    /* 1: counter_add returned -1. -1: the child did not exit within 4 s
+     * after sem_post (still waiting in sem_wait? is the semaphore
+     * process-shared?) or it was killed by a signal. */
+    ASSERT_EQ_INT(0, child_status);
     ASSERT_EQ_INT(1, c->value);
     ASSERT_SYSCALL(counter_destroy(c));
 }
@@ -297,7 +306,7 @@ static void test_counter_create_returns_null_when_mmap_fails(void) {
     saved = errno;
     setrlimit(RLIMIT_AS, &old);
     ASSERT_NULL(c);
-    ASSERT_EQ_STR("ENOMEM", ladder_errno_name(saved));
+    ASSERT_EQ_ERRNO(ENOMEM, saved);
 }
 
 static void test_counter_destroy_unmaps_the_counter(void) {

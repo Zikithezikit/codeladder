@@ -236,6 +236,14 @@ static void test_fails_with_einval_for_pid_0(void) {
     ASSERT_ERRNO(terminate_child(0, 100, &status), EINVAL);
 }
 
+static void test_fails_with_einval_for_a_negative_pid(void) {
+    int status = 0;
+    /* kill(-pgid, SIGTERM) would signal the whole process group pgid, and
+     * kill(-1, SIGTERM) every process you may signal. This test uses its
+     * own group, so a mistake ends only this test. */
+    ASSERT_ERRNO(terminate_child(-getpgrp(), 100, &status), EINVAL);
+}
+
 int main(void) {
     RUN_TEST(test_stops_a_child_that_does_not_handle_sigterm,
              "stops a child with SIGTERM and returns as soon as it is gone");
@@ -254,5 +262,7 @@ int main(void) {
     RUN_TEST(test_fails_with_echild_for_a_child_already_waited_for,
              "fails with ECHILD for a child that was already waited for");
     RUN_TEST(test_fails_with_einval_for_pid_0, "fails with EINVAL, and sends no signal, for pid 0");
+    RUN_TEST(test_fails_with_einval_for_a_negative_pid,
+             "fails with EINVAL, and sends no signal, for a negative pid");
     return ladder_done();
 }

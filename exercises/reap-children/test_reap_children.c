@@ -7,6 +7,7 @@
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/resource.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -196,6 +197,94 @@ static void test_reaps_each_child_as_soon_as_it_ends(void) {
     ASSERT_EQ_INT(10, codes[0]);
 }
 
+/* The state letter of the parent process in /proc/<ppid>/stat: 'S' while
+ * it sleeps (in waitpid), 'R' while it runs. '?' if it cannot be read. */
+static int parent_state(void) {
+    char path[64], *text, *end;
+    int state = '?';
+    snprintf(path, sizeof path, "/proc/%d/stat", (int)getppid());
+    text = ladder_read_file(path, NULL);
+    if (text == NULL) {
+        return '?';
+    }
+    /* "pid (name) S ...": the name may contain spaces, so find its end. */
+    end = strrchr(text, ')');
+    if (end != NULL && end[1] == ' ' && end[2] != '\0') {
+        state = end[2];
+    }
+    free(text);
+    return state;
+}
+
+static volatile sig_atomic_t interruptions;
+
+/* In the parent: count the signal, then let all children end. */
+static void on_usr1(int sig) {
+    char bytes[TOGETHER] = {0};
+    ssize_t ignored = write(go[1], bytes, TOGETHER);
+    (void)ignored;
+    (void)sig;
+    interruptions++;
+}
+
+/* The last child waits until the parent sleeps in waitpid, then sends it
+ * SIGUSR1. No child ends before the parent's handler has run (each waits
+ * for a byte the handler writes), so the parent's waitpid has no child to
+ * return and must fail with EINTR. */
+static int interrupt_the_parent(int index) {
+    double deadline = ladder_now() + 3.0;
+    struct pollfd p;
+    char c;
+    if (index == TOGETHER - 1) {
+        while (parent_state() != 'S') {
+            if (ladder_now() > deadline) {
+                return 97; /* the parent never went to sleep */
+            }
+            pause_1ms();
+        }
+        if (kill(getppid(), SIGUSR1) == -1) {
+            return 98;
+        }
+    }
+    p.fd = go[0];
+    p.events = POLLIN;
+    if (poll(&p, 1, 3000) != 1 || read(go[0], &c, 1) != 1) {
+        return 99;
+    }
+    return index;
+}
+
+static void test_keeps_waiting_when_interrupted_by_a_signal(void) {
+    int codes[TOGETHER] = {-1, -1, -1}, r, unreaped = 0;
+    struct sigaction sa;
+
+    /* Installed without SA_RESTART: the signal makes a blocked waitpid
+     * fail with EINTR instead of restarting it. */
+    memset(&sa, 0, sizeof sa);
+    sa.sa_handler = on_usr1;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = 0;
+    ASSERT_SYSCALL(sigaction(SIGUSR1, &sa, NULL));
+    ASSERT_SYSCALL(pipe(go));
+
+    r = checked_run_children(TOGETHER, interrupt_the_parent, codes);
+
+    /* Gave up on EINTR: collect the children here so they do not linger. */
+    while (waitpid(-1, NULL, 0) > 0 || errno == EINTR) {
+        ++unreaped;
+    }
+    close(go[0]);
+    close(go[1]);
+    /* 0: the parent never slept in waitpid, so it was not interrupted. */
+    ASSERT_EQ_INT(1, interruptions);
+    /* Not 0: run_children gave up when waitpid failed with EINTR. */
+    ASSERT_EQ_INT(0, unreaped);
+    ASSERT_EQ_INT(0, r);
+    ASSERT_EQ_INT(0, codes[0]);
+    ASSERT_EQ_INT(1, codes[1]);
+    ASSERT_EQ_INT(2, codes[2]);
+}
+
 static void test_does_nothing_for_zero_children(void) {
     int codes[1] = {-1};
     ASSERT_EQ_INT(0, checked_run_children(0, return_42, codes));
@@ -352,6 +441,8 @@ int main(void) {
              "starts all children before waiting for any");
     RUN_TEST(test_reaps_each_child_as_soon_as_it_ends,
              "reaps each child as soon as it ends, not in the order they were started");
+    RUN_TEST(test_keeps_waiting_when_interrupted_by_a_signal,
+             "keeps waiting when waitpid is interrupted (EINTR)");
     RUN_TEST(test_does_nothing_for_zero_children, "does nothing for zero children");
     RUN_TEST(test_fails_with_eagain_when_fork_fails, "fails with EAGAIN when fork fails");
     RUN_TEST(test_waits_for_started_children_when_a_later_fork_fails,

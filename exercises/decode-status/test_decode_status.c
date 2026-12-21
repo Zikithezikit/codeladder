@@ -164,14 +164,25 @@ static void test_decodes_a_stopped_and_a_continued_child(void) {
     ASSERT_EQ_INT(0, r_exit);
     ASSERT_EQ_INT(CHILD_EXITED, exited.state);
     ASSERT_EQ_INT(4, exited.exit_code);
+
+    /* SIGSTOP is not the only stop signal: Ctrl-Z sends SIGTSTP. This
+     * status is built by hand: on Linux, a "stopped" status is 0x7f with
+     * the signal number in bits 8-15. */
+    ASSERT_SYSCALL(decode_status((SIGTSTP << 8) | 0x7f, &s));
+    ASSERT_EQ_INT(CHILD_STOPPED, s.state);
+    ASSERT_EQ_INT(SIGTSTP, s.signal);
+    ASSERT_EQ_INT(0, s.exit_code);
 }
 
 static void test_rejects_a_value_that_is_not_a_wait_status(void) {
     struct child_status s = sentinel();
     /* -1 is what waitpid returns on failure, not a status it stores. */
     ASSERT_ERRNO(decode_status(-1, &s), EINVAL);
+    /* *out must be left exactly as it was. */
+    ASSERT_EQ_INT(42, s.state);
     ASSERT_EQ_INT(-42, s.exit_code);
     ASSERT_EQ_INT(-42, s.signal);
+    ASSERT_EQ_INT(-42, s.core_dumped);
 }
 
 int main(void) {

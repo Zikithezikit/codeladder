@@ -56,11 +56,16 @@ static void stop_ticking(void) {
 }
 
 /* Run in a child: read everything from fd and check it is BIG bytes of the
- * pattern. Starts late, so the writer finds the pipe full and blocks. */
+ * pattern. Starts late, so the writer finds the pipe full and blocks. Reads
+ * on to end of file even after a wrong byte, so a writer that sends wrong
+ * data finishes and the test fails on reader_got_every_byte. Stops after
+ * more than BIG bytes, so a writer that never stops fails with EPIPE
+ * instead of hanging. */
 static int receive_big(int fd) {
     unsigned char buf[4096];
     size_t total = 0;
     ssize_t n, i;
+    int ok = 1;
     sleep_ms(100);
     while ((n = read(fd, buf, sizeof buf)) != 0) {
         if (n == -1) {
@@ -71,12 +76,15 @@ static int receive_big(int fd) {
         }
         for (i = 0; i < n; ++i) {
             if (buf[i] != pattern(total + (size_t)i)) {
-                return 1;
+                ok = 0;
             }
         }
         total += (size_t)n;
+        if (total > BIG) {
+            return 1;
+        }
     }
-    return total == BIG ? 0 : 1;
+    return ok && total == BIG ? 0 : 1;
 }
 
 /* Create path, write_all the data to it, close it; returns write_all's
@@ -108,12 +116,14 @@ static void test_write_all_of_zero_bytes_writes_nothing(void) {
 }
 
 /* write_all len bytes into a pipe while SIGALRM ticks. A child process
- * reads them slowly and checks them; *reader_ok tells whether it got exactly
- * BIG bytes of the pattern. Returns write_all's result with its errno. */
-static int write_all_to_a_slow_reader(const void *data, size_t len, int *reader_ok) {
+ * reads them slowly and checks them; *reader_got_every_byte tells whether
+ * it got exactly BIG bytes of the pattern, in order. Returns write_all's
+ * result with its errno. */
+static int write_all_to_a_slow_reader(const void *data, size_t len,
+                                      int *reader_got_every_byte) {
     int fds[2], status = 0, result, saved;
     pid_t pid;
-    *reader_ok = 0;
+    *reader_got_every_byte = 0;
     if (pipe(fds) == -1) {
         return -2;
     }
@@ -136,20 +146,21 @@ static int write_all_to_a_slow_reader(const void *data, size_t len, int *reader_
     stop_ticking();
     close(fds[1]); /* the reader sees end of file */
     waitpid(pid, &status, 0);
-    *reader_ok = WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    *reader_got_every_byte = WIFEXITED(status) && WEXITSTATUS(status) == 0;
     errno = saved;
     return result;
 }
 
 static void test_write_all_finishes_a_pipe_write_interrupted_by_signals(void) {
     static unsigned char data[BIG];
-    int reader_ok = 0;
+    int reader_got_every_byte = 0;
     size_t i;
     for (i = 0; i < BIG; ++i) {
         data[i] = pattern(i);
     }
-    ASSERT_SYSCALL(write_all_to_a_slow_reader(data, BIG, &reader_ok));
-    ASSERT_TRUE(reader_ok); /* the reader got every byte, in order */
+    signal(SIGPIPE, SIG_IGN); /* if the reader gives up, fail with EPIPE */
+    ASSERT_SYSCALL(write_all_to_a_slow_reader(data, BIG, &reader_got_every_byte));
+    ASSERT_TRUE(reader_got_every_byte); /* the reader got every byte, in order */
 }
 
 static void test_write_all_reports_the_error_after_a_short_write(void) {

@@ -1,0 +1,33 @@
+In the browser clangd runs in a Web Worker and its "stdin" is a queue the
+page fills with postMessage. A worker cannot block on that queue, so before
+each read clangd awaits Module.stdinReady() (Asyncify unwinds the stack and
+resumes it once a message is queued). Module.stdin hands out one queued
+chunk per read, so the FILE buffer is always empty when clangd waits.
+
+--- a/clang-tools-extra/clangd/JSONTransport.cpp
++++ b/clang-tools-extra/clangd/JSONTransport.cpp
+@@ -1,3 +1,24 @@
++#ifdef __EMSCRIPTEN__
++#include <emscripten.h>
++#include "support/Shutdown.h"
++#include <utility>
++
++// Resolves once the page has queued more input.
++EM_ASYNC_JS(void, codeladderWaitForStdin, (), {
++  await Module.stdinReady();
++});
++
++template <typename Fun, typename Ret = decltype(std::declval<Fun>()())>
++static Ret codeladderReadWhenReady(const std::enable_if_t<true, Ret> &Fail,
++                                   const Fun &F) {
++  codeladderWaitForStdin();
++  return clang::clangd::retryAfterSignalUnlessShutdown(Fail, F);
++}
++
++// Every read in this file goes through retryAfterSignalUnlessShutdown.
++#define retryAfterSignalUnlessShutdown codeladderReadWhenReady
++#endif
++
+ //===--- JSONTransport.cpp - sending and receiving LSP messages over JSON -===//
+ //
+ // Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.

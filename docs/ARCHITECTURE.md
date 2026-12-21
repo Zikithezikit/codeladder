@@ -25,6 +25,12 @@ image/                      how the Linux guest is built (Docker, pinned version
   build.sh                    builds everything below into image/out/; its
                               `sources` step packs the guest's complete
                               corresponding source (see vendor/linux/SOURCES.md)
+image/clangd/               how clangd is built for the browser (build.sh, patch)
+vendor/clangd/              clangd as served to browsers (built, committed):
+  clangd.js, clangd.wasm.gz   clangd (LLVM, Apache-2.0 WITH LLVM-exception), gzipped
+                              because Cloudflare Pages refuses files over 25 MiB
+  include/, musl/             clang's freestanding headers and the guest's /usr/include
+  LICENSE.TXT, SOURCES.md
 vendor/linux/               the guest as served to browsers (built, committed)
   tinyemu.js, tinyemu.wasm    TinyEMU (MIT) compiled with emscripten
   bbl64.bin, kernel-riscv64.bin   boot loader and Linux 4.15 (GPL-2.0) from TinyEMU's
@@ -225,6 +231,11 @@ programming:
   compile diagnostics with hints (click jumps to the line), mentor lint
   findings, fd-leak/zombie warnings with explanations, crash signals and
   timeouts explained.
+- Editor settings below the editor, kept in `localStorage` key
+  `codeladder:editor` (`src/editor-settings.js`): "Vim keys"
+  (`@replit/codemirror-vim`; `:w` runs the tests, `:format` formats,
+  `gd`/`gr`/`K` go to a definition, list references, show documentation)
+  and "C assistant" (on by default).
 - "Work locally" box on every exercise page with a copy button:
   `curl -fsSL https://codeladder.pages.dev/dl/<slug>.tar.gz | tar xz && cd <slug> && make test`
   and a link to download the tarball directly.
@@ -238,6 +249,41 @@ programming:
 - The VM starts booting in the background as soon as an exercise page is
   opened; the first visit downloads ~5-15 MB lazily (kernel + the files
   the boot and tcc touch), cached by the service worker afterwards.
+
+## The C assistant: `src/lsp/`
+
+clangd 21, compiled to WebAssembly by `image/clangd/build.sh` (emscripten,
+pthreads, Asyncify), runs in a module Web Worker (`dist/lsp-worker.js`,
+from `src/lsp/worker.js`). The editors talk to it through
+`@codemirror/lsp-client` (`src/lsp/client.js`): completions with argument
+placeholders and automatic `#include` insertion, hover documentation,
+signature help, live diagnostics, go to definition (F12), references
+(Shift-F12), rename (F2) and formatting (Shift-Alt-F).
+
+- One clangd serves the whole visit. It starts the first time an exercise
+  page opens with the assistant on: the worker downloads
+  `clangd/clangd.wasm.gz` (inflated with `DecompressionStream`) and
+  `clangd/headers.json.gz`, writes the headers into clangd's in-memory
+  file system and starts it. The status line below the editor shows the
+  download progress.
+- clangd's threads share memory, so the page must be cross-origin
+  isolated: `_headers` sends `Cross-Origin-Opener-Policy: same-origin` and
+  `Cross-Origin-Embedder-Policy: require-corp`. Without isolation (or
+  without WebAssembly, workers or `DecompressionStream`) the editor works
+  as before and the status line says why the assistant is unavailable.
+- Transport: clangd reads stdin, which in a worker cannot block. The patch
+  `image/clangd/0001-wait-for-stdin.patch` makes clangd await
+  `Module.stdinReady()` before each read (Asyncify suspends it), and the
+  worker feeds one framed chunk per read (`src/lsp/framing.js`).
+- Files: each exercise's files live at `/work/<slug>/` (the header, the
+  tests, `ladder.h`; the editors send their own text with `didOpen`).
+  `/work/compile_flags.txt` matches the guest's compiler:
+  `--target=riscv64-alpine-linux-musl -std=gnu11 -Wall -Wextra -pthread`,
+  with the guest's musl headers in `/usr/include` and clang's own
+  freestanding headers in `/clang-resource/include`. Like the guest (and
+  unlike the downloaded Makefile) it does not define `_GNU_SOURCE`.
+- Caching: `/clangd/*` is cache-first in a service worker cache named after
+  a hash of `vendor/clangd`; the worker asks with `?v=<hash>`.
 
 ## Downloads: `dist/dl/<slug>.tar.gz`
 
@@ -265,6 +311,7 @@ clang on any Linux (x86_64, aarch64, ...), and in WSL.
 
 Cache-first for `/linux/*` (one cache per hash of `vendor/linux`, filled
 in the background once Linux is in use; see "Deploys" above),
+cache-first for `/clangd/*` (one cache per hash of `vendor/clangd`),
 stale-while-revalidate for the app shell and `/exercises/*` (every
 exercise is precached at install, so the site works offline after the
 first visit). A new deploy is picked up on the next page load after the
@@ -273,13 +320,14 @@ new service worker installs.
 ## Build and licenses
 
 `tools/build.mjs` is strict by default (Cloudflare Pages runs
-`npm run build`): a missing exercise, mentor module, `src/vm/worker.js`
-or `vendor/linux/`, or a bundled npm package without a license file,
+`npm run build`): a missing exercise, mentor module, `src/vm/worker.js`,
+`vendor/linux/` or `vendor/clangd/`, or a bundled npm package without a license file,
 fails the build. `--allow-missing` makes a draft build that warns
 instead. Besides the site it writes `dist/THIRD_PARTY_LICENSES.txt`, the
 license texts of every npm package in the bundles (found through
 esbuild's metafile). The guest's licenses are `dist/linux/licenses/` and
-`dist/linux/SOURCES.md`.
+`dist/linux/SOURCES.md`; clangd's are `dist/clangd/LICENSE.TXT` and
+`dist/clangd/SOURCES.md`.
 
 ## Checks
 

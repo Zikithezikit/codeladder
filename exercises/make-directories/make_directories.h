@@ -18,8 +18,9 @@
  *   EEXIST   path itself exists and is not a directory
  *   ENOTDIR  a component in the middle of path is not a directory
  *   ENOENT   path is the empty string
- * or whatever mkdir reported (EACCES, ENOSPC, ...). Directories created
- * before the failure are not removed.
+ * or the error of the first mkdir that failed with something other than
+ * EEXIST (EACCES, ENOSPC, ...); the remaining components are not tried.
+ * Directories created before the failure are not removed.
  */
 int make_directories(const char *path, mode_t mode);
 

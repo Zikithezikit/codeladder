@@ -146,6 +146,12 @@ describe('failure explanations', () => {
     const text = flat(failureText({ kind: 'syscall', expr: 'copy_file("a", "b")', expected: 'success', actual: '-1 0', errno: { expected: null, actual: '0' } }));
     assert.match(text, /^`copy_file\("a", "b"\)` should have succeeded, but it returned `-1` without an error/);
   });
+  test('a forked child that returned into the test is explained', () => {
+    const text = flat(failureText({ kind: 'escaped', expr: 'fork()', expected: '_exit()', actual: 'return', errno: {} }));
+    assert.match(text, /returned from your function into the test/);
+    assert.match(text, /_exit\(\)/);
+  });
+
   test('syscall with errno', () => {
     const text = flat(failureText({ kind: 'syscall', expr: 'f()', expected: 'success', actual: '-1 EACCES', errno: { expected: null, actual: 'EACCES' } }));
     assert.equal(text, '`f()` should have succeeded, but it returned `-1` with errno `EACCES`.');

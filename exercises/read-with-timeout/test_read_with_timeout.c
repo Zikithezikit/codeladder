@@ -161,7 +161,7 @@ static void test_fails_with_etimedout_when_no_data_arrives(void) {
     close(fds[0]);
     close(fds[1]);
     ASSERT_EQ_INT(-1, n);
-    ASSERT_EQ_STR("ETIMEDOUT", ladder_errno_name(err));
+    ASSERT_EQ_ERRNO(ETIMEDOUT, err);
     /* It waited for the whole 100 ms. */
     ASSERT_TRUE(waited >= 90);
 }
@@ -179,7 +179,7 @@ static void test_timeout_0_checks_without_waiting(void) {
     close(fds[1]);
     /* An empty pipe: not readable right now. */
     ASSERT_EQ_INT(-1, empty);
-    ASSERT_EQ_STR("ETIMEDOUT", ladder_errno_name(err));
+    ASSERT_EQ_ERRNO(ETIMEDOUT, err);
     /* A pipe with data in it. */
     ASSERT_EQ_INT(1, full);
     ASSERT_EQ_INT('x', buf[0]);
@@ -316,7 +316,7 @@ static void test_signals_do_not_extend_the_timeout(void) {
     ASSERT_EQ_INT(pid, reap(pid));
     ASSERT_TRUE(interruptions > 0);
     ASSERT_EQ_INT(-1, n);
-    ASSERT_EQ_STR("ETIMEDOUT", ladder_errno_name(err));
+    ASSERT_EQ_ERRNO(ETIMEDOUT, err);
     ASSERT_TRUE(waited >= 180);
     /* Starting the whole 200 ms over after each signal would end ~1.4 s. */
     ASSERT_TRUE(waited < 900);

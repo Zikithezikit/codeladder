@@ -19,13 +19,13 @@ ssize_t echo_through_child(const char *msg, size_t len, char *reply, size_t size
 
 1. Create a connected pair with `socketpair(AF_UNIX, SOCK_STREAM, 0, sv)` and `fork`.
 2. The child closes `sv[0]`, calls `echo_serve(sv[1])` and ends with `_exit(0)` if it returned `0`, `_exit(1)` otherwise.
-3. The parent closes `sv[1]`, sends all `len` bytes of `msg` on `sv[0]`, then calls `shutdown(sv[0], SHUT_WR)`.
+3. The parent closes `sv[1]`, sends all `len` bytes of `msg` on `sv[0]` (the same `MSG_NOSIGNAL` send loop as the service), then calls `shutdown(sv[0], SHUT_WR)`.
 4. It reads the reply until `recv` returns `0`. The first `size` bytes go into `reply`; read the rest too, and throw it away.
 5. It closes `sv[0]` and waits for the child.
 
 Return the total number of bytes received, even when that is more than `size`. On failure return `-1` with `errno` set, after closing what you opened and waiting for the child if one was started.
 
-The tests feed `echo_serve` input in several pieces and 256 KiB of it, interrupt it with a signal, hang up on it, and check that it leaves `fd` open. They check that `echo_through_child` leaves no socket open and no child behind, also when `fork` fails (`EAGAIN`).
+The tests feed `echo_serve` input in several pieces and 256 KiB of it, interrupt it with a signal, hang up on it, and check that it leaves `fd` open. They check that `echo_through_child` leaves no socket open and no child behind, also when `fork` fails (`EAGAIN`), and that its child ends with `_exit` (a pending `stdio` buffer must not be written twice).
 
 ## Things to know
 

@@ -954,6 +954,70 @@ kbd.shortcut {
   outline-offset: 1px;
 }
 
+.editor-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 1.1rem;
+  padding-block: 0.55rem 0;
+}
+
+.editor-settings label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  cursor: pointer;
+}
+
+.assist-status:empty {
+  display: none;
+}
+
+/* Vim's mode line and command line. */
+.editor-host .cm-vim-panel {
+  padding: 0.1rem 0.5rem;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  background: var(--code-gutter-bg);
+  color: var(--code-fg);
+  border-top: 1px solid var(--border);
+}
+
+.editor-host .cm-vim-panel input {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: none;
+  outline: none;
+}
+
+/* Language server tooltips: documentation, signatures, completion details. */
+.cm-tooltip .cm-lsp-documentation,
+.cm-tooltip.cm-lsp-signature-tooltip {
+  max-inline-size: min(36rem, 90vw);
+  max-block-size: 18rem;
+  overflow: auto;
+  padding: 0.35rem 0.6rem;
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.cm-tooltip .cm-lsp-documentation p {
+  margin-block: 0.3rem;
+}
+
+.cm-tooltip .cm-lsp-documentation pre,
+.cm-tooltip .cm-lsp-documentation code {
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  white-space: pre-wrap;
+}
+
+.cm-tooltip .cm-lsp-documentation hr {
+  border: none;
+  border-top: 1px solid var(--border);
+}
+
 .toolbar {
   display: flex;
   flex-wrap: wrap;

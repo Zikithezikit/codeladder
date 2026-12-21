@@ -14,10 +14,10 @@ int make_directories(const char *path, mode_t mode);
 - Create each new directory with `mode`; the kernel applies the umask. Do not change directories that already exist.
 - Return `0` on success, also when the whole path already is a directory.
 - On failure return `-1` with `errno` set:
-  - `EEXIST` if `path` itself exists but is not a directory;
+  - `EEXIST` if `path` itself exists but is not a directory. A trailing slash does not change that: for `"notes.txt/"`, `stat` fails with `ENOTDIR`, but the answer is still `EEXIST`;
   - `ENOTDIR` if a component in the middle is not a directory (as in `"notes.txt/sub"`);
   - `ENOENT` if `path` is empty;
-  - otherwise the error of the first `mkdir` that failed for another reason than `EEXIST` (for example `EACCES` when you may not write to a parent). Stop there: do not try the remaining components.
+  - otherwise the error of the first `mkdir` that failed for a reason other than `EEXIST` (for example `EACCES` when you may not write to a parent). Stop there: do not try the remaining components.
 - `path` is `const`: copy it (`strdup`) if you want to cut it at each `/`, and free the copy on every path.
 
 ## Things to know

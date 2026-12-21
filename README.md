@@ -13,6 +13,11 @@ When a test fails, the mentor explains what went wrong: errno and signal
 names in plain English, compiler messages, leaked file descriptors, zombie
 processes, and common Linux API mistakes in your code.
 
+The editor has a C assistant: clangd, the C language server, also compiled
+to WebAssembly and running in your browser, for completions, documentation
+on hover, signature help, live errors and go to definition. It sees the
+same headers as the compiler in the Linux guest. There is a vim mode too.
+
 ## Work locally
 
 Every exercise also downloads with one command, and runs with `make test`
@@ -50,8 +55,10 @@ npm test                   # JavaScript unit tests
 npm run check              # every exercise: reference passes, stub fails cleanly (gcc + sanitizers)
 npm run vm:smoke -- --all  # every exercise in the browser's wasm Linux, headless in Node
 python3 tools/check_exercises.py --guest   # also in the native RISC-V guest (needs image/out, Docker)
+python3 tools/try_solution.py copy-file my.c [--host]   # run your own solution like the site does
 sh image/build.sh          # rebuild the Linux guest (Docker; versions pinned in image/packages.lock)
 sh image/build.sh sources  # pack the guest's complete corresponding source (see below)
+sh image/clangd/build.sh   # rebuild clangd for the browser into vendor/clangd (Docker, about an hour)
 ```
 
 The guest's Alpine packages come from Alpine edge, which keeps only the

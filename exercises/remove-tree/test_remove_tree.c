@@ -10,21 +10,18 @@
 #include "remove_tree.h"
 
 
-/* Checks a result saved earlier, so the test could clean up before
- * asserting. ASSERT_SYSCALL sets errno to 0 before it evaluates its argument,
- * so it would report errno 0 for a saved result; this reports the errno saved
- * right after the call, under the call's own text. */
-#define ASSERT_SAVED_SYSCALL(result, saved_errno, call_text)                \
-    do {                                                                     \
-        if ((long long)(result) == -1) {                                     \
-            ladder_report_syscall(__LINE__, (call_text), (saved_errno));     \
-            return;                                                          \
-        }                                                                    \
-    } while (0)
-
 static int exists(const char *path) {
     struct stat st;
     return lstat(path, &st) == 0;
+}
+
+/* The lowest unused descriptor: it grows when a directory is left open. */
+static int lowest_free_fd(void) {
+    int fd = dup(0);
+    if (fd != -1) {
+        close(fd);
+    }
+    return fd;
 }
 
 static void test_removes_a_single_file(void) {
@@ -56,11 +53,16 @@ static void test_removes_a_nested_tree(void) {
 }
 
 static void test_removes_a_deep_tree(void) {
+    /* The deepest paths are over 500 bytes long, so a fixed 256- or 512-byte
+     * buffer for the child paths would cut them short. Each level adds 14
+     * bytes, so such a buffer cuts a name in the middle (remove_tree then
+     * fails with ENOENT) and never right after a '/': that would turn the
+     * child path back into its parent and recurse until the stack ran out. */
     char path[1024] = "deep";
     int i;
     ASSERT_SYSCALL(mkdir(path, 0755));
     for (i = 0; i < 40; ++i) {
-        strcat(path, "/d");
+        strcat(path, "/nested-subdir");
         ASSERT_SYSCALL(mkdir(path, 0755));
     }
     strcat(path, "/bottom.txt");
@@ -122,6 +124,7 @@ static void test_fails_with_enotdir_when_a_file_is_used_as_a_directory(void) {
 }
 
 static void test_stops_at_the_first_error(void) {
+    int lowest_before;
     /* root may delete anywhere, so this test means nothing when run as root. */
     if (geteuid() == 0) {
         return;
@@ -130,11 +133,14 @@ static void test_stops_at_the_first_error(void) {
     ASSERT_SYSCALL(mkdir("tree/locked", 0755));
     ladder_write_file("tree/locked/file.txt", "cannot be removed\n");
     ASSERT_SYSCALL(chmod("tree/locked", 0555));
+    lowest_before = lowest_free_fd();
     /* unlink("tree/locked/file.txt") fails with EACCES: that is the error to
      * report, not the ENOTEMPTY that the rmdir calls would give afterwards. */
     ASSERT_ERRNO(remove_tree("tree"), EACCES);
     ASSERT_FILE_EQ("tree/locked/file.txt", "cannot be removed\n");
     chmod("tree/locked", 0755);
+    /* Both directories were open when the unlink failed: both must be closed. */
+    ASSERT_EQ_INT(lowest_before, lowest_free_fd());
 }
 
 static void test_closes_every_directory_it_opens(void) {
@@ -169,7 +175,8 @@ int main(void) {
     RUN_TEST(test_removes_a_single_file, "removes a single file");
     RUN_TEST(test_removes_an_empty_directory, "removes an empty directory");
     RUN_TEST(test_removes_a_nested_tree, "removes a nested tree and nothing else");
-    RUN_TEST(test_removes_a_deep_tree, "removes a tree 40 directories deep");
+    RUN_TEST(test_removes_a_deep_tree,
+             "removes a tree 40 directories deep (paths over 500 bytes)");
     RUN_TEST(test_removes_a_wide_directory, "removes a directory with 200 files");
     RUN_TEST(test_does_not_follow_a_link_inside_the_tree,
              "does not follow symbolic links inside the tree");
@@ -179,7 +186,8 @@ int main(void) {
     RUN_TEST(test_fails_with_enoent_for_a_missing_path, "fails with ENOENT for a missing path");
     RUN_TEST(test_fails_with_enotdir_when_a_file_is_used_as_a_directory,
              "fails with ENOTDIR when a file is used as a directory");
-    RUN_TEST(test_stops_at_the_first_error, "stops at the first error and reports it (EACCES)");
+    RUN_TEST(test_stops_at_the_first_error,
+             "stops at the first error, reports it (EACCES) and closes its directories");
     RUN_TEST(test_closes_every_directory_it_opens, "closes every directory it opens");
     return ladder_done();
 }

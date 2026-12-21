@@ -38,6 +38,7 @@
  *   @@LADDER|WARN|<id>|fd-leak|<fd> -> <target>
  *   @@LADDER|WARN|<id>|zombie|<pid>
  *   @@LADDER|WARN|<id>|child-running|<pid>
+ *   @@LADDER|WARN|<id>|memory-leak|<bytes>   (sanitizer builds only, see below)
  *   @@LADDER|DONE|<passed>|<failed>
  *
  * Every test that starts ends with exactly one PASS, FAIL (one or more),
@@ -46,12 +47,16 @@
  * FAIL|<id>|0|exit|exit()|return|exit(<code>). When the harness itself
  * cannot prepare a test (ladder_write_file() cannot create its file, or
  * the test directory cannot be entered) the test gets
- * FAIL|<id>|0|setup|<what> <path>|success|-1 <errno name>. Warnings are
+ * FAIL|<id>|0|setup|<what> <path>|success|-1 <errno name>. When a process
+ * the code under test forked returns into the test instead of ending
+ * (it should have called _exit()), the test fails with
+ * FAIL|<id>|0|escaped|fork()|_exit()|return; assertions that process
+ * fails count as failures of the test too. Warnings are
  * only reported for tests that otherwise passed. A record may start
  * mid-line when the code under test printed text without a trailing
  * newline: readers should look for "@@LADDER" anywhere in a line. <kind>
  * is one of int, bool, str, null, notnull, mem, syscall, errno, file,
- * exit, setup, oct (octal, for modes). Strings in <expected>/<actual> are
+ * exit, setup, escaped, oct (octal, for modes). Strings in <expected>/<actual> are
  * C-escaped and quoted (bytes below 0x20 and from 0x7f up as \xNN, so
  * records are always ASCII); NULL is printed as NULL, and a file that
  * exists but cannot be read (no permission, or it is a directory) as
@@ -64,6 +69,15 @@
  *
  * ASSERT_SYSCALL and ASSERT_ERRNO set errno to 0 and then evaluate their
  * argument, so put the call itself inside the macro, not a saved result.
+ * When a test must clean up before it can assert (reap a child, restore a
+ * limit), save the result and errno and use
+ * ASSERT_SAVED_SYSCALL(result, saved_errno, "text shown for the call").
+ * ASSERT_EQ_ERRNO(expected, actual) compares error numbers that a function
+ * returns (pthread style) and shows them by name.
+ *
+ * Built with AddressSanitizer (make sanitize), the harness also runs
+ * LeakSanitizer at the end of each test that passed, and reports leaked
+ * heap memory as a memory-leak warning after LeakSanitizer's own report.
  *
  * Environment: LADDER_TIMEOUT (seconds per test, default 5),
  * LADDER_ONLY (run just the test with this id).
@@ -86,6 +100,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -93,6 +108,18 @@
 #include <unistd.h>
 
 #define LADDER_US "\x1f"
+
+/* AddressSanitizer builds (make sanitize) also check for leaked memory. */
+#if defined(__SANITIZE_ADDRESS__)
+#define LADDER_ASAN 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define LADDER_ASAN 1
+#endif
+#endif
+#ifdef LADDER_ASAN
+#include <sanitizer/lsan_interface.h>
+#endif
 
 /* Helpers are static so the header can be included once per program;
  * "unused" keeps -Wall quiet about the ones a test file does not call. */
@@ -348,7 +375,9 @@ LADDER_FN char *ladder_read_file(const char *path, size_t *len_out) {
 
 LADDER_FN void ladder_fail_begin(int line, const char *kind, const char *expr) {
     ladder_failed_here = 1;
-    if (ladder_outcome != NULL && getpid() == ladder_test_pid) {
+    /* Also from a process the code under test forked that returned into the
+     * test: its failed assertions fail the test. */
+    if (ladder_outcome != NULL && ladder_test_pid != 0) {
         *ladder_outcome = LADDER_OUTCOME_FAIL;
     }
     if (ladder_is_machine()) {
@@ -356,7 +385,7 @@ LADDER_FN void ladder_fail_begin(int line, const char *kind, const char *expr) {
                ladder_id, line, kind);
         ladder_put_field(LADDER_OUT, expr);
         fputs(LADDER_US, LADDER_OUT);
-    } else {
+    } else if (strcmp(kind, "escaped") != 0) {
         fprintf(LADDER_OUT, "    line %d: %s\n", line, expr);
     }
 }
@@ -661,6 +690,31 @@ LADDER_FN void ladder_report_errno(int line, const char *expr, int expected_err,
         }                                                                           \
     } while (0)
 
+/* A result saved earlier (with its errno) must not be -1. For tests that
+ * clean up before they assert; `text` is what the report calls the call. */
+#define ASSERT_SAVED_SYSCALL(result, saved_errno, text)                             \
+    do {                                                                            \
+        if ((long long)(result) == -1) {                                            \
+            ladder_report_syscall(__LINE__, (text), (saved_errno));                 \
+            return;                                                                 \
+        }                                                                           \
+    } while (0)
+
+/* Error numbers returned as values (pthread_create, posix_spawn, ...):
+ * compared as numbers, shown by name. */
+#define ASSERT_EQ_ERRNO(expected, actual)                                           \
+    do {                                                                            \
+        int ladder_e_ = (int)(expected);                                            \
+        int ladder_a_ = (int)(actual);                                              \
+        if (ladder_e_ != ladder_a_) {                                               \
+            char ladder_en_[32], ladder_an_[32];                                    \
+            snprintf(ladder_en_, sizeof ladder_en_, "%s", ladder_errno_name(ladder_e_)); \
+            snprintf(ladder_an_, sizeof ladder_an_, "%s", ladder_errno_name(ladder_a_)); \
+            ladder_report_str(__LINE__, #actual, ladder_en_, ladder_an_);           \
+            return;                                                                 \
+        }                                                                           \
+    } while (0)
+
 /* The call must return -1 and set errno to err. */
 #define ASSERT_ERRNO(call, err)                                                     \
     do {                                                                            \
@@ -729,11 +783,46 @@ LADDER_FN void ladder_warn(const char *what, const char *detail) {
     } else if (strcmp(what, "zombie") == 0) {
         fprintf(LADDER_OUT, "    warning: child process %s exited but was never waited for (zombie)\n",
                detail);
+    } else if (strcmp(what, "memory-leak") == 0) {
+        fprintf(LADDER_OUT, "    warning: heap memory was never freed (see LeakSanitizer's report above)\n");
     } else {
         fprintf(LADDER_OUT, "    warning: child process %s was still running when the test ended\n",
                detail);
     }
     fflush(LADDER_OUT);
+}
+
+/* With AddressSanitizer: run LeakSanitizer now (the test process ends with
+ * _exit(), so its exit-time check never runs). It prints its own report to
+ * stderr. */
+LADDER_FN void ladder_check_memory(void) {
+#ifdef LADDER_ASAN
+    struct rlimit rl;
+    pid_t probe;
+    /* LeakSanitizer starts a tracer thread and maps memory: lift limits the
+     * test lowered (soft ones can go back up to the hard limit), and skip
+     * the check if a process still cannot be created. */
+    if (getrlimit(RLIMIT_NPROC, &rl) == 0 && rl.rlim_cur != rl.rlim_max) {
+        rl.rlim_cur = rl.rlim_max;
+        setrlimit(RLIMIT_NPROC, &rl);
+    }
+    if (getrlimit(RLIMIT_AS, &rl) == 0 && rl.rlim_cur != rl.rlim_max) {
+        rl.rlim_cur = rl.rlim_max;
+        setrlimit(RLIMIT_AS, &rl);
+    }
+    fflush(NULL);
+    probe = fork();
+    if (probe < 0) {
+        return;
+    }
+    if (probe == 0) {
+        _exit(0);
+    }
+    waitpid(probe, NULL, 0);
+    if (__lsan_do_recoverable_leak_check()) {
+        ladder_warn("memory-leak", "see the LeakSanitizer report");
+    }
+#endif
 }
 
 LADDER_FN void ladder_check_leaks(const unsigned char *before) {
@@ -904,18 +993,32 @@ LADDER_FN void ladder_run(const char *id, const char *description, void (*test)(
         test();
         if (getpid() != ladder_test_pid) {
             /* A process the code under test forked returned into the test
-             * instead of exiting. Leave quietly: the test process reports. */
+             * instead of ending with _exit(): that is a bug in the code under
+             * test (the child would go on running the caller's code). */
+            fflush(NULL);
+            ladder_fail_begin(0, "escaped", "fork()");
+            if (ladder_is_machine()) {
+                fputs("_exit()" LADDER_US "return", LADDER_OUT);
+            } else {
+                fprintf(LADDER_OUT, "      a child process (pid %d) forked by the code under test returned into\n"
+                        "      the test instead of ending with _exit()\n", (int)getpid());
+            }
+            ladder_fail_end();
             _exit(0);
         }
         /* Flush whatever the code under test printed. fflush(NULL) only
          * touches streams that are still open, so it is safe even if the
          * code under test closed stdout. */
         fflush(NULL);
+        if (*ladder_outcome == LADDER_OUTCOME_FAIL) {
+            ladder_failed_here = 1; /* a forked process failed an assertion */
+        }
         if (!ladder_failed_here) {
             /* Only report leaks of a test that otherwise passed: a failed
              * assertion leaves the test's own descriptors open. */
             ladder_check_children();
             ladder_check_leaks(fds_before);
+            ladder_check_memory();
         }
         fflush(NULL);
         *ladder_outcome = ladder_failed_here ? LADDER_OUTCOME_FAIL : LADDER_OUTCOME_PASS;
@@ -939,7 +1042,7 @@ LADDER_FN void ladder_run(const char *id, const char *description, void (*test)(
                        timeout);
             } else {
                 printf("    still running after %g seconds (an infinite loop? blocked in read() "
-                       "or wait()?)\n",
+                       "or wait()?\n    a mutex or semaphore that was never released?)\n",
                        timeout);
                 ladder_human_result("TIMEOUT", description);
             }

@@ -6,18 +6,21 @@
 //   node tools/build.mjs --allow-missing  draft build that tolerates missing parts
 //
 // The build is strict by default: every exercise listed in
-// exercises/units.json, every src/mentor module, src/vm/worker.js and
-// vendor/linux/ must exist, and every bundled npm package must ship a
+// exercises/units.json, every src/mentor module, src/vm/worker.js,
+// vendor/linux/ and vendor/clangd/ must exist, and every bundled npm package must ship a
 // license file. --allow-missing (or CODELADDER_ALLOW_MISSING=1) instead
 // skips missing exercises, bundles no-op stand-ins for missing mentor
-// modules and builds without the guest or the worker, with a warning for
-// each; --strict (or CODELADDER_STRICT=1) wins over both. A folder that
+// modules and builds without the guest, the worker or the C language
+// server, with a warning for each; --strict (or CODELADDER_STRICT=1) wins over both. A folder that
 // exists but is malformed always fails the build.
 //
 // Output (see docs/ARCHITECTURE.md):
-//   dist/index.html, dist/app.js, dist/styles.css, dist/vm-worker.js (+ maps)
-//   dist/sw.js                        service worker with build and Linux versions
+//   dist/index.html, dist/app.js, dist/styles.css, dist/vm-worker.js,
+//   dist/lsp-worker.js (+ maps)
+//   dist/sw.js                        service worker with build, Linux and clangd versions
 //   dist/linux/                       copy of vendor/linux (the guest)
+//   dist/clangd/                      clangd for the browser (vendor/clangd, image/clangd/):
+//                                     clangd.js, clangd.wasm.gz, headers.json.gz, licenses
 //   dist/harness/ladder.h
 //   dist/exercises/index.json         track, units, exercise metadata, test lists
 //   dist/exercises/<slug>/            README.md, README.html, stub, header, tests, extra files
@@ -599,12 +602,47 @@ export function hashTree(dir, skip = () => false) {
   return hash.digest('hex').slice(0, 16);
 }
 
-function writeServiceWorker(root, outDir, linuxVersion) {
-  const buildId = hashTree(outDir, (rel) => rel === 'sw.js' || rel.endsWith('.map') || rel === 'linux');
+function writeServiceWorker(root, outDir, linuxVersion, clangdVersion) {
+  const buildId = hashTree(outDir, (rel) => rel === 'sw.js' || rel.endsWith('.map') || rel === 'linux' || rel === 'clangd');
   const src = fs.readFileSync(path.join(root, 'src', 'sw.js'), 'utf8');
-  const out = src.replaceAll('__BUILD_ID__', buildId).replaceAll('__LINUX_VERSION__', linuxVersion);
+  const out = src
+    .replaceAll('__BUILD_ID__', buildId)
+    .replaceAll('__LINUX_VERSION__', linuxVersion)
+    .replaceAll('__CLANGD_VERSION__', clangdVersion);
   fs.writeFileSync(path.join(outDir, 'sw.js'), out);
   return buildId;
+}
+
+/** Every file under dir, as {relative path: text}, sorted. */
+function readTextTree(dir) {
+  const out = {};
+  const walk = (d) => {
+    for (const entry of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      const p = path.join(d, entry.name);
+      if (entry.isDirectory()) walk(p);
+      else if (entry.isFile()) out[path.relative(dir, p).split(path.sep).join('/')] = fs.readFileSync(p, 'utf8');
+    }
+  };
+  if (fs.existsSync(dir)) walk(dir);
+  return out;
+}
+
+/**
+ * dist/clangd/ from vendor/clangd/: the language server and its license
+ * files as they are, and the headers it parses against in one gzipped
+ * JSON file ({usr: {path: text}, resource: {path: text}}) that the
+ * language server's worker writes into clangd's in-memory file system.
+ */
+function writeClangd(vendorClangd, dest) {
+  fs.mkdirSync(dest, { recursive: true });
+  for (const name of ['clangd.js', 'clangd.wasm.gz', 'LICENSE.TXT', 'SOURCES.md']) {
+    fs.copyFileSync(path.join(vendorClangd, name), path.join(dest, name));
+  }
+  const headers = { usr: readTextTree(path.join(vendorClangd, 'musl')), resource: readTextTree(path.join(vendorClangd, 'include')) };
+  if (!headers.usr['unistd.h'] || !headers.resource['stddef.h']) {
+    throw new BuildError('vendor/clangd/ lacks musl/unistd.h or include/stddef.h: rerun image/clangd/build.sh vendor');
+  }
+  fs.writeFileSync(path.join(dest, 'headers.json.gz'), zlib.gzipSync(JSON.stringify(headers), { level: 9 }));
 }
 
 // ---------------------------------------------------------------------------
@@ -700,11 +738,13 @@ export function thirdPartyLicenses(packages) {
   const rule = '-'.repeat(72);
   let out = `Third-party software in CodeLadder's JavaScript bundles
 
-CodeLadder itself is MIT-licensed. Its scripts (app.js, vm-worker.js)
-include the npm packages below, each under its own license, reproduced
-here. The Linux guest the site runs (linux/) lists its components, their
-licenses and their source in linux/SOURCES.md, with the license texts in
-linux/licenses/.
+CodeLadder itself is MIT-licensed. Its scripts (app.js, vm-worker.js,
+lsp-worker.js) include the npm packages below, each under its own
+license, reproduced here. The Linux guest the site runs (linux/) lists its
+components, their licenses and their source in linux/SOURCES.md, with the
+license texts in linux/licenses/. The editor's C language server
+(clangd/) is LLVM's clangd, under the Apache License 2.0 with LLVM
+Exceptions: see clangd/SOURCES.md and clangd/LICENSE.TXT.
 
 ${packages.map((p) => `- ${p.name} ${p.version} (${p.license})`).join('\n')}
 `;
@@ -748,7 +788,17 @@ export async function buildAll({
   if (hasLinux) copyDir(vendorLinux, path.join(outDir, 'linux'));
   else say.warn('vendor/linux/ does not exist: the site will build, but cannot boot Linux');
 
-  const entries = [{ in: path.join(root, 'src', 'main.js'), out: 'app' }];
+  const vendorClangd = path.join(root, 'vendor', 'clangd');
+  const hasClangd = fs.existsSync(path.join(vendorClangd, 'clangd.wasm.gz'));
+  if (!allowMissing && !hasClangd) throw new BuildError('vendor/clangd/ does not exist: run image/clangd/build.sh');
+  const clangdVersion = hasClangd ? hashTree(vendorClangd) : 'none';
+  if (hasClangd) writeClangd(vendorClangd, path.join(outDir, 'clangd'));
+  else say.warn('vendor/clangd/ does not exist: the editor will work without the C language server');
+
+  const entries = [
+    { in: path.join(root, 'src', 'main.js'), out: 'app' },
+    { in: path.join(root, 'src', 'lsp', 'worker.js'), out: 'lsp-worker' },
+  ];
   if (hasWorker) entries.push({ in: workerSrc, out: 'vm-worker' });
   else say.warn('src/vm/worker.js does not exist yet: dist/vm-worker.js was not built');
 
@@ -756,6 +806,7 @@ export async function buildAll({
   const define = {
     __DEV__: JSON.stringify(dev),
     __LINUX_VERSION__: JSON.stringify(linuxVersion),
+    __CLANGD_VERSION__: JSON.stringify(clangdVersion),
     __SITE_URL__: JSON.stringify(siteUrl),
   };
   const bundled = await esbuild.build({
@@ -801,10 +852,10 @@ export async function buildAll({
   const { count, warnings } = writeExercises(root, outDir, { allowMissing, siteUrl });
   for (const w of warnings) say.warn(w);
 
-  const buildId = writeServiceWorker(root, outDir, linuxVersion);
+  const buildId = writeServiceWorker(root, outDir, linuxVersion, clangdVersion);
   say.info(
     `built ${count} exercises into ${path.relative(process.cwd(), outDir) || '.'} ` +
-      `(build ${buildId}, linux ${linuxVersion}) in ${Date.now() - started} ms`,
+      `(build ${buildId}, linux ${linuxVersion}, clangd ${clangdVersion}) in ${Date.now() - started} ms`,
   );
   return { buildId, linuxVersion, count, warnings };
 }

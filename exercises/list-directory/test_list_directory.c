@@ -11,8 +11,30 @@
 
 #include "list_directory.h"
 
+/* Fill heap blocks of each small size with junk and free them, so memory
+ * the code under test gets from malloc is not already zero: a missing
+ * NULL at the end of the array then shows up as garbage instead of
+ * passing by luck. */
+static void dirty_the_heap(void) {
+    void *blocks[32];
+    size_t size;
+    int i;
+    for (size = 8; size <= 1024; size += 8) {
+        for (i = 0; i < 32; ++i) {
+            blocks[i] = malloc(size);
+            if (blocks[i] != NULL) {
+                memset(blocks[i], 0xA5, size);
+            }
+        }
+        for (i = 0; i < 32; ++i) {
+            free(blocks[i]);
+        }
+    }
+}
+
 static void test_lists_files_in_sorted_order(void) {
     char **names = NULL;
+    dirty_the_heap();
     ASSERT_SYSCALL(mkdir("dir", 0755));
     ladder_write_file("dir/b.txt", "b");
     ladder_write_file("dir/c.txt", "c");
@@ -28,6 +50,7 @@ static void test_lists_files_in_sorted_order(void) {
 
 static void test_lists_an_empty_directory(void) {
     char **names = NULL;
+    dirty_the_heap();
     ASSERT_SYSCALL(mkdir("empty", 0755));
     ASSERT_EQ_INT(0, list_directory("empty", &names));
     ASSERT_NOT_NULL(names);
@@ -37,6 +60,7 @@ static void test_lists_an_empty_directory(void) {
 
 static void test_skips_dot_entries_but_keeps_hidden_files(void) {
     char **names = NULL;
+    dirty_the_heap();
     ASSERT_SYSCALL(mkdir("dir", 0755));
     ladder_write_file("dir/.hidden", "");
     ladder_write_file("dir/visible", "");
@@ -82,6 +106,7 @@ static void test_lists_hundreds_of_entries(void) {
     char **names = NULL;
     char name[32];
     int i, n = 300;
+    dirty_the_heap();
     ASSERT_SYSCALL(mkdir("big", 0755));
     /* Create them in a scrambled order: 7 and 300 share no factor. */
     for (i = 0; i < n; ++i) {
@@ -95,6 +120,11 @@ static void test_lists_hundreds_of_entries(void) {
     }
     ASSERT_NULL(names[n]);
     free_names(names);
+}
+
+static void test_free_names_accepts_null(void) {
+    /* Like free(NULL): passes if it does not crash. */
+    free_names(NULL);
 }
 
 /* What *names holds before a call that must fail: it must still hold it after. */
@@ -168,6 +198,7 @@ int main(void) {
              "lists subdirectories and links by name, without descending");
     RUN_TEST(test_sorts_by_byte_value, "sorts names by byte value, like strcmp");
     RUN_TEST(test_lists_hundreds_of_entries, "lists hundreds of entries");
+    RUN_TEST(test_free_names_accepts_null, "free_names(NULL) does nothing");
     RUN_TEST(test_fails_with_enoent_for_a_missing_directory,
              "fails with ENOENT for a missing directory");
     RUN_TEST(test_fails_with_enotdir_for_a_regular_file, "fails with ENOTDIR for a regular file");

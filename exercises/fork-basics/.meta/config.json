@@ -4,7 +4,7 @@
   "unit": "processes",
   "difficulty": 1,
   "concepts": ["fork()", "getpid()", "getppid()", "_exit()", "waitpid()", "process IDs"],
-  "syscalls": ["fork", "getpid", "getppid", "_exit", "waitpid"],
+  "syscalls": ["fork", "getpid", "getppid", "_exit", "waitpid", "open", "write", "close"],
   "files": {
     "solution": "fork_basics.c",
     "header": "fork_basics.h",

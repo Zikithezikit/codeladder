@@ -12,6 +12,10 @@
 //   root filesystem) is cached in the background, so a later visit can
 //   boot and compile offline even if the first visit loaded some files
 //   before this worker controlled the page.
+// - /clangd/* (the C language server, about 15 MB): cache-first, in a cache
+//   named after a hash of vendor/clangd. The language server's worker asks
+//   for its files with ?v=<that hash> (src/lsp/worker.js); a request for
+//   another version goes to the network uncached.
 // - App shell, /exercises/*, /harness/*: stale-while-revalidate, in a cache
 //   named after the build id. Install caches the shell and every
 //   exercise's files (about 0.5 MB), so any exercise opens offline.
@@ -21,13 +25,15 @@
 //   app code, which is the usual single-page-app version skew, except for
 //   Linux, which is guarded as described above.
 //
-// tools/build.mjs replaces the two placeholders below.
+// tools/build.mjs replaces the three placeholders below.
 const BUILD_ID = '__BUILD_ID__';
 const LINUX_VERSION = '__LINUX_VERSION__';
+const CLANGD_VERSION = '__CLANGD_VERSION__';
 
 const PREFIX = 'codeladder-';
 const LINUX_CACHE = `${PREFIX}linux-${LINUX_VERSION}`;
 const APP_CACHE = `${PREFIX}app-${BUILD_ID}`;
+const CLANGD_CACHE = `${PREFIX}clangd-${CLANGD_VERSION}`;
 // Keep in sync with src/vm/worker.js.
 const STALE_HEADER = 'X-CodeLadder-Stale-Linux';
 
@@ -36,7 +42,7 @@ const STALE_HEADER = 'X-CodeLadder-Stale-Linux';
 const SCOPE = new URL(self.registration.scope).pathname; // ends with '/'
 const scoped = (p) => new URL(SCOPE + p.replace(/^\//, ''), self.location.origin).pathname;
 
-const SHELL = ['/', '/app.js', '/styles.css', '/vm-worker.js', '/favicon.svg', '/harness/ladder.h', '/exercises/index.json'];
+const SHELL = ['/', '/app.js', '/styles.css', '/vm-worker.js', '/lsp-worker.js', '/favicon.svg', '/harness/ladder.h', '/exercises/index.json'];
 // Guest files outside rootfs/files that a boot needs.
 const LINUX_BOOT = ['vm.cfg', 'tinyemu.js', 'tinyemu.wasm', 'bbl64.bin', 'kernel-riscv64.bin', 'rootfs/head'];
 const LINUX_FILL_DELAY = 10000; // ms: let the first boot have the network first
@@ -99,7 +105,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
-      const keep = new Set([LINUX_CACHE, APP_CACHE]);
+      const keep = new Set([LINUX_CACHE, APP_CACHE, CLANGD_CACHE]);
       for (const name of await caches.keys()) {
         if (name.startsWith(PREFIX) && !keep.has(name)) await caches.delete(name);
       }
@@ -210,6 +216,12 @@ self.addEventListener('fetch', (event) => {
       });
       event.waitUntil(linuxFill);
     }
+    return;
+  }
+  if (rel.startsWith('/clangd/')) {
+    // clangd's thread workers load clangd.js without ?v=, from the same build.
+    const version = url.searchParams.get('v');
+    if (!version || version === CLANGD_VERSION) event.respondWith(cacheFirst(request, CLANGD_CACHE));
     return;
   }
   // The app uses hash routes, so the shell is always "/". (Cloudflare Pages

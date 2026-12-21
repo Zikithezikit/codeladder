@@ -49,28 +49,36 @@ static void test_try_open_returns_0_and_closes_the_file(void) {
     int before = lowest_free_fd();
     ladder_write_file("here.txt", "hello\n");
     errno = EIO; /* a stale value from some earlier failure */
-    ASSERT_EQ_INT(0, try_open("here.txt", O_RDONLY));
+    ASSERT_EQ_ERRNO(0, try_open("here.txt", O_RDONLY));
     ASSERT_EQ_INT(before, lowest_free_fd());
 }
 
 static void test_try_open_returns_enoent_for_a_missing_file(void) {
-    ASSERT_EQ_INT(ENOENT, try_open("missing.txt", O_RDONLY));
+    ASSERT_EQ_ERRNO(ENOENT, try_open("missing.txt", O_RDONLY));
 }
 
 static void test_try_open_returns_enotdir_when_a_component_is_a_file(void) {
     ladder_write_file("file.txt", "not a directory\n");
-    ASSERT_EQ_INT(ENOTDIR, try_open("file.txt/inside.txt", O_RDONLY));
+    ASSERT_EQ_ERRNO(ENOTDIR, try_open("file.txt/inside.txt", O_RDONLY));
 }
 
 static void test_try_open_returns_eisdir_when_writing_a_directory(void) {
     ASSERT_SYSCALL(mkdir("folder", 0755));
-    ASSERT_EQ_INT(0, try_open("folder", O_RDONLY));
-    ASSERT_EQ_INT(EISDIR, try_open("folder", O_WRONLY));
+    ASSERT_EQ_ERRNO(0, try_open("folder", O_RDONLY));
+    ASSERT_EQ_ERRNO(EISDIR, try_open("folder", O_WRONLY));
 }
 
 static void test_try_open_returns_eexist_for_an_exclusive_create(void) {
-    ASSERT_EQ_INT(0, try_open("new.txt", O_WRONLY | O_CREAT | O_EXCL));
-    ASSERT_EQ_INT(EEXIST, try_open("new.txt", O_WRONLY | O_CREAT | O_EXCL));
+    ASSERT_EQ_ERRNO(0, try_open("new.txt", O_WRONLY | O_CREAT | O_EXCL));
+    ASSERT_EQ_ERRNO(EEXIST, try_open("new.txt", O_WRONLY | O_CREAT | O_EXCL));
+}
+
+static void test_try_open_creates_a_file_with_mode_0644(void) {
+    struct stat st;
+    umask(0); /* so the mode passed to open() is the file's mode */
+    ASSERT_EQ_ERRNO(0, try_open("created.txt", O_WRONLY | O_CREAT));
+    ASSERT_SYSCALL(stat("created.txt", &st));
+    ASSERT_EQ_OCT(0644, st.st_mode & 07777);
 }
 
 static void test_try_open_returns_eacces_for_an_unreadable_file(void) {
@@ -79,8 +87,8 @@ static void test_try_open_returns_eacces_for_an_unreadable_file(void) {
     }
     ladder_write_file("secret.txt", "top secret\n");
     ASSERT_SYSCALL(chmod("secret.txt", 0200));
-    ASSERT_EQ_INT(EACCES, try_open("secret.txt", O_RDONLY));
-    ASSERT_EQ_INT(0, try_open("secret.txt", O_WRONLY));
+    ASSERT_EQ_ERRNO(EACCES, try_open("secret.txt", O_RDONLY));
+    ASSERT_EQ_ERRNO(0, try_open("secret.txt", O_WRONLY));
 }
 
 static void test_print_error_writes_the_context_and_the_message(void) {
@@ -135,7 +143,7 @@ static void test_print_error_leaves_errno_unchanged(void) {
     after = errno;
     restore_stderr();
     ASSERT_FILE_EQ("stderr.txt", expected);
-    ASSERT_EQ_INT(EACCES, after);
+    ASSERT_EQ_ERRNO(EACCES, after);
 }
 
 static void test_print_error_keeps_errno_when_stderr_is_closed(void) {
@@ -159,8 +167,8 @@ static void test_print_error_keeps_errno_when_stderr_is_closed(void) {
     errno = after;
     print_error("second try");
     restore_stderr();
+    ASSERT_EQ_ERRNO(ENOENT, after); /* not EBADF */
     ASSERT_FILE_EQ("stderr.txt", expected);
-    ASSERT_EQ_INT(ENOENT, after);
 }
 
 int main(void) {
@@ -174,6 +182,8 @@ int main(void) {
              "try_open returns EISDIR when opening a directory for writing");
     RUN_TEST(test_try_open_returns_eexist_for_an_exclusive_create,
              "try_open returns EEXIST for O_CREAT | O_EXCL on an existing file");
+    RUN_TEST(test_try_open_creates_a_file_with_mode_0644,
+             "try_open passes mode 0644, so O_CREAT makes an rw-r--r-- file");
     RUN_TEST(test_try_open_returns_eacces_for_an_unreadable_file,
              "try_open returns EACCES for a file without read permission");
     RUN_TEST(test_print_error_writes_the_context_and_the_message,

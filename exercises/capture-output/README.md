@@ -13,9 +13,9 @@ ssize_t capture_output(char *const argv[], char *buf, size_t size, int *status);
 3. In the parent: close the write end, then `read` from the read end until `read` returns `0`. Store the first `size` bytes in `buf` (do not add a `'\0'`). Keep reading after `buf` is full, and throw those bytes away.
 4. Close the read end and wait for the child. If `status` is not `NULL`, store there what the shell would put in `$?`: the exit code if the command exited, or `128` plus the signal number if a signal killed it.
 
-Return the total number of bytes the command wrote, even when that is more than `size`. On failure return `-1`, with `errno` set by the call that failed (for example `EMFILE` from `pipe` when no file descriptors are left; then no child must be started).
+Return the total number of bytes the command wrote, even when that is more than `size`. On failure return `-1`, with `errno` set by the call that failed: `EMFILE` from `pipe` when no file descriptors are left (then no child must be started), or `EAGAIN` from `fork` (then close both pipe ends before returning).
 
-The tests run `echo`, `printf`, `cat` and `sh -c`, check the exit status and death by signal, a missing program (`127`, and nothing flushed twice), output much larger than the pipe buffer, that the command holds no descriptor for the pipe besides its standard output, and that no pipe end or child is left behind.
+The tests run `echo`, `printf`, `cat` and `sh -c`, check the exit status and death by signal, a missing program (`127`, and nothing flushed twice), output much larger than the pipe buffer, that the command holds no descriptor for the pipe besides its standard output, that no pipe end or child is left behind, and both failures above.
 
 ## Things to know
 

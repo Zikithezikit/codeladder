@@ -26,7 +26,7 @@ int bank_init(struct bank *bank, size_t naccounts, long initial_balance) {
 }
 
 int bank_transfer(struct bank *bank, size_t from, size_t to, long amount) {
-    int moved;
+    int result;
 
     /* naccounts never changes after bank_init: no lock needed to read it. */
     if (from >= bank->naccounts || to >= bank->naccounts || from == to || amount <= 0) {
@@ -40,14 +40,14 @@ int bank_transfer(struct bank *bank, size_t from, size_t to, long amount) {
      * and locking afterwards would let two threads both see enough money
      * and both take it. */
     if (bank->balance[from] < amount) {
-        moved = 1;
+        result = 1; /* refused: not enough money */
     } else {
         bank->balance[from] -= amount;
         bank->balance[to] += amount;
-        moved = 0;
+        result = 0;
     }
     pthread_mutex_unlock(&bank->lock); /* on every path out */
-    return moved;
+    return result;
 }
 
 long bank_total(struct bank *bank) {

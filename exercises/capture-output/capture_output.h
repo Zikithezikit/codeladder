@@ -20,7 +20,8 @@
  *
  * Returns the total number of bytes the command wrote, which may be more
  * than size. On failure returns -1 and leaves errno set by the system call
- * that failed.
+ * that failed. On a failure after the pipe was created, both pipe ends are
+ * closed, and a child that was started is still waited for.
  */
 ssize_t capture_output(char *const argv[], char *buf, size_t size, int *status);
 

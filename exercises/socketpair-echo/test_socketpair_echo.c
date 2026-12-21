@@ -274,7 +274,7 @@ static void test_fails_with_epipe_when_the_client_hangs_up(void) {
     err = errno;
     close(sv[1]);
     ASSERT_EQ_INT(-1, r);
-    ASSERT_EQ_STR("EPIPE", ladder_errno_name(err));
+    ASSERT_EQ_ERRNO(EPIPE, err);
 }
 
 static void test_fails_with_ebadf_for_a_closed_descriptor(void) {
@@ -325,6 +325,31 @@ static void test_keeps_size_bytes_but_counts_the_whole_reply(void) {
     ASSERT_ERRNO(waitpid(-1, NULL, WNOHANG), ECHILD);
 }
 
+static void test_the_child_ends_with_underscore_exit(void) {
+    char reply[16];
+    pid_t me = getpid();
+    ssize_t n;
+    FILE *log;
+    /* Text waiting in a stdio buffer when echo_through_child forks. The
+     * child gets a copy of the buffer: exit() would write it out a second
+     * time, _exit() throws the copy away. */
+    ASSERT_NOT_NULL(log = fopen("log.txt", "w"));
+    fputs("written once\n", log);
+    n = echo_through_child("bye", 3, reply, sizeof reply);
+    if (getpid() != me) {
+        /* The child returned from echo_through_child into the test instead
+         * of ending: leave a mark for the test process and stop. */
+        ladder_write_file("child-returned.txt", "yes");
+        _exit(0);
+    }
+    fclose(log);
+    /* The child must end right after echo_serve(), never return. */
+    ASSERT_FALSE(access("child-returned.txt", F_OK) == 0);
+    ASSERT_EQ_INT(3, n);
+    /* Twice means the child ended with exit() instead of _exit(). */
+    ASSERT_FILE_EQ("log.txt", "written once\n");
+}
+
 static void test_fails_with_eagain_when_fork_fails(void) {
     struct rlimit old, limit;
     char reply[16];
@@ -342,7 +367,7 @@ static void test_fails_with_eagain_when_fork_fails(void) {
     err = errno;
     setrlimit(RLIMIT_NPROC, &old);
     ASSERT_EQ_INT(-1, r);
-    ASSERT_EQ_STR("EAGAIN", ladder_errno_name(err));
+    ASSERT_EQ_ERRNO(EAGAIN, err);
     /* The socket pair was closed again: no descriptor leaked. */
     ASSERT_EQ_INT(before, lowest_free_fd());
 }
@@ -366,6 +391,8 @@ int main(void) {
     RUN_TEST(test_echoes_32_kib_through_a_child, "echo_through_child echoes 32 KiB");
     RUN_TEST(test_keeps_size_bytes_but_counts_the_whole_reply,
              "echo_through_child keeps size bytes of the reply but counts all of it");
+    RUN_TEST(test_the_child_ends_with_underscore_exit,
+             "echo_through_child's child ends with _exit() and never returns to the caller");
     RUN_TEST(test_fails_with_eagain_when_fork_fails,
              "echo_through_child fails with EAGAIN when fork fails, closing both sockets");
     return ladder_done();

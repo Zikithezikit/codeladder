@@ -24,7 +24,7 @@ exercises/<slug>/
   "title": "Copy a File",
   "unit": "file-io",
   "difficulty": 2,
-  "concepts": ["open()", "read()", "write()", "close()", "partial writes", "errno"],
+  "concepts": ["open()", "read()", "write()", "close()", "short reads", "partial writes", "errno"],
   "syscalls": ["open", "read", "write", "close"],
   "files": {
     "solution": "copy_file.c",
@@ -78,11 +78,19 @@ exercises/<slug>/
   `ASSERT_EQ_STR`, `ASSERT_EQ_MEM`, `ASSERT_NULL`, `ASSERT_NOT_NULL`,
   `ASSERT_SYSCALL(call)` (must not return -1; reports errno by name),
   `ASSERT_ERRNO(call, ENOENT)` (must return -1 with that errno),
+  `ASSERT_SAVED_SYSCALL(result, saved_errno, "text")` (a result saved
+  before the test cleaned up must not be -1),
+  `ASSERT_EQ_ERRNO(EAGAIN, err)` (error numbers a function returns, pthread
+  style, compared as numbers and shown by name),
   `ASSERT_FILE_EQ(path, contents)`.
 - After every test the harness reports leaked file descriptors and
-  unreaped or still-running child processes as warnings. Tests must not
-  leak or leave children themselves (a reference solution must run with
-  zero warnings).
+  unreaped or still-running child processes as warnings, and in
+  AddressSanitizer builds (`make sanitize`, the checker) leaked heap
+  memory, found by LeakSanitizer. Tests must not leak or leave children
+  themselves (a reference solution must run with zero warnings).
+- A process the code under test forks that returns into the test
+  instead of calling `_exit()` fails the test (kind `escaped`), and its
+  failed assertions count too, so tests need no trap of their own for it.
 - Order tests from the simplest case to the edge cases. Test error paths
   (the errno), resource hygiene (closing fds, reaping children) and the
   partial-I/O / EINTR realities where they belong to the lesson. 6-12
@@ -158,9 +166,11 @@ The harness:
   their argument: put the call inside the macro, not a saved result.
 - fd-leak and zombie warnings never fail a test (and are only shown for
   tests that otherwise passed). If the lesson is "close what you open"
-  or "reap your children", assert it explicitly, e.g. compare the lowest
-  free descriptor before and after (`dup(0)` then `close`), or count
-  `/proc/self/fd` entries.
+  or "reap your children", assert it explicitly: count the open
+  descriptors (`/proc/self/fd` entries, or `fcntl(fd, F_GETFD)` over
+  0..1023) before and after. Comparing only the lowest free descriptor
+  misses a leak above it: a solution that closes its file but leaks a
+  `dup()`ed copy leaves the lowest slot free.
 - A failed assertion returns from the test function immediately, so
   close test-owned descriptors before asserting when you can.
 
@@ -173,7 +183,10 @@ Writing tests that catch real bugs:
   buffer: `fopen` + `fputs` without flushing before the fork, then check
   that the text was written exactly once.
 - Fresh `malloc` memory is often zeroed, so a missing `'\0'` can pass.
-  Dirty the heap first (allocate, fill, free) to catch it.
+  Dirty the heap first. The guest's musl (mallocng) hands out never-used
+  slots before freed ones, so "allocate, keep some, free the rest" can
+  still leave the next block zeroed: for each size class the test will
+  use, allocate about 32 blocks, fill them and free them all at once.
 - Some hosts (uutils coreutils) raise a pipe to 1 MiB in `cat`, so
   "reads until EOF" tests should produce data with a shell `printf` loop
   rather than `cat bigfile`.

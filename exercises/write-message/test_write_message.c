@@ -9,7 +9,8 @@
 
 #include "write_message.h"
 
-/* The descriptor number the next open() would get: the lowest free one. */
+/* The descriptor number the next open() would get: the lowest free one.
+ * If write_message leaves a descriptor open, this number goes up. */
 static int lowest_free_fd(void) {
     int fd = open("/dev/null", O_RDONLY);
     if (fd != -1) {

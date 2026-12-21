@@ -65,7 +65,10 @@ static void test_bank_transfer_refuses_without_enough_money(void) {
 static void test_bank_transfer_rejects_bad_arguments(void) {
     struct bank b;
     ASSERT_SYSCALL(bank_init(&b, 3, 100));
-    ASSERT_ERRNO(bank_transfer(&b, 3, 0, 10), EINVAL);
+    /* If this test hangs, an error path returned with the mutex still
+     * locked, and the next call waits for it forever. */
+    ASSERT_ERRNO(bank_transfer(&b, 3, 0, 10), EINVAL); /* accounts are 0, 1, 2 */
+    ASSERT_ERRNO(bank_transfer(&b, 0, 3, 10), EINVAL);
     ASSERT_ERRNO(bank_transfer(&b, 0, 7, 10), EINVAL);
     ASSERT_ERRNO(bank_transfer(&b, 1, 1, 10), EINVAL);
     ASSERT_ERRNO(bank_transfer(&b, 0, 1, 0), EINVAL);
@@ -165,7 +168,7 @@ static void test_checks_and_moves_under_the_same_lock(void) {
     struct bank b;
     struct job j[2];
     pthread_t t[2];
-    int i;
+    int i, moved, refused;
     ASSERT_SYSCALL(bank_init(&b, 2, 100));
     pthread_mutex_lock(&b.lock);
     /* Two threads try to take 60 out of 100 while the test holds the lock.
@@ -183,7 +186,11 @@ static void test_checks_and_moves_under_the_same_lock(void) {
     pthread_mutex_unlock(&b.lock);
     pthread_join(t[0], NULL);
     pthread_join(t[1], NULL);
-    ASSERT_EQ_INT(1, j[0].result + j[1].result); /* one 0 (moved), one 1 (refused) */
+    moved = (j[0].result == 0) + (j[1].result == 0);
+    refused = (j[0].result == 1) + (j[1].result == 1);
+    /* moved == 2: both threads saw 100 before either took its 60. */
+    ASSERT_EQ_INT(1, moved);
+    ASSERT_EQ_INT(1, refused);
     ASSERT_EQ_INT(40, b.balance[0]);
     ASSERT_EQ_INT(160, b.balance[1]);
 }

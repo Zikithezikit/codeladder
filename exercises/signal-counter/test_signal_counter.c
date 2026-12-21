@@ -207,6 +207,7 @@ static void test_stop_counting_restores_the_old_dispositions(void) {
     ASSERT_SYSCALL(sigaction(SIGUSR2, NULL, &now));
     ASSERT_TRUE(now.sa_handler == SIG_IGN);
     ASSERT_SYSCALL(raise(SIGUSR2)); /* ignored again: not counted */
+    /* The counts keep the values they had when counting stopped. */
     ASSERT_EQ_INT(1, signal_count(SIGUSR1));
     ASSERT_EQ_INT(1, signal_count(SIGUSR2));
 }
@@ -233,7 +234,7 @@ int main(void) {
              "lets a read() interrupted by a counted signal continue (SA_RESTART)");
     RUN_TEST(test_start_counting_resets_the_counts, "start_counting resets the counts");
     RUN_TEST(test_stop_counting_restores_the_old_dispositions,
-             "stop_counting restores the dispositions from before");
+             "stop_counting restores the dispositions from before and keeps the counts");
     RUN_TEST(test_signal_count_rejects_other_signals,
              "signal_count fails with EINVAL for other signals");
     return ladder_done();

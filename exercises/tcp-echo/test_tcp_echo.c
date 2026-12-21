@@ -2,6 +2,7 @@
 
 #include <arpa/inet.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <netinet/in.h>
 #include <stdlib.h>
 #include <string.h>
@@ -117,6 +118,32 @@ static void test_listens_on_a_port_the_kernel_picks(void) {
     ASSERT_EQ_INT(ntohs(addr.sin_port), port);
 }
 
+static void test_listens_on_the_port_it_is_given(void) {
+    struct sockaddr_in addr;
+    socklen_t len = sizeof addr;
+    uint16_t port, got = 0;
+    int s, lfd;
+    /* Find a free port: bind a plain socket to port 0, ask which port it
+     * got, and close it again. */
+    ASSERT_SYSCALL(s = socket(AF_INET, SOCK_STREAM, 0));
+    memset(&addr, 0, sizeof addr);
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    ASSERT_SYSCALL(closing_on_failure(bind(s, (struct sockaddr *)&addr, sizeof addr), s, -1, -1));
+    ASSERT_SYSCALL(closing_on_failure(getsockname(s, (struct sockaddr *)&addr, &len), s, -1, -1));
+    close(s);
+    port = ntohs(addr.sin_port);
+    /* EACCES or EADDRINUSE here can also be a missing htons(): the port
+     * with its two bytes swapped may be below 1024, or taken. */
+    ASSERT_SYSCALL(lfd = tcp_listen(port, &got));
+    len = sizeof addr;
+    ASSERT_SYSCALL(closing_on_failure(getsockname(lfd, (struct sockaddr *)&addr, &len), lfd, -1, -1));
+    close(lfd);
+    /* Another port here usually means a missing htons() or ntohs(). */
+    ASSERT_EQ_INT(port, ntohs(addr.sin_port));
+    ASSERT_EQ_INT(port, got);
+}
+
 static void test_listening_socket_is_tcp_with_so_reuseaddr(void) {
     int lfd, type, accepting, reuse;
     ASSERT_SYSCALL(lfd = tcp_listen(0, NULL));
@@ -171,7 +198,7 @@ static void test_connect_fails_with_econnrefused(void) {
         close(r);
     }
     ASSERT_EQ_INT(-1, r);
-    ASSERT_EQ_STR("ECONNREFUSED", ladder_errno_name(err));
+    ASSERT_EQ_ERRNO(ECONNREFUSED, err);
     /* The socket that could not connect was closed. */
     ASSERT_EQ_INT(before, after);
 }
@@ -191,7 +218,7 @@ static void test_listen_fails_with_eaddrinuse(void) {
         close(r);
     }
     ASSERT_EQ_INT(-1, r);
-    ASSERT_EQ_STR("EADDRINUSE", ladder_errno_name(err));
+    ASSERT_EQ_ERRNO(EADDRINUSE, err);
     /* The socket that could not bind was closed. */
     ASSERT_EQ_INT(before, after);
 }
@@ -209,6 +236,13 @@ static void test_echoes_one_client_and_closes_the_connection(void) {
     before = lowest_free_fd();
     ASSERT_SYSCALL(closing_on_failure(tcp_echo_one(lfd), lfd, cfd, -1));
     after = lowest_free_fd();
+    if (after != before) {
+        close(cfd);
+        close(lfd);
+    }
+    /* The accepted connection was closed, not just shut down. (Left open,
+     * the client would never see the end of the echo.) */
+    ASSERT_EQ_INT(before, after);
     n = recv_all(cfd, buf, sizeof buf);
     close(cfd);
     /* The listening socket must still be open. */
@@ -216,8 +250,6 @@ static void test_echoes_one_client_and_closes_the_connection(void) {
     close(lfd);
     ASSERT_EQ_INT(11, n);
     ASSERT_EQ_MEM("hello, tcp\n", 11, buf, 11);
-    /* The accepted connection was closed, not just shut down. */
-    ASSERT_EQ_INT(before, after);
 }
 
 static void test_echoes_data_that_arrives_in_pieces(void) {
@@ -338,7 +370,7 @@ static void test_echo_one_fails_with_einval_on_a_socket_that_is_not_listening(vo
     err = errno;
     close(s);
     ASSERT_EQ_INT(-1, r);
-    ASSERT_EQ_STR("EINVAL", ladder_errno_name(err));
+    ASSERT_EQ_ERRNO(EINVAL, err);
 }
 
 static void test_echo_one_fails_with_econnreset_and_closes_the_connection(void) {
@@ -358,7 +390,7 @@ static void test_echo_one_fails_with_econnreset_and_closes_the_connection(void) 
     after = lowest_free_fd();
     close(lfd);
     ASSERT_EQ_INT(-1, r);
-    ASSERT_EQ_STR("ECONNRESET", ladder_errno_name(err));
+    ASSERT_EQ_ERRNO(ECONNRESET, err);
     /* The accepted connection was closed on the error path too. */
     ASSERT_EQ_INT(before, after);
 }
@@ -366,6 +398,8 @@ static void test_echo_one_fails_with_econnreset_and_closes_the_connection(void) 
 int main(void) {
     RUN_TEST(test_listens_on_a_port_the_kernel_picks,
              "tcp_listen listens on 127.0.0.1 on a port the kernel picks");
+    RUN_TEST(test_listens_on_the_port_it_is_given,
+             "tcp_listen listens on the port it is given (in network byte order)");
     RUN_TEST(test_listening_socket_is_tcp_with_so_reuseaddr,
              "tcp_listen makes a listening TCP socket with SO_REUSEADDR");
     RUN_TEST(test_connects_before_the_server_accepts,

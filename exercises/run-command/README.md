@@ -13,7 +13,7 @@ int run_command(char *const argv[]);
 - If `execvp` returns, it failed (program not found, not executable...). End the child with `_exit(127)`, the code shells use for "command not found".
 - In the parent, wait for the child with `waitpid`. If `waitpid` fails with `EINTR`, call it again.
 - Return what the shell would put in `$?`: the exit code if the program exited, or `128 + the signal number` if a signal killed it.
-- Return `-1` with `errno` set if `fork` or `waitpid` fails.
+- Return `-1` with `errno` set if `fork` or `waitpid` fails. The tests make `fork` fail with `EAGAIN` by lowering the limit on the number of processes (`ulimit -u`).
 
 ## Things to know
 

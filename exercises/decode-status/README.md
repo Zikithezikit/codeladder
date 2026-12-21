@@ -24,7 +24,7 @@ int decode_status(int status, struct child_status *out);
   - `WIFCONTINUED(status)`: `SIGCONT` resumed it.
 - Set every field that does not apply to `0`.
 - Return `0`. If `status` matches none of the four macros, return `-1` with `errno` set to `EINVAL` and leave `*out` unchanged.
-- The tests make real children exit, kill themselves, call `abort()`, and stop and continue, then pass you the statuses `waitpid` reported.
+- The tests make real children exit, kill themselves, call `abort()`, and stop and continue, then pass you the statuses `waitpid` reported. A few statuses are built by hand in the Linux layout instead: a stop by `SIGTSTP`, and the ones for core dumps, because whether a real core dump is written depends on the machine's settings.
 
 ## Things to know
 

@@ -11,7 +11,8 @@
 
 #include "read_file.h"
 
-/* The descriptor number the next open() would get: the lowest free one. */
+/* The descriptor number the next open() would get: the lowest free one.
+ * If read_file leaves a descriptor open, this number goes up. */
 static int lowest_free_fd(void) {
     int fd = open("/dev/null", O_RDONLY);
     if (fd != -1) {
@@ -114,7 +115,7 @@ static void test_reads_a_file_larger_than_any_fixed_buffer(void) {
     data = read_file("big.txt", &len);
     ASSERT_NOT_NULL(data);
     ASSERT_EQ_INT(size, len);
-    ASSERT_TRUE(memcmp(expected, data, size) == 0);
+    ASSERT_EQ_MEM(expected, size, data, len);
     ASSERT_EQ_INT('\0', data[size]);
     free(data);
     free(expected);

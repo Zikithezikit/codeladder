@@ -93,6 +93,12 @@ static int read_then_exit_7(int fd) {
     return r != 0 ? r : 7;
 }
 
+/* A reader that hangs up at once, without reading anything. */
+static int hang_up(int fd) {
+    close(fd);
+    return 3;
+}
+
 static int read_then_die(int fd) {
     if (save_message(fd) == 0) {
         signal(SIGTERM, SIG_DFL);
@@ -209,6 +215,49 @@ static void test_fails_with_emfile_when_no_descriptors_are_left(void) {
     ASSERT_ERRNO(waitpid(-1, NULL, WNOHANG), ECHILD);
 }
 
+static void test_fails_with_epipe_when_the_child_stops_reading(void) {
+    /* 4 MiB do not fit in any pipe (at most 1 MiB by default, with 64 KiB
+     * pages), and the child closes the read end without reading: write()
+     * must fail. With SIGPIPE ignored it fails with EPIPE instead of killing
+     * this process. */
+    size_t size = 4 * 1024 * 1024;
+    char *data = calloc(size, 1);
+    int before = count_open_fds(), r, err;
+    ASSERT_NOT_NULL(data);
+    signal(SIGPIPE, SIG_IGN);
+    errno = 0;
+    r = call_send(data, size, hang_up);
+    err = errno;
+    free(data);
+    ASSERT_EQ_INT(-1, r);
+    ASSERT_EQ_ERRNO(EPIPE, err);
+    /* The child was still waited for. */
+    ASSERT_ERRNO(waitpid(-1, NULL, WNOHANG), ECHILD);
+    /* The write end was closed. */
+    ASSERT_EQ_INT(before, count_open_fds());
+}
+
+static void test_fails_with_eagain_when_fork_fails(void) {
+    struct rlimit old, limit;
+    int before = count_open_fds(), r, err;
+    if (geteuid() == 0) {
+        return; /* root ignores RLIMIT_NPROC: nothing to test */
+    }
+    /* At most 1 process for this user, who already has more: fork fails. */
+    ASSERT_SYSCALL(getrlimit(RLIMIT_NPROC, &old));
+    limit = old;
+    limit.rlim_cur = 1;
+    ASSERT_SYSCALL(setrlimit(RLIMIT_NPROC, &limit));
+    errno = 0;
+    r = call_send("never sent", 10, save_message);
+    err = errno;
+    setrlimit(RLIMIT_NPROC, &old);
+    ASSERT_EQ_INT(-1, r);
+    ASSERT_EQ_ERRNO(EAGAIN, err);
+    /* Both ends of the pipe were closed again. */
+    ASSERT_EQ_INT(before, count_open_fds());
+}
+
 int main(void) {
     RUN_TEST(test_delivers_a_short_message, "delivers a short message to the child");
     RUN_TEST(test_returns_the_exit_status_of_the_child, "returns the child's exit status");
@@ -226,5 +275,9 @@ int main(void) {
              "closes both ends of the pipe in the parent");
     RUN_TEST(test_fails_with_emfile_when_no_descriptors_are_left,
              "fails with EMFILE when no file descriptors are left");
+    RUN_TEST(test_fails_with_eagain_when_fork_fails,
+             "fails with EAGAIN when fork() fails, and closes both ends of the pipe");
+    RUN_TEST(test_fails_with_epipe_when_the_child_stops_reading,
+             "fails with EPIPE when the child stops reading, and still waits for it");
     return ladder_done();
 }

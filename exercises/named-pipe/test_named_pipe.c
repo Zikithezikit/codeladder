@@ -13,18 +13,6 @@
 
 #include "named_pipe.h"
 
-/* Checks a result saved earlier, so the test could clean up before
- * asserting. ASSERT_SYSCALL sets errno to 0 before it evaluates its argument,
- * so it would report errno 0 for a saved result; this reports the errno saved
- * right after the call, under the call's own text. */
-#define ASSERT_SAVED_SYSCALL(result, saved_errno, call_text)                \
-    do {                                                                     \
-        if ((long long)(result) == -1) {                                     \
-            ladder_report_syscall(__LINE__, (call_text), (saved_errno));     \
-            return;                                                          \
-        }                                                                    \
-    } while (0)
-
 /* Start a child that sends msg with fifo_send and exits with 0 on success. */
 static pid_t start_sender(const char *path, const char *msg, size_t len) {
     pid_t pid = fork();
@@ -124,7 +112,7 @@ static void test_fifo_send_writes_to_a_waiting_reader_and_closes(void) {
     char buf[64];
     size_t total = 0;
     ssize_t n;
-    int reader, err;
+    int reader, err, fifo_still_open_for_writing;
     ASSERT_SYSCALL(mkfifo("chat", 0600));
     /* A reader that does not block, so the whole test fits in one process. */
     ASSERT_SYSCALL(reader = open("chat", O_RDONLY | O_NONBLOCK));
@@ -140,9 +128,11 @@ static void test_fifo_send_writes_to_a_waiting_reader_and_closes(void) {
     while ((n = read(reader, buf + total, sizeof buf - total)) > 0) {
         total += (size_t)n;
     }
+    fifo_still_open_for_writing = n == -1 && errno == EAGAIN;
     close(reader);
-    ASSERT_EQ_INT(0, n);
     ASSERT_EQ_MEM("ping\n", 5, buf, total);
+    ASSERT_FALSE(fifo_still_open_for_writing);
+    ASSERT_EQ_INT(0, n);
 }
 
 static void test_fifo_receive_reads_from_another_process(void) {

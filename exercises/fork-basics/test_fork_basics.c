@@ -40,7 +40,7 @@ static pid_t checked_fork_and_report(const char *path) {
     return r;
 }
 
-static int no_child_escaped(void) {
+static int child_did_not_return(void) {
     return access("escaped-child", F_OK) == -1;
 }
 
@@ -75,7 +75,7 @@ static void test_spawn_child_returns_only_in_the_parent(void) {
     pid_t pid = checked_spawn_child(3);
     ASSERT_TRUE(pid > 0);
     wait_for_exit_code(pid);
-    ASSERT_TRUE(no_child_escaped());
+    ASSERT_TRUE(child_did_not_return());
 }
 
 static void test_spawn_child_does_not_flush_the_parents_stdio_buffers(void) {
@@ -96,7 +96,8 @@ static void test_spawn_child_does_not_flush_the_parents_stdio_buffers(void) {
 static void test_fork_and_report_writes_both_lines_in_order(void) {
     char expected[200];
     pid_t me = getpid();
-    pid_t pid = checked_fork_and_report("report.txt");
+    pid_t pid;
+    ASSERT_SYSCALL(pid = checked_fork_and_report("report.txt"));
     ASSERT_TRUE(pid > 0);
     ASSERT_TRUE(pid != me);
     snprintf(expected, sizeof expected, "child pid=%d ppid=%d\nparent pid=%d child=%d\n",
@@ -108,7 +109,7 @@ static void test_fork_and_report_replaces_an_old_file(void) {
     char expected[200];
     pid_t me = getpid(), pid;
     ladder_write_file("report.txt", "old contents that must disappear\n");
-    pid = checked_fork_and_report("report.txt");
+    ASSERT_SYSCALL(pid = checked_fork_and_report("report.txt"));
     ASSERT_TRUE(pid > 0);
     snprintf(expected, sizeof expected, "child pid=%d ppid=%d\nparent pid=%d child=%d\n",
              (int)pid, (int)me, (int)me, (int)pid);
@@ -117,28 +118,36 @@ static void test_fork_and_report_replaces_an_old_file(void) {
 
 static void test_fork_and_report_does_not_flush_the_parents_stdio_buffers(void) {
     pid_t pid;
+    int err;
     FILE *log = fopen("log.txt", "w");
     ASSERT_NOT_NULL(log);
     fputs("written once\n", log);
+    errno = 0;
     pid = checked_fork_and_report("report.txt");
+    err = errno;
     fclose(log);
+    if (pid == -1) {
+        ladder_report_syscall(__LINE__, "fork_and_report(\"report.txt\")", err);
+        return;
+    }
     ASSERT_TRUE(pid > 0);
     ASSERT_FILE_EQ("log.txt", "written once\n");
 }
 
 static void test_fork_and_report_waits_for_its_child(void) {
-    pid_t pid = checked_fork_and_report("report.txt");
+    pid_t pid;
+    ASSERT_SYSCALL(pid = checked_fork_and_report("report.txt"));
     ASSERT_TRUE(pid > 0);
     /* Already waited for: it is no longer our child to wait for. */
     ASSERT_ERRNO(waitpid(pid, NULL, WNOHANG), ECHILD);
-    ASSERT_TRUE(no_child_escaped());
+    ASSERT_TRUE(child_did_not_return());
 }
 
 static void test_fork_and_report_fails_when_the_file_cannot_be_created(void) {
     ASSERT_ERRNO(checked_fork_and_report("no/such/dir/report.txt"), ENOENT);
     /* The child was still created, and must have been waited for. */
     ASSERT_ERRNO(waitpid(-1, NULL, WNOHANG), ECHILD);
-    ASSERT_TRUE(no_child_escaped());
+    ASSERT_TRUE(child_did_not_return());
 }
 
 int main(void) {
@@ -155,7 +164,8 @@ int main(void) {
              "fork_and_report replaces an existing file");
     RUN_TEST(test_fork_and_report_does_not_flush_the_parents_stdio_buffers,
              "fork_and_report's child does not flush the parent's stdio buffers");
-    RUN_TEST(test_fork_and_report_waits_for_its_child, "fork_and_report waits for its child");
+    RUN_TEST(test_fork_and_report_waits_for_its_child,
+             "fork_and_report waits for its child, which does not return");
     RUN_TEST(test_fork_and_report_fails_when_the_file_cannot_be_created,
              "fork_and_report fails with ENOENT when the file cannot be created");
     return ladder_done();

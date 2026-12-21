@@ -1,6 +1,8 @@
 // The exercise page: instructions beside the editor, the Linux VM status,
 // results, and the "Work locally" box.
 import { createEditor } from '../editor.js';
+import { getEditorSettings, onEditorSettings, setEditorSettings } from '../editor-settings.js';
+import { fileUri, languageServer, unsupportedReason } from '../lsp/client.js';
 import { runExercise } from '../runner/run.js';
 import { loadExercise, loadIndex, nextExercise } from './data.js';
 import { announce, h, icon } from './dom.js';
@@ -147,16 +149,86 @@ export async function renderExercise(root, slug, ctx) {
   const results = h('section', { class: 'results', 'aria-labelledby': 'results-title', 'aria-busy': 'false' },
     h('h2', { id: 'results-title', class: 'results-title' }, 'Results'),
     resultsBody);
-  const keyboardNote = h('p', { class: 'muted small editor-note' },
-    'In the editor, ', h('kbd', null, 'Tab'), ' indents. To move focus out of the editor, press ',
-    h('kbd', null, 'Esc'), ' and then ', h('kbd', null, 'Tab'), '. ',
-    h('kbd', null, RUN_SHORTCUT), ' runs the tests.');
+  const keyboardNote = h('p', { class: 'muted small editor-note' });
+  const renderKeyboardNote = (settings) => {
+    const k = (text) => h('kbd', null, text);
+    const assist = settings.assist && server;
+    const parts = settings.vim
+      ? ['Vim keys are on: ', k(':w'), ' runs the tests. To move focus out of the editor, press ',
+        k(isMac ? 'Shift+Alt+M' : 'Ctrl+M'), ' and then ', k('Tab'), '. ']
+      : ['In the editor, ', k('Tab'), ' indents. To move focus out of the editor, press ', k('Esc'),
+        ' and then ', k('Tab'), '. '];
+    parts.push(k(RUN_SHORTCUT), ' runs the tests.');
+    if (assist) {
+      parts.push(' ', k('Ctrl+Space'), ' suggests completions, ', k('F12'), ' goes to a definition, ',
+        k('F2'), ' renames and ', k('Shift+Alt+F'), ' formats.');
+      if (settings.vim) {
+        parts.push(' In normal mode, ', k('gd'), ' and ', k('gD'), ' go to a definition or declaration, ',
+          k('gr'), ' lists references and ', k('K'), ' shows the documentation under the cursor.');
+      }
+    }
+    keyboardNote.replaceChildren(...parts);
+  };
+
+  // ---- editor settings: vim keys and the C language server ----
+  const vimBox = h('input', { type: 'checkbox', id: 'opt-vim' });
+  const assistBox = h('input', { type: 'checkbox', id: 'opt-assist' });
+  const assistStatus = h('span', { class: 'assist-status muted', role: 'status' });
+  const settingsBar = h('div', { class: 'editor-settings small' },
+    h('label', { for: 'opt-vim' }, vimBox, ' Vim keys'),
+    h('label', { for: 'opt-assist', title: 'clangd, the C language server, running in your browser' },
+      assistBox, ' C assistant (completions, docs, live errors)'),
+    assistStatus);
+  vimBox.addEventListener('change', () => setEditorSettings({ vim: vimBox.checked }));
+  assistBox.addEventListener('change', () => setEditorSettings({ assist: assistBox.checked }));
+
   const workspace = h('section', { class: 'ex-workspace', 'aria-label': 'Editor and results' },
-    tabList, editorArea, toolbar, terminal.panel, results, keyboardNote);
+    tabList, editorArea, settingsBar, toolbar, terminal.panel, results, keyboardNote);
 
   root.replaceChildren(h('div', { class: 'ex-layout' }, description, workspace));
 
   // ---- editors ----
+  let settings = getEditorSettings();
+  let server = null;
+  let unsubscribeServer = () => {};
+  const describeServer = (status) => {
+    if (status.state === 'loading') {
+      const mb = (n) => (n / 1e6).toFixed(1);
+      return status.total
+        ? `C assistant: downloading clangd (${mb(status.loaded)} of ${mb(status.total)} MB, once)...`
+        : 'C assistant: downloading clangd (once)...';
+    }
+    if (status.state === 'starting') return 'C assistant: starting...';
+    if (status.state === 'ready') return 'C assistant: ready.';
+    return `C assistant unavailable: ${status.message || 'clangd stopped'}.`;
+  };
+  const connectServer = () => {
+    unsubscribeServer();
+    unsubscribeServer = () => {};
+    server = settings.assist ? languageServer() : null;
+    if (!settings.assist) {
+      assistStatus.textContent = '';
+    } else if (!server) {
+      assistStatus.textContent = `C assistant unavailable: ${unsupportedReason()}.`;
+    } else {
+      const files = {};
+      for (const [name, text] of Object.entries(ex.contents)) files[`/work/${slug}/${name}`] = text;
+      files[`/work/${slug}/${solution}`] = ex.stub;
+      server.writeFiles(files);
+      const show = (status) => {
+        assistStatus.textContent = describeServer(status);
+      };
+      show(server.status());
+      unsubscribeServer = server.subscribe(show);
+    }
+    return server;
+  };
+  connectServer();
+  // The test file stays out of clangd: it defines _GNU_SOURCE and includes
+  // ladder.h, and clangd would offer the harness's functions (and GNU-only
+  // names the guest does not declare for the solution) as completions.
+  const lspFor = (name) => (server && name !== test ? { client: server.client, uri: fileUri(slug, name) } : null);
+
   const saved = progress.getCode(slug);
   for (const file of files) {
     const doc = file.editable && typeof saved === 'string' ? saved : file.text ?? '';
@@ -166,9 +238,41 @@ export async function renderExercise(root, slug, ctx) {
       label: `${file.name}${file.editable ? '' : ' (read-only)'}`,
       onRun: () => runTests(),
       onChange: file.editable ? (text) => onEdit(text) : undefined,
+      vim: settings.vim,
+      lsp: lspFor(file.name),
     }));
   }
   const mainEditor = editors.get(solution);
+
+  let unsubscribeDisplay = () => {};
+  const listenForJumps = () => {
+    unsubscribeDisplay();
+    unsubscribeDisplay = server
+      ? server.onDisplayFile((uri) => {
+        const name = files.find((f) => fileUri(slug, f.name) === uri)?.name;
+        if (!name) return;
+        selectTab(name);
+        editors.get(name)?.focus();
+      })
+      : () => {};
+  };
+  listenForJumps();
+
+  const applySettings = (next) => {
+    const prev = settings;
+    settings = next;
+    vimBox.checked = next.vim;
+    assistBox.checked = next.assist;
+    if (prev.vim !== next.vim) for (const ed of editors.values()) ed.setVim(next.vim);
+    if (prev.assist !== next.assist) {
+      connectServer();
+      for (const [name, ed] of editors) ed.setLanguageServer(lspFor(name));
+      listenForJumps();
+    }
+    renderKeyboardNote(next);
+  };
+  applySettings(settings);
+  const unsubscribeSettings = onEditorSettings(applySettings);
 
   function selectTab(name) {
     for (const [n, button] of tabButtons) {
@@ -316,6 +420,9 @@ export async function renderExercise(root, slug, ctx) {
     clearTimeout(lintTimer);
     document.removeEventListener('keydown', onKey);
     unsubscribeProgress();
+    unsubscribeSettings();
+    unsubscribeServer();
+    unsubscribeDisplay();
     chip.dispose();
     terminal.dispose();
     progress.flush();

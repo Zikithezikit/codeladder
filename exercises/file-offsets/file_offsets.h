@@ -22,7 +22,8 @@ int write_record(int fd, off_t index, const char *record);
  * bytes at record, without changing fd's file offset.
  *
  * Returns 1 if a whole record was read, 0 if the file ends before the end
- * of that record, and -1 with errno set on failure.
+ * of that record, and -1 with errno set on failure (for example ESPIPE if
+ * fd cannot seek, EINVAL if index is negative).
  */
 int read_record(int fd, off_t index, char *record);
 

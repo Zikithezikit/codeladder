@@ -213,6 +213,8 @@ export function warningText(w) {
       return ['Child process ', { code: detail }, ' exited but was never waited for (a zombie).'];
     case 'child-running':
       return ['A child process was still running when the test ended.'];
+    case 'memory-leak':
+      return ['Heap memory was allocated but never freed (LeakSanitizer).'];
     default:
       return [`${w.kind}: `, { code: detail }];
   }
@@ -222,6 +224,7 @@ const WARNING_TITLES = {
   'fd-leak': 'Leaked file descriptors',
   zombie: 'Zombie processes',
   'child-running': 'Child processes left running',
+  'memory-leak': 'Leaked memory',
 };
 
 export function warningTitle(kind) {
@@ -277,6 +280,11 @@ export function failureText(failure) {
       }
       return ['The test process ended before the test finished. Did your code call ', { code: 'exit' },
         ' or ', { code: '_exit' }, ' outside of a forked child?'];
+    case 'escaped':
+      return ['A child process your code created with ', { code: 'fork()' },
+        ' returned from your function into the test instead of ending. After ', { code: 'fork()' },
+        ', the child must finish with ', { code: '_exit()' }, ' (or replace itself with ', { code: 'exec' },
+        '), or it goes on running the caller\'s code as a second copy of the program.'];
     case 'setup':
       return ['The test could not prepare its files (', { code: expr }, ' failed', actual ? [' with ', { code: String(actual).replace(/^-1 /, '') }] : '',
         '). This is usually not your code, unless it left many descriptors open or changed the permissions of the test directory.'].flat();

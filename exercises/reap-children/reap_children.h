@@ -17,7 +17,7 @@
  * including when n is 0. If a fork fails, no more children are started,
  * the ones already started are still waited for (and their codes stored),
  * and -1 is returned with errno set by fork. No child is left unreaped in
- * any case.
+ * any case. waitpid is retried when a signal interrupts it (EINTR).
  */
 int run_children(int n, int (*work)(int index), int codes[]);
 

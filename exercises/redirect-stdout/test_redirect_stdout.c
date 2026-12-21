@@ -36,26 +36,17 @@ static int stdout_was_restored(void) {
     return same;
 }
 
-/* The descriptor number the next open() would get: the lowest free one. */
-static int lowest_free_fd(void) {
-    int fd = open("/dev/null", O_RDONLY);
-    if (fd != -1) {
-        close(fd);
+/* How many descriptors are open. Comparing the lowest free descriptor is
+ * not enough: a leaked copy that got a higher number would go unnoticed. */
+static int open_descriptors(void) {
+    int fd, count = 0;
+    for (fd = 0; fd < 1024; ++fd) {
+        if (fcntl(fd, F_GETFD) != -1) {
+            ++count;
+        }
     }
-    return fd;
+    return count;
 }
-
-/* Checks a result saved earlier, so the test could put standard output back
- * before asserting. ASSERT_SYSCALL sets errno to 0 before it evaluates its
- * argument, so it would report errno 0 for a saved result; this reports the
- * errno saved right after the call, under the call's own text. */
-#define ASSERT_SAVED_SYSCALL(result, saved_errno, call_text)                \
-    do {                                                                     \
-        if ((long long)(result) == -1) {                                     \
-            ladder_report_syscall(__LINE__, (call_text), (saved_errno));     \
-            return;                                                          \
-        }                                                                    \
-    } while (0)
 
 /* ------------------------------------------------------------ callbacks */
 
@@ -190,17 +181,17 @@ static void test_replaces_the_old_contents_and_uses_mode_0644(void) {
 }
 
 static void test_leaves_no_extra_descriptors_open(void) {
-    int before, after, i, failures = 0, restored;
+    int open_before, open_after, i, failures = 0, restored;
     guard_stdout();
-    before = lowest_free_fd();
+    open_before = open_descriptors();
     for (i = 0; i < 3; ++i) {
         failures += redirect_stdout("out.txt", write_arg, "again\n") != 0;
     }
-    after = lowest_free_fd();
+    open_after = open_descriptors();
     restored = stdout_was_restored();
     ASSERT_EQ_INT(0, failures);
     ASSERT_TRUE(restored);
-    ASSERT_EQ_INT(before, after);
+    ASSERT_EQ_INT(open_before, open_after); /* both the file and the saved copy closed */
 }
 
 static void test_supports_nested_redirections(void) {
@@ -239,18 +230,18 @@ static long long result_and_errno(long long result, int err) {
 }
 
 static void test_fails_with_enoent_without_calling_the_callback(void) {
-    int called = 0, result, saved, restored, before, after;
+    int called = 0, result, saved, restored, open_before, open_after;
     guard_stdout();
-    before = lowest_free_fd();
+    open_before = open_descriptors();
     errno = 0;
     result = redirect_stdout("no/such/dir/out.txt", set_flag, &called);
     saved = errno;
-    after = lowest_free_fd();
+    open_after = open_descriptors();
     restored = stdout_was_restored();
     ASSERT_ERRNO(result_and_errno(result, saved), ENOENT);
     ASSERT_FALSE(called);
     ASSERT_TRUE(restored);
-    ASSERT_EQ_INT(before, after);
+    ASSERT_EQ_INT(open_before, open_after);
 }
 
 int main(void) {

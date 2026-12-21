@@ -17,11 +17,11 @@ pid_t fork_and_report(const char *path);
 
 `fork_and_report`:
 
-- Call `fork`. The child creates or truncates the file at `path` (mode `0644`), writes exactly one line and ends with `_exit(0)` (or `_exit(1)` if it could not write):
+- Call `fork`. The child creates or truncates the file at `path` (mode `0644`), writes exactly one line and ends with `_exit(0)` (or `_exit(1)` if it could not create or write the file):
   ```
   child pid=<getpid()> ppid=<getppid()>
   ```
-- The parent waits for that child with `waitpid(pid, NULL, 0)`, then opens the same file with `O_WRONLY | O_APPEND` (no `O_CREAT`) and adds:
+- The parent waits for that child with `waitpid(pid, NULL, 0)`, then opens the same file with `O_WRONLY | O_APPEND` (no `O_CREAT`), adds this line and closes the file:
   ```
   parent pid=<getpid()> child=<the child's pid>
   ```

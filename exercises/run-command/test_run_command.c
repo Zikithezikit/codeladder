@@ -5,6 +5,7 @@
 #include <signal.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/time.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -29,6 +30,13 @@ static int checked_run_command(char *const argv[]) {
         _exit(0);
     }
     return r;
+}
+
+/* True if a child came back from run_command after a failed exec. It is
+ * checked before the return value: such a child makes the parent see a
+ * wrong exit code, which would hide the real mistake. */
+static int a_child_returned_from_run_command(void) {
+    return access("escaped-child", F_OK) == 0;
 }
 
 static void test_returns_0_when_the_program_succeeds(void) {
@@ -61,15 +69,20 @@ static void test_runs_a_program_given_by_path(void) {
 static void test_returns_127_for_a_missing_program(void) {
     char *argv[] = {"no-such-program-anywhere", NULL};
     char *argv2[] = {"./no-such-file", NULL};
-    ASSERT_EQ_INT(127, checked_run_command(argv));
-    ASSERT_EQ_INT(127, checked_run_command(argv2));
-    ASSERT_ERRNO(access("escaped-child", F_OK), ENOENT);
+    int in_path = checked_run_command(argv);
+    int by_path = checked_run_command(argv2);
+    ASSERT_FALSE(a_child_returned_from_run_command());
+    ASSERT_EQ_INT(127, in_path);
+    ASSERT_EQ_INT(127, by_path);
 }
 
 static void test_returns_127_for_a_file_that_is_not_executable(void) {
     char *argv[] = {"./data.txt", NULL};
+    int r;
     ladder_write_file("data.txt", "just data\n");
-    ASSERT_EQ_INT(127, checked_run_command(argv));
+    r = checked_run_command(argv);
+    ASSERT_FALSE(a_child_returned_from_run_command());
+    ASSERT_EQ_INT(127, r);
 }
 
 static void test_failed_exec_does_not_flush_the_parents_stdio_buffers(void) {
@@ -81,9 +94,10 @@ static void test_failed_exec_does_not_flush_the_parents_stdio_buffers(void) {
     fputs("written once\n", log);
     r = checked_run_command(argv);
     fclose(log);
+    ASSERT_FALSE(a_child_returned_from_run_command());
     ASSERT_EQ_INT(127, r);
+    /* Twice means the child flushed its copy of the buffer: exit, not _exit. */
     ASSERT_FILE_EQ("log.txt", "written once\n");
-    ASSERT_ERRNO(access("escaped-child", F_OK), ENOENT);
 }
 
 static void test_returns_128_plus_the_signal_for_a_killed_program(void) {
@@ -130,6 +144,19 @@ static void test_keeps_waiting_when_interrupted_by_a_signal(void) {
     ASSERT_EQ_INT(5, r);
 }
 
+static void test_fails_with_eagain_when_fork_fails(void) {
+    char *argv[] = {"true", NULL};
+    struct rlimit limit;
+    if (geteuid() == 0) {
+        return; /* root ignores RLIMIT_NPROC: nothing to test */
+    }
+    /* At most 1 process for this user, who already has more: fork fails. */
+    ASSERT_SYSCALL(getrlimit(RLIMIT_NPROC, &limit));
+    limit.rlim_cur = 1;
+    ASSERT_SYSCALL(setrlimit(RLIMIT_NPROC, &limit));
+    ASSERT_ERRNO(checked_run_command(argv), EAGAIN);
+}
+
 int main(void) {
     RUN_TEST(test_returns_0_when_the_program_succeeds, "returns 0 when the program succeeds");
     RUN_TEST(test_returns_1_when_the_program_fails, "returns 1 when the program fails");
@@ -145,5 +172,6 @@ int main(void) {
              "returns 128 + the signal number for a killed program");
     RUN_TEST(test_keeps_waiting_when_interrupted_by_a_signal,
              "keeps waiting when waitpid is interrupted (EINTR)");
+    RUN_TEST(test_fails_with_eagain_when_fork_fails, "fails with EAGAIN when fork fails");
     return ladder_done();
 }

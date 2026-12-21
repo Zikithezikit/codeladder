@@ -14,18 +14,6 @@
 #include "capture_output.h"
 
 
-/* Checks a result saved earlier, so the test could clean up before
- * asserting. ASSERT_SYSCALL sets errno to 0 before it evaluates its argument,
- * so it would report errno 0 for a saved result; this reports the errno saved
- * right after the call, under the call's own text. */
-#define ASSERT_SAVED_SYSCALL(result, saved_errno, call_text)                \
-    do {                                                                     \
-        if ((long long)(result) == -1) {                                     \
-            ladder_report_syscall(__LINE__, (call_text), (saved_errno));     \
-            return;                                                          \
-        }                                                                    \
-    } while (0)
-
 /* Number of open file descriptors in this process. */
 static int count_open_fds(void) {
     DIR *d = opendir("/proc/self/fd");
@@ -213,6 +201,30 @@ static void test_fails_with_emfile_when_no_descriptors_are_left(void) {
     ASSERT_ERRNO(waitpid(-1, NULL, WNOHANG), ECHILD);
 }
 
+static void test_fails_with_eagain_when_fork_fails(void) {
+    char *argv[] = {"echo", "never", NULL};
+    char buf[64];
+    struct rlimit old, limit;
+    int before = count_open_fds(), err;
+    ssize_t r;
+    if (geteuid() == 0) {
+        return; /* root ignores RLIMIT_NPROC: nothing to test */
+    }
+    /* At most 1 process for this user, who already has more: fork fails. */
+    ASSERT_SYSCALL(getrlimit(RLIMIT_NPROC, &old));
+    limit = old;
+    limit.rlim_cur = 1;
+    ASSERT_SYSCALL(setrlimit(RLIMIT_NPROC, &limit));
+    errno = 0;
+    r = capture_output(argv, buf, sizeof buf, NULL);
+    err = errno;
+    setrlimit(RLIMIT_NPROC, &old);
+    ASSERT_EQ_INT(-1, r);
+    ASSERT_EQ_ERRNO(EAGAIN, err);
+    /* Both ends of the pipe were closed again. */
+    ASSERT_EQ_INT(before, count_open_fds());
+}
+
 int main(void) {
     RUN_TEST(test_captures_the_output_of_echo, "captures the output of echo");
     RUN_TEST(test_passes_the_arguments_unchanged, "passes the arguments unchanged");
@@ -233,5 +245,7 @@ int main(void) {
              "waits for the command and closes the pipe");
     RUN_TEST(test_fails_with_emfile_when_no_descriptors_are_left,
              "fails with EMFILE when no file descriptors are left");
+    RUN_TEST(test_fails_with_eagain_when_fork_fails,
+             "fails with EAGAIN when fork() fails, and closes both ends of the pipe");
     return ladder_done();
 }

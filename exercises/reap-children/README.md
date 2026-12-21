@@ -16,7 +16,7 @@ int run_children(int n, int (*work)(int index), int codes[]);
 - Keep going until every child you started has been waited for. Retry `waitpid` when it fails with `EINTR`.
 - Return `0`, also when `n` is `0` (then start nothing).
 - If a `fork` fails, start no more children, still wait for the ones already running (and store their results), and return `-1` with `errno` set by that `fork`.
-- The tests check that all children run at the same time, and that a child that ends early is collected while another one is still running.
+- The tests check that all children run at the same time, that a child that ends early is collected while another one is still running, and that a `waitpid` interrupted by a signal is retried.
 
 ## Things to know
 
@@ -25,7 +25,7 @@ int run_children(int n, int (*work)(int index), int codes[]);
 - `waitpid(-1, ...)` fails with `ECHILD` when there are no children left at all. Counting the children still running tells you when to stop without relying on that.
 - `fork` fails with `EAGAIN` when you hit the limit on the number of processes per user (`ulimit -u`). Even then, the children already running must be waited for, or they become zombies.
 - `int (*work)(int index)` is a pointer to a function: call it like a function, `work(i)`. The child calls it; the parent never does.
-- Keep the pids in an array of `n` `pid_t` that you `malloc`, and free it before returning.
+- Keep the pids in an array of `n` `pid_t` that you `malloc` (if `malloc` fails, return `-1`: it has set `errno` to `ENOMEM`), and free it before returning.
 
 ## Useful man pages
 

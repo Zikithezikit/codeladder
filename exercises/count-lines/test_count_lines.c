@@ -11,18 +11,6 @@
 #include "count_lines.h"
 
 
-/* Checks a result saved earlier, so the test could clean up before
- * asserting. ASSERT_SYSCALL sets errno to 0 before it evaluates its argument,
- * so it would report errno 0 for a saved result; this reports the errno saved
- * right after the call, under the call's own text. */
-#define ASSERT_SAVED_SYSCALL(result, saved_errno, call_text)                \
-    do {                                                                     \
-        if ((long long)(result) == -1) {                                     \
-            ladder_report_syscall(__LINE__, (call_text), (saved_errno));     \
-            return;                                                          \
-        }                                                                    \
-    } while (0)
-
 #define ASSERT_COUNTS(c, expected_lines, expected_words, expected_bytes) \
     do {                                                                 \
         ASSERT_EQ_INT((expected_lines), c.lines);                        \

@@ -13,7 +13,7 @@ int log_line(int fd, const char *line);
 
 `log_line` appends `line` followed by a `'\n'` to the log open on `fd`:
 
-- Write the line and its newline with **one** `write` call (build `"line\n"` in a buffer first), so another writer can never land between the two. Lines can be of any length, so do not use a fixed-size buffer. `dprintf` and `fprintf` do not promise a single `write`: with a long line they may make several.
+- Write the line and its newline with **one** `write` call (build `"line\n"` in a buffer first), so another writer can never land between the two. Lines can be of any length, so do not use a fixed-size buffer. `dprintf` and `fprintf` do not promise a single `write`: with a long line they may make several. (If that `write` writes fewer bytes than you asked for, which on a regular file happens only when something goes wrong, such as a full disk, write the rest with more calls, as in `copy-file`.)
 - If `line` itself contains a `'\n'`, write nothing, set `errno` to `EINVAL` and return `-1`. One call, one line.
 - Do not close `fd`: the caller keeps using it.
 - Return `0` on success, `-1` on failure with `errno` set by the call that failed.

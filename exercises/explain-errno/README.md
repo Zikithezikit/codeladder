@@ -9,7 +9,7 @@ int try_open(const char *path, int flags);
 void print_error(const char *context);
 ```
 
-`try_open` calls `open(path, flags, 0644)`. If that succeeds, it closes the descriptor and returns `0`. If it fails, it returns the error number that `open` left in `errno`, such as `ENOENT`. (This "return the error number" style is what the `pthread_*` functions use.)
+`try_open` calls `open(path, flags, 0644)`. If that succeeds, it closes the descriptor and returns `0`. If it fails, it returns the error number that `open` left in `errno`, such as `ENOENT`. (This "return the error number" style is what the `pthread_*` functions use.) Always pass the mode. When `flags` include `O_CREAT`, `open` gives a new file that mode (minus the umask); without it, the file gets whatever value happens to be left in a register or on the stack.
 
 `print_error` is your own `perror`. It writes one line describing the current value of `errno` to standard error:
 
