@@ -15,17 +15,20 @@
 // back, with a notice.
 //
 // clmux tags each report of the file (CLFILE): fromPage when its content is
-// exactly what the last PUT wrote to it, else not (a change made in the
-// guest). The guest knows the order of the page's writes and the learner's;
-// the page does not, so it never guesses from the text which report is its
-// own write coming back. The guest writing a text equal to the page's last
-// write is reported fromPage, and rightly: the guest then has the page's
-// write.
+// exactly what the last PUT wrote to it and no change was reported since,
+// else not (a change made in the guest). The guest knows the order of the
+// page's writes and the learner's; the page does not, so it never guesses
+// from the text which report is its own write coming back. The guest
+// writing a text equal to the page's last write is reported fromPage, and
+// rightly: the guest then has the page's write. Once a change was
+// reported, the page may have taken it without writing, so clmux reports
+// the page's last write made again (vi's undo, cp) as a change.
 //
 // What the guest has, as far as this tab knows, is remembered per machine,
 // boot and file, past the page (guestTexts): the text of the last write
 // that ended with status 0 (in the order the guest ran them, whichever page
-// made them), or of the last report. A later visit starts from it. On a
+// made them), or of the last report; and the text of a write that failed
+// since (see guestTexts). A later visit starts from it. On a
 // revisit (the folder was written in this boot), nothing is written before
 // the watch's first report: a change made meanwhile from another
 // exercise's terminal comes with it and is taken; editor text that differs
@@ -57,19 +60,30 @@ function decodeText(data) {
   }
 }
 
-const guestTexts = new WeakMap(); // vm -> Map("<dir>/<name>" -> {generation, text})
+// vm -> Map("<dir>/<name>" -> {generation, text, failed}). failed: the text
+// of a write that ended with another status than 0 since the last write
+// that ended well or the last report. The guest may have it whole (the
+// page stopped waiting, and the guest ran it later) or in part (tar wrote
+// the file, then failed), and clmux does not tag it p.
+const guestTexts = new WeakMap();
 
-/** The text the guest has, as far as this tab knows, in this boot of Linux. */
-function rememberedText(vm, dir, name) {
+/** What this tab knows of the file in the guest, in this boot of Linux. */
+function guestEntry(vm, dir, name) {
   const entry = guestTexts.get(vm)?.get(`${dir}/${name}`);
-  return entry?.generation === vm.generation ? entry.text : undefined;
+  return entry?.generation === vm.generation ? entry : undefined;
 }
 
-/** generation: the boot of Linux the text is from; an older one is dropped. */
-function rememberText(vm, generation, dir, name, text) {
+/**
+ * generation: the boot of Linux the write or report is from; an older one
+ * is dropped. failed: text is that of a write that failed (see above).
+ */
+function rememberText(vm, generation, dir, name, text, failed = false) {
   if (generation !== vm.generation) return;
   if (!guestTexts.has(vm)) guestTexts.set(vm, new Map());
-  guestTexts.get(vm).set(`${dir}/${name}`, { generation, text });
+  const entry = failed
+    ? { generation, text: guestEntry(vm, dir, name)?.text, failed: text }
+    : { generation, text, failed: undefined };
+  guestTexts.get(vm).set(`${dir}/${name}`, entry);
 }
 
 const folders = new WeakMap(); // vm -> Map(slug -> {generation, done}), see ensureFolder
@@ -92,7 +106,7 @@ export function createFileSync({
   // Until a write of this boot ends or a report comes, the editor's text
   // stands for the guest's (the folder is written from it).
   let fallback = getText();
-  const known = () => rememberedText(vm, dir, name) ?? fallback;
+  const known = () => guestEntry(vm, dir, name)?.text ?? fallback;
   const setKnown = (text) => {
     fallback = text;
     rememberText(vm, vm.generation, dir, name, text);
@@ -116,7 +130,9 @@ export function createFileSync({
    * onEnd(status) comes when the PUT ends, before any later report. A
    * write that ended with status 0 is what the guest has; one that failed
    * leaves the edit unsynced, so the next edit or a guest change (a
-   * conflict) writes it again.
+   * conflict) writes it again. Until then, a t report of its text is this
+   * write's, and one of the text known before is not "no change": the
+   * guest may have run the write after all.
    */
   function track(text, start) {
     const { generation } = vm;
@@ -125,7 +141,7 @@ export function createFileSync({
       if (ended) return;
       ended = true;
       writing -= 1;
-      if (status === 0) rememberText(vm, generation, dir, name, text);
+      rememberText(vm, generation, dir, name, text, status !== 0);
     };
     writing += 1;
     let put;
@@ -163,11 +179,13 @@ export function createFileSync({
     if (disposed || change?.dir !== dir || change?.name !== name) return;
     const text = decodeText(change.data);
     endWait();
-    if (text !== null && (change.fromPage || text === known())) {
+    const { failed } = guestEntry(vm, dir, name) ?? {};
+    const ours = failed === undefined ? text === known() : text === failed;
+    if (text !== null && (change.fromPage || ours)) {
       // The guest has a write of the page's (or what the page thinks it
-      // has: clmux forgets old writes), so nothing changed there. The
-      // editor's text, if it differs, is newer (typed meanwhile, or saved
-      // by another tab).
+      // has: clmux forgets old writes; or a write that failed after tar
+      // wrote the file), so nothing changed there. The editor's text, if
+      // it differs, is newer (typed meanwhile, or saved by another tab).
       setKnown(text);
       if (getText() !== text && !pending()) write(getText());
       return;

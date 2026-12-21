@@ -441,6 +441,74 @@ describe('file sync', () => {
     warn.mock.restore();
   });
 
+  test('S9: a PUT whose tar wrote the file and then failed, the editor typed on: its report is not a change', async () => {
+    const { vm, editor, notes, quiet, guestChanges, type, guest } = setup({ text: 'int t;\n' });
+    const warn = mock.method(console, 'warn', () => {});
+    vm.held = [];
+    type('int y;\n');
+    mock.timers.tick(500);
+    type('int y; int z;\n'); // waits for its delay
+    vm.finish(2); // tar wrote copy_file.c, then failed: nothing recorded
+    await settle();
+    guest('int y;\n'); // so clmux tags it t
+    assert.deepEqual(notes, []);
+    assert.deepEqual(quiet, []);
+    assert.deepEqual(guestChanges, []);
+    assert.equal(editor.text, 'int y; int z;\n');
+    mock.timers.tick(500);
+    vm.finish(0);
+    assert.deepEqual(written(vm), ['int y;\n', 'int y; int z;\n']);
+    // The failed write's text is the page's only until a report or a write:
+    // vi saving it later is a change.
+    guest('int z;\n');
+    guest('int y;\n');
+    assert.equal(editor.text, 'int y;\n');
+    assert.deepEqual(notes, []);
+    await settle();
+    warn.mock.restore();
+  });
+
+  test('S9: after a PUT given up on (-1), a t report of what the page knew is not taken for no change', async () => {
+    // The guest may have run the write later (no p reached this page); a t
+    // report of the older text is then the terminal putting it back.
+    const { vm, editor, notes, guestChanges, type, guest } = setup({ text: 'int t;\n' });
+    const warn = mock.method(console, 'warn', () => {});
+    type('int k;\n');
+    mock.timers.tick(500);
+    await settle();
+    vm.held = [];
+    type('int y;\n');
+    mock.timers.tick(500);
+    vm.finish(-1);
+    await settle();
+    guest('int k;\n'); // cp orig copy_file.c in the terminal
+    assert.equal(editor.text, 'int y;\n');
+    assert.deepEqual(guestChanges, [1]);
+    assert.deepEqual(notes, [conflictNotice('copy_file.c')]);
+    assert.deepEqual(written(vm), ['int k;\n', 'int y;\n', 'int y;\n']);
+    vm.held = null;
+    await settle();
+    warn.mock.restore();
+  });
+
+  test('R1: after the editor took a change, the terminal putting back the page\'s last write (t) is taken too', async () => {
+    // clmux drops a file's record when it reports a change, so the page's
+    // last write made again (vi undo, cp from a backup) is t, not p.
+    const { vm, editor, notes, quiet, type, echo, guest } = setup({ text: 'int t;\n' });
+    type('int e2;\n');
+    mock.timers.tick(500);
+    await settle();
+    echo('int e2;\n');
+    guest('int x;\n'); // sed -i in the terminal: taken, no write
+    assert.equal(editor.text, 'int x;\n');
+    guest('int e2;\n'); // cp /tmp/bak copy_file.c
+    assert.equal(editor.text, 'int e2;\n');
+    assert.deepEqual(quiet, [takenNotice('copy_file.c'), takenNotice('copy_file.c')]);
+    assert.deepEqual(notes, []);
+    mock.timers.tick(5000);
+    assert.deepEqual(written(vm), ['int e2;\n']);
+  });
+
   test('S12: a report of the write before its CLPUT, or after it: no conflict, and vi saves after it are taken', async () => {
     const { vm, editor, type, echo, guest, notes } = setup({ text: 'int t;\n' });
     vm.held = [];
@@ -831,6 +899,29 @@ describe('revisiting an exercise', () => {
     again.quietPage();
     mock.timers.tick(5000);
     assert.equal(vm.puts.length, 2);
+  });
+
+  test('S9 across a visit: a write given up on (-1) that ran later, then the old text put back: the conflict notice', async () => {
+    const vm = fakeVm();
+    const warn = mock.method(console, 'warn', () => {});
+    await firstVisit(vm, 'int k;\n');
+    const second = setup({ vm, text: 'int k;\n' });
+    second.echo('int k;\n');
+    vm.held = [];
+    second.type('int y;\n');
+    mock.timers.tick(500);
+    vm.finish(-1); // the page gave up; the stuck guest runs it later
+    await settle();
+    second.sync.dispose();
+    vm.held = null;
+    // From another exercise's terminal: cp orig ../copy-file/copy_file.c.
+    const again = setup({ vm, text: 'int y;\n' });
+    again.guest('int k;\n'); // the report on WATCH: t
+    assert.equal(again.editor.text, 'int y;\n');
+    assert.deepEqual(again.notes, [conflictNotice('copy_file.c')]);
+    assert.equal(written(vm).at(-1), 'int y;\n');
+    await settle();
+    warn.mock.restore();
   });
 
   test('no report on a revisit (no file, or a slow guest): the editor text is written after 2 s', async () => {
