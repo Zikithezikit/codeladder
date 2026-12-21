@@ -1,6 +1,6 @@
 # Design: Learn, Example, Exercise, with a Linux terminal
 
-Date: 2026-12-21. Status: approved in conversation, pending review of this document.
+Date: 2026-12-21. Status: approved by the owner.
 
 ## Intent
 
@@ -244,6 +244,25 @@ folder is written again: the solution from the editor, the demo and
 exercise files from the site. Other files the learner made in the guest
 (built programs, scratch files, edited copies of the header or tests) are
 gone, and the line says so.
+
+The learner is warned before anything throws terminal work away (the
+owner asked for this explicitly):
+
+- **Leaving the site** (closing the tab, reloading, typing another
+  address): once the learner has used the terminal (typed into it, or
+  changed a file in the guest), the page asks the browser to confirm
+  ("Leave site?"). Browsers show their own fixed wording in that dialog and
+  do not allow a custom message, so the side effects are explained on the
+  page itself: the terminal header carries one line, "Files you make in the
+  terminal live only in this tab: closing or reloading the page clears
+  them. Your solution in the editor is saved." The same text is shown, once
+  per exercise, the first time the learner changes a file in the guest.
+- **Restart Linux** (the button) asks first, in the page's own dialog, and
+  says what happens: the running programs stop, files made in the terminal
+  are deleted, the solution is kept and written back.
+- **An automatic restart** (watchdog, self-healing, stale build) cannot ask;
+  the terminal explains afterwards what was lost and that the solution was
+  restored.
 
 Leaving an exercise ends its shell session. If a program is running in the
 foreground of that session (`vi`, a demo waiting for input), the page asks
