@@ -470,6 +470,65 @@ class TestFiles(ClmuxTest):
         made.rename(self.mux.home / "ex")
         self.assert_sent_only_once_closed(f, 0, b" and the rest\n", b"half and the rest\n")
 
+    def test_a_folder_moved_in_with_a_writer_that_never_closes_is_sent_after_a_while(self):
+        # exec 3>>a.c in a shell, or a sleeping program with the file open
+        # read-write: the file is whole, but a writer keeps it open across
+        # the move, so no read lease is granted and no close comes. clmux
+        # tries again for a while, then sends the file as it is; else the
+        # page would never learn it and its next edit would replace it.
+        self.mux.send("WATCH ex a.c")
+        self.mux.send("PING 1")
+        self.mux.wait_frame("CLPONG", ["1"])
+        made = self.mux.home / "made"
+        made.mkdir()
+        (made / "a.c").write_bytes(b"whole\n")
+        holder = os.open(made / "a.c", os.O_RDWR)
+        try:
+            start = time.time()
+            made.rename(self.mux.home / "ex")
+            self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(b"whole\n")], timeout=10)
+            self.assertGreater(time.time() - start, 2, "sent before the writer had time to finish")
+            self.mux.settle(0.6)
+            self.assertEqual(len(self.mux.frames("CLFILE")), 1)
+        finally:
+            os.close(holder)
+
+    def test_a_writer_that_closes_while_clmux_waits_sends_the_file_once(self):
+        self.mux.send("WATCH ex a.c")
+        self.mux.send("PING 1")
+        self.mux.wait_frame("CLPONG", ["1"])
+        made = self.mux.home / "made"
+        made.mkdir()
+        (made / "a.c").write_bytes(b"whole\n")
+        holder = os.open(made / "a.c", os.O_RDWR)
+        made.rename(self.mux.home / "ex")
+        self.mux.settle(1)
+        self.assertEqual(self.mux.frames("CLFILE"), [])
+        os.close(holder)
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(b"whole\n")])
+        self.mux.settle(6)
+        self.assertLessEqual(len(self.mux.frames("CLFILE")), 2)  # the close and a retry may meet
+        self.assertEqual({f[2][2] for f in self.mux.frames("CLFILE")}, {b64(b"whole\n")})
+
+    def test_watch_ends_the_wait_for_a_writer(self):
+        # WATCH sends the file as it is; the wait for the writer is over.
+        self.mux.send("WATCH ex a.c")
+        self.mux.send("PING 1")
+        self.mux.wait_frame("CLPONG", ["1"])
+        made = self.mux.home / "made"
+        made.mkdir()
+        (made / "a.c").write_bytes(b"whole\n")
+        holder = os.open(made / "a.c", os.O_RDWR)
+        try:
+            made.rename(self.mux.home / "ex")
+            self.mux.settle(0.5)
+            self.mux.send("WATCH ex a.c")
+            self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(b"whole\n")])
+            self.mux.settle(6)
+            self.assertEqual(len(self.mux.frames("CLFILE")), 1)
+        finally:
+            os.close(holder)
+
     def test_a_folder_replaced_while_its_file_is_written_waits_for_its_close(self):
         # mv ~/ex ~/ex.old, then a folder moved in whose file is still being
         # written, seen by clmux in one go (it is stopped meanwhile): the old

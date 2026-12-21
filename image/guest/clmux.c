@@ -48,6 +48,8 @@
 #define JOB_DRAIN_MS 1000      /* job output still read after run-job exits */
 #define JOB_DRAIN_BYTES (128 * 1024) /* and at most this much of it: more than
                                       * the job's terminal can hold */
+#define LEASE_RETRY_MS 250     /* a watched file open for writing: try again */
+#define LEASE_WAIT_MS 5000     /* then send it anyway (see "watching") */
 
 static int test_mode;
 static const char *home = "/home/learner";
@@ -525,13 +527,23 @@ static void check_foreground(void)
  * watch. So the file found is sent only if nobody has it open for writing:
  * a read lease (F_SETLEASE F_RDLCK) is granted only then, and while it is
  * held (just for the read) a writer's open() waits. If a writer has it
- * open, its close is seen (the watch is in place by then). If the lease
- * cannot be had for another reason, nothing is sent: a file of the page's
- * own PUT then only misses its echo, which the page does not need. WATCH
- * sends the file as it is.
+ * open, its close is seen (the watch is in place by then), and meanwhile
+ * the lease is tried again every LEASE_RETRY_MS (lease_retry_at): a writer
+ * may keep the file open long after it is whole, or never close it (exec
+ * 3>>a.c in a shell, a program asleep with it open read-write), and then
+ * no close comes. After LEASE_WAIT_MS (lease_wait_end) the file is sent
+ * as it is. Sending a file still being written costs at most a notice on
+ * the page (it takes the text, or writes the editor's over it), and the
+ * writer's close sends it whole later; never sending it would let the
+ * page's next edit replace it unseen. A file sent for any other reason, or
+ * a new watch, ends the wait; the retries pause while a job runs, as the
+ * watch does. If the lease cannot be had for another reason, nothing is
+ * sent: a file of the page's own PUT then only misses its echo, which the
+ * page does not need. WATCH sends the file as it is.
  */
 static int watch_wd = -1, watch_dir_fd = -1, home_wd = -1;
 static char watch_dir[130], watch_name[130];
+static long long lease_retry_at, lease_wait_end; /* 0: no retry waiting */
 
 enum { SEND_NOW, SEND_IF_CLOSED }; /* how watch() sends the file it finds */
 
@@ -541,6 +553,7 @@ static void send_watched_file(int how);
 static void watch(const char *dir, const char *name, int how)
 {
     char path[4096];
+    lease_retry_at = 0;
     if (watch_wd >= 0)
         inotify_rm_watch(inotify_fd, watch_wd);
     if (watch_dir_fd >= 0)
@@ -567,11 +580,22 @@ static void send_watched_file(int how)
     static unsigned char b[MAX_FILE + 1];
     char head[300];
     struct stat st;
+    int waiting = lease_retry_at != 0;
+    lease_retry_at = 0;
     int fd = openat(watch_dir_fd, watch_name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
     if (fd < 0)
         return;
-    if (fstat(fd, &st) || !S_ISREG(st.st_mode) ||
-        (how == SEND_IF_CLOSED && fcntl(fd, F_SETLEASE, F_RDLCK))) {
+    if (fstat(fd, &st) || !S_ISREG(st.st_mode)) {
+        close(fd);
+        return;
+    }
+    if (how == SEND_IF_CLOSED && fcntl(fd, F_SETLEASE, F_RDLCK)) {
+        if (errno == EAGAIN) { /* open for writing: try again soon */
+            long long now = now_ms();
+            if (!waiting)
+                lease_wait_end = now + LEASE_WAIT_MS;
+            lease_retry_at = now + LEASE_RETRY_MS;
+        }
         close(fd);
         return;
     }
@@ -619,6 +643,16 @@ static void read_inotify(void)
     } else if (changed && watch_dir_fd >= 0) {
         send_watched_file(SEND_NOW);
     }
+}
+
+/* The lease's retry is due (see "watching"): try again, or send. */
+static void retry_watched_file(long long now)
+{
+    if (watch_dir_fd < 0) {
+        lease_retry_at = 0;
+        return;
+    }
+    send_watched_file(now >= lease_wait_end ? SEND_NOW : SEND_IF_CLOSED);
 }
 
 /* --------------------------------------------------------- jobs and PUT */
@@ -928,6 +962,8 @@ int main(int argc, char **argv)
         for (unsigned i = 0; i < sizeof reaps / sizeof *reaps; i++)
             if (reaps[i].sid)
                 timeout = until(reaps[i].at, now, timeout);
+        if (!job_on && lease_retry_at)
+            timeout = until(lease_retry_at, now, timeout);
 
         if (poll(p, np, timeout) < 0 && errno != EINTR)
             return 1;
@@ -949,6 +985,8 @@ int main(int argc, char **argv)
          * shell or the watch until CLEND, though poll reported them. */
         if (i_ino >= 0 && !job_on && p[i_ino].revents)
             read_inotify();
+        if (!job_on && lease_retry_at && now >= lease_retry_at)
+            retry_watched_file(now);
         if (i_sh >= 0 && sh_master >= 0) {
             if (p[i_sh].revents & POLLOUT)
                 shell_flush_input();
