@@ -520,6 +520,32 @@ describe('revisiting an exercise', () => {
     assert.deepEqual(vm2.puts.at(-1).files, { 'copy_file.c': 'int e2;\n' });
   });
 
+  test('handed-on writes that ended while another exercise was open are not echoes: their text made again in the terminal is a change', async () => {
+    const vm = fakeVm();
+    const held = [];
+    vm.putResult = () => new Promise((resolve) => { held.push(resolve); });
+    // A job holds the guest (another exercise's Run). This page's folder
+    // write and an edit both wait.
+    const first = setup({ vm, text: 'int t;\n' });
+    const folder = writeFolder(vm, first.sync, 'int t;\n');
+    await settle();
+    first.type('int e1;\n');
+    first.sync.dispose(); // writes the edit; its PUT waits
+    assert.equal(held.length, 2);
+    // The job ends; both PUTs run while the other exercise is watched, so
+    // their reports go to that page.
+    for (const resolve of held) resolve(0);
+    await folder;
+    await settle();
+    // From that exercise's terminal the starting code is put back.
+    const again = setup({ vm, text: 'int e1;\n' });
+    again.guest('int t;\n'); // the report on WATCH
+    assert.equal(again.editor.text, 'int t;\n');
+    assert.deepEqual(again.guestChanges, [1]);
+    assert.deepEqual(again.announced, [takenNotice('copy_file.c')]);
+    assert.deepEqual(again.notes, []);
+  });
+
   test('a report of the newest write confirms the older ones: a later visit takes an older text back as a change', async () => {
     const vm = fakeVm();
     const first = setup({ vm, text: 'int t;\n' });

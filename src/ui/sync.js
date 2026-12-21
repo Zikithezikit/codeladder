@@ -24,9 +24,10 @@
 // conflict notice. No report within reportWaitMs (no file): it is written.
 //
 // Writes whose report has not come yet are handed on to the next visit
-// (unconfirmedWrites): a page left with an edit whose PUT waits (a job holds
-// the guest) is revisited before it runs; its report is then that page's
-// write coming back, not a change made in the terminal.
+// (unconfirmedWrites), which keeps those whose PUT has not ended: a page left
+// with an edit whose PUT waits (a job holds the guest) is revisited before it
+// runs; its report is then that page's write coming back, not a change made
+// in the terminal.
 import { loadFolderFiles } from './data.js';
 import { FOLDER_FAILED_NOTE, RESTARTED_NOTE } from './shell-text.js';
 
@@ -68,7 +69,7 @@ function rememberText(vm, dir, name, text) {
 /**
  * Drop, in place, the writes made before the current boot of Linux: their
  * reports never come, and a text of theirs made again is a change.
- * echoes: [{text, generation}].
+ * echoes: [{text, generation, done}].
  */
 function dropStale(echoes, generation) {
   const kept = echoes.filter((echo) => echo.generation === generation);
@@ -78,12 +79,21 @@ function dropStale(echoes, generation) {
 
 const unconfirmedWrites = new WeakMap(); // vm -> Map("<dir>/<name>" -> echoes)
 
-/** A closed page's writes whose report may still come; the next page takes them. */
+/**
+ * A closed page's writes whose report may still come; the next page takes
+ * them. Only those whose PUT has not ended: the next page's WATCH reports the
+ * file after every PUT that has, and the last of those is the text it
+ * remembers. Left in the list, an ended write's text made again in another
+ * exercise's terminal would look like an echo. In place: the closed page's
+ * writes still land in the array.
+ */
 function takeUnconfirmed(vm, dir, name) {
   const byFile = unconfirmedWrites.get(vm);
   const echoes = byFile?.get(`${dir}/${name}`) ?? [];
   byFile?.delete(`${dir}/${name}`);
-  return dropStale(echoes, vm.generation);
+  const pending = dropStale(echoes, vm.generation).filter((echo) => !echo.done);
+  echoes.splice(0, echoes.length, ...pending);
+  return echoes;
 }
 
 function handOnUnconfirmed(vm, dir, name, echoes) {
@@ -110,7 +120,7 @@ export function createFileSync({
 }) {
   const remembered = rememberedText(vm, dir, name);
   let known = remembered ?? getText(); // the guest's text, as far as the page knows
-  // Writes not reported yet, oldest first: [{text, generation}].
+  // Writes not reported yet, oldest first: [{text, generation, done}].
   const echoes = takeUnconfirmed(vm, dir, name);
   let latest = 0;        // counts writes and guest changes, newest last
   let timer = null;
@@ -137,9 +147,11 @@ export function createFileSync({
    */
   function track(text, put) {
     const mine = ++latest;
-    dropStale(echoes, vm.generation).push({ text, generation: vm.generation });
+    const echo = { text, generation: vm.generation };
+    dropStale(echoes, vm.generation).push(echo);
     if (echoes.length > MAX_ECHOES) echoes.shift();
-    return Promise.resolve(put).then((status) => {
+    // done: the PUT ended, taken or not (see takeUnconfirmed).
+    return Promise.resolve(put).finally(() => { echo.done = true; }).then((status) => {
       if (status === 0 && mine === latest) setKnown(text);
       return status;
     });
