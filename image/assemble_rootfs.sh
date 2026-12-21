@@ -9,6 +9,8 @@
 # lists instead of resolving the newest packages. REPOS_OUT: write
 # "name repository" for every installed package (for SOURCES.md).
 # SOURCE_DATE_EPOCH: if set, every file's mtime is set to it.
+# SYSROOT: if set, copy musl's headers and static-linking files (crt*.o,
+# libc.a) there, outside the guest, for image/build.sh's clmux step.
 # APK_DIR: if set (needs LOCK), install the signed .apk files in it that
 # LOCK names (<name>-<version>.apk, as saved by fetch_sources.sh) instead
 # of downloading them, so the guest can be rebuilt after Alpine edge has
@@ -67,8 +69,9 @@ done < "$root/etc/busybox-paths.d/busybox"
 install -m 0755 "$here/guest/gcc" "$root/usr/bin/gcc"
 ln -sf gcc "$root/usr/bin/cc"
 
-# Users: root runs the agent, student runs the exercises, learner runs the
-# terminal's shell. /home is a tmpfs: rc makes their home directories.
+# Users: root runs clmux and run-job, student runs the exercises, learner
+# runs the terminal's shell. /home is a tmpfs: rc makes their home
+# directories.
 echo 'student:x:1000:1000:student:/home/student:/bin/sh' >> "$root/etc/passwd"
 echo 'student:x:1000:' >> "$root/etc/group"
 echo 'student:!::0:::::' >> "$root/etc/shadow"
@@ -76,12 +79,22 @@ echo 'learner:x:1001:1001:learner:/home/learner:/bin/sh' >> "$root/etc/passwd"
 echo 'learner:x:1001:' >> "$root/etc/group"
 echo 'learner:!::0:::::' >> "$root/etc/shadow"
 
+# /etc/codeladder/clmux is compiled and added by the clmux step of
+# image/build.sh, from the files kept in $SYSROOT below.
 install -d "$root/etc/codeladder" "$root/work" "$root/home"
-install -m 0755 "$here/guest/rc" "$here/guest/agent" "$root/etc/codeladder/"
+install -m 0755 "$here/guest/rc" "$here/guest/run-job" "$root/etc/codeladder/"
 install -m 0644 "$here/guest/inittab" "$root/etc/inittab"
 install -m 0644 "$here/guest/profile" "$root/etc/profile"
 echo codeladder > "$root/etc/hostname"
 chmod 1777 "$root/tmp"
+
+if [ -n "${SYSROOT:-}" ]; then
+  rm -rf "$SYSROOT"
+  mkdir -p "$SYSROOT/lib"
+  cp -a "$root/usr/include" "$SYSROOT/include"
+  cp "$root/usr/lib/crt1.o" "$root/usr/lib/crti.o" "$root/usr/lib/crtn.o" \
+     "$root/usr/lib/libc.a" "$SYSROOT/lib/"
+fi
 
 # Trim what a headless exercise box never needs (apk.log has timestamps,
 # which would make every build differ). libc.a (28 MB, over the

@@ -1,88 +1,57 @@
-#
-# Listing a module here prevents the hotplug scripts from loading it.
-# Usually that'd be so that some other driver will bind it instead,
-# no matter which driver happens to get probed first.  Sometimes user
-# mode tools can also control driver binding.
+# Aliases to tell insmod/modprobe which modules to use
 
-# tulip ... de4x5, xircom_tulip_cb, dmfe (...) handle same devices
-blacklist de4x5
+# Uncomment the network protocols you don't want loaded:
+# alias net-pf-1 off		# Unix
+# alias net-pf-2 off		# IPv4
+# alias net-pf-3 off		# Amateur Radio AX.25
+# alias net-pf-4 off		# IPX
+# alias net-pf-5 off		# DDP / appletalk
+# alias net-pf-6 off		# Amateur Radio NET/ROM
+# alias net-pf-9 off		# X.25
+# alias net-pf-10 off		# IPv6
+# alias net-pf-11 off		# ROSE / Amateur Radio X.25 PLP
+# alias net-pf-19 off		# Acorn Econet
 
-# At least 2.4.3 and later xircom_tulip doesn't have that conflict
-# xircom_tulip_cb
-blacklist dmfe
+alias char-major-10-175	agpgart
+alias char-major-10-200	tun
+alias char-major-81	bttv
+alias char-major-108	ppp_generic
+alias /dev/ppp		ppp_generic
+alias tty-ldisc-3	ppp_async
+alias tty-ldisc-14	ppp_synctty
+alias ppp-compress-21	bsd_comp
+alias ppp-compress-24	ppp_deflate
+alias ppp-compress-26	ppp_deflate
 
-# Intel E810+x722 RDMA driver, should be loaded explicitly and may
-# lead to stability issues
-blacklist irdma
+# Crypto modules (see http://www.kerneli.org/)
+alias loop-xfer-gen-0	loop_gen
+alias loop-xfer-3	loop_fish2
+alias loop-xfer-gen-10	loop_gen
+alias cipher-2		des
+alias cipher-3		fish2
+alias cipher-4		blowfish
+alias cipher-6		idea
+alias cipher-7		serp6f
+alias cipher-8		mars6
+alias cipher-11		rc62
+alias cipher-15		dfc2
+alias cipher-16		rijndael
+alias cipher-17		rc5
 
-#evbug is a debug tool and should be loaded explicitly
-blacklist evbug
+# Support for i2c and lm_sensors
+alias char-major-89    i2c-dev
 
-# Alternate 8139 driver.  Some 8139 cards need this specific driver,
-# though...
-# blacklist 8139cp
+# xfrm
+alias xfrm-type-2-4 xfrm4_tunnel
+alias xfrm-type-2-50 esp4
+alias xfrm-type-2-51 ah4
+alias xfrm-type-2-108 ipcomp
+alias xfrm-type-10-41 xfrm6_tunnel
+alias xfrm-type-10-50 esp6
+alias xfrm-type-10-51 ah6
+alias xfrm-type-10-108 ipcomp6
 
-# Ethernet over IEEE1394 module.  In too many cases this will load
-# when there's no eth1394 device present (just an IEEE1394 port)
-blacklist eth1394
+alias sha1 sha1-generic
+# change to aes-i586 to boost performance
+alias aes aes-generic
 
-# This module causes many Intel motherboards to crash and reboot.
-blacklist i8xx-tco
-
-# The kernel lists this as "experimental", but for now it's "broken"
-blacklist via-ircc
-
-# ALSA modules to support sound modems.  These should be loaded manually
-# if needed.  For most people they just break sound support...
-blacklist snd-atiixp-modem
-blacklist snd-intel8x0m
-blacklist snd-via82xx-modem
-
-# we don't want use the pc speaker
-blacklist snd-pcsp
-
-# Alternative module to Orinoco Wireless Cards.
-blacklist hostap
-blacklist hostap_cs
-
-# framebuffer drivers
-blacklist aty128fb
-blacklist atyfb
-blacklist radeonfb
-blacklist i810fb
-blacklist cirrusfb
-blacklist intelfb
-blacklist kyrofb
-blacklist i2c-matroxfb
-blacklist hgafb
-blacklist nvidiafb
-blacklist rivafb
-blacklist savagefb
-blacklist sstfb
-blacklist neofb
-blacklist tridentfb
-blacklist tdfxfb
-blacklist viafb
-blacklist virgefb
-blacklist vga16fb
-blacklist matroxfb_base
-blacklist vt8623fb
-
-# blacklist 1394 drivers
-blacklist ohci1394
-blacklist video1394
-blacklist dv1394
-
-# blacklist mISDN dirver by default as we prefer dahdi drivers
-blacklist hfcmulti
-blacklist hfcpci
-blacklist hfcsusb
-
-# blacklist C7 cpu freq. use acpi-cpufreq instead
-blacklist e_powersaver
-
-blacklist microcode
-
-# needs init config, not compatible with acpid
-# https://gitlab.alpinelinux.org/alpine/aports/-/issues/12999
-blacklist tiny_power_button

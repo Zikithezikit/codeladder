@@ -1,14 +1,21 @@
-#ifndef _STDBOOL_H
-#define _STDBOOL_H
+#ifndef _STDARG_H
+#define _STDARG_H
 
-#ifndef __cplusplus
-
-#define true 1
-#define false 0
-#define bool _Bool
-
+#ifdef __cplusplus
+extern "C" {
 #endif
 
-#define __bool_true_false_are_defined 1
+#define __NEED_va_list
+
+#include <bits/alltypes.h>
+
+#define va_start(v,l)   __builtin_va_start(v,l)
+#define va_end(v)       __builtin_va_end(v)
+#define va_arg(v,l)     __builtin_va_arg(v,l)
+#define va_copy(d,s)    __builtin_va_copy(d,s)
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

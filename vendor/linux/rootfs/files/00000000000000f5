@@ -1,39 +1,67 @@
-#ifndef _VALUES_H
-#define _VALUES_H
+#ifndef _UTMPX_H
+#define _UTMPX_H
 
-#include <limits.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-#define CHARBITS   (sizeof(char)   * 8)
-#define SHORTBITS  (sizeof(short)  * 8)
-#define INTBITS    (sizeof(int)    * 8)
-#define LONGBITS   (sizeof(long)   * 8)
-#define PTRBITS    (sizeof(char *) * 8)
-#define DOUBLEBITS (sizeof(double) * 8)
-#define FLOATBITS  (sizeof(float)  * 8)
+#include <features.h>
 
-#define MINSHORT SHRT_MIN
-#define MININT   INT_MIN
-#define MINLONG  LONG_MIN
+#define __NEED_pid_t
+#define __NEED_time_t
+#define __NEED_suseconds_t
+#define __NEED_struct_timeval
 
-#define MAXSHORT SHRT_MAX
-#define MAXINT   INT_MAX
-#define MAXLONG  LONG_MAX
+#include <bits/alltypes.h>
 
-#define HIBITS   MINSHORT
-#define HIBITL   MINLONG
+struct utmpx {
+	short ut_type;
+	short __ut_pad1;
+	pid_t ut_pid;
+	char ut_line[32];
+	char ut_id[4];
+	char ut_user[32];
+	char ut_host[256];
+	struct {
+		short __e_termination;
+		short __e_exit;
+	} ut_exit;
+#if __BYTE_ORDER == 1234
+	int ut_session, __ut_pad2;
+#else
+	int __ut_pad2, ut_session;
+#endif
+	struct timeval ut_tv;
+	unsigned ut_addr_v6[4];
+	char __unused[20];
+};
 
-#include <float.h>
+void          endutxent(void);
+struct utmpx *getutxent(void);
+struct utmpx *getutxid(const struct utmpx *);
+struct utmpx *getutxline(const struct utmpx *);
+struct utmpx *pututxline(const struct utmpx *);
+void          setutxent(void);
 
-#define MAXDOUBLE DBL_MAX
-#undef  MAXFLOAT
-#define MAXFLOAT  FLT_MAX
-#define MINDOUBLE DBL_MIN
-#define MINFLOAT  FLT_MIN
-#define DMINEXP   DBL_MIN_EXP
-#define FMINEXP   FLT_MIN_EXP
-#define DMAXEXP   DBL_MAX_EXP
-#define FMAXEXP   FLT_MAX_EXP
+#if defined(_BSD_SOURCE) || defined(_GNU_SOURCE)
+#define e_exit __e_exit
+#define e_termination __e_termination
+void updwtmpx(const char *, const struct utmpx *);
+int utmpxname(const char *);
+#endif
 
-#define BITSPERBYTE CHAR_BIT
+#define EMPTY           0
+#define RUN_LVL         1
+#define BOOT_TIME       2
+#define NEW_TIME        3
+#define OLD_TIME        4
+#define INIT_PROCESS    5
+#define LOGIN_PROCESS   6
+#define USER_PROCESS    7
+#define DEAD_PROCESS    8
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

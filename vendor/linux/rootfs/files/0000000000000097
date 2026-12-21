@@ -1,21 +1,20 @@
-#ifndef _STDARG_H
-#define _STDARG_H
+#ifndef _STDALIGN_H
+#define _STDALIGN_H
 
-#ifdef __cplusplus
-extern "C" {
+#ifndef __cplusplus
+
+/* this whole header only works in C11 or with compiler extensions */
+#if __STDC_VERSION__ < 201112L && defined( __GNUC__)
+#define _Alignas(t) __attribute__((__aligned__(t)))
+#define _Alignof(t) __alignof__(t)
 #endif
 
-#define __NEED_va_list
+#define alignas _Alignas
+#define alignof _Alignof
 
-#include <bits/alltypes.h>
-
-#define va_start(v,l)   __builtin_va_start(v,l)
-#define va_end(v)       __builtin_va_end(v)
-#define va_arg(v,l)     __builtin_va_arg(v,l)
-#define va_copy(d,s)    __builtin_va_copy(d,s)
-
-#ifdef __cplusplus
-}
 #endif
+
+#define __alignas_is_defined 1
+#define __alignof_is_defined 1
 
 #endif

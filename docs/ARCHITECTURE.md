@@ -19,7 +19,8 @@ harness/ladder.h            the C test harness every test file uses
 image/                      how the Linux guest is built (Docker, pinned versions)
   assemble_rootfs.sh          riscv64 Alpine rootfs from packages (no emulation needed)
   fetch_sources.sh            the packages' recipes, sources and exact .apk files
-  guest/                      init (rc, inittab) and the run agent
+  guest/                      init (rc, inittab, profile), clmux (the console
+                              multiplexer, C) and run-job (runs a test job)
   licenses/                   license texts of the guest's components
   packages.lock               the Alpine package versions in the guest
   build.sh                    builds everything below into image/out/; its
@@ -61,12 +62,19 @@ dist/                       build output (git-ignored), deployed by Cloudflare P
   and stops on `-fsanitize=*` with `gcc: -fsanitize needs gcc or clang on
   a real Linux machine (this is TinyCC)` (exit 1).
 - `/etc/codeladder/rc` mounts proc/sys/dev/devpts, tmpfs on /dev/shm,
-  /run, /work and /home, makes `/home/student` and `/home/learner`, brings
-  up `lo`.
+  /run, /work and /home (64 MiB, the terminal's exercise folders), makes
+  `/home/student` and `/home/learner`, brings up `lo`. `/tmp` stays the
+  page's 9p file system: the page imports files there.
 - The terminal's shell runs as `learner` (uid 1001, home
   `/home/learner`). `/etc/profile` gives its login shell the prompt
-  `learner@codeladder:<cwd>$ ` and the same three `ulimit` values as jobs.
-- `/etc/codeladder/agent` runs on the console as root (see "Running a
+  `learner@codeladder:<cwd>$ `, the same three `ulimit` values as jobs,
+  and `TMPDIR=$HOME/.tmp` (learner cannot always write to the 9p `/tmp`).
+- `/etc/codeladder/clmux` runs on the console as root, started by
+  `/etc/inittab` (respawned if it dies): a static C program
+  (`image/guest/clmux.c`, built by the `clmux` step of `image/build.sh`)
+  that multiplexes test jobs, the terminal's shell, file transfer and
+  file-change reports over the one console (see "The console protocol").
+- `/etc/codeladder/run-job` runs one test job for clmux (see "Running a
   job"). Jobs run as the unprivileged user `student` (uid 1000) with
   `ulimit -u 64 -v 262144 -f 16384` and a wall-clock limit (busybox
   `timeout -s KILL`, see "Time limits"). Leftover `student` processes
@@ -74,8 +82,9 @@ dist/                       build output (git-ignored), deployed by Cloudflare P
 
 ## Running a job
 
-The page drives the guest over the console, one command per line. The
-agent's replies are framed with the ASCII record separator (RS, 0x1E):
+The page drives the guest over the console, one command per line (the
+whole protocol is in "The console protocol" below). clmux's replies are
+framed with the ASCII record separator (RS, 0x1E):
 
 ```
 page -> guest:  RUN <id> <timeout-seconds>\n
@@ -102,8 +111,12 @@ fi
 TMPDIR=$PWD/tmp LADDER_FORMAT=machine LADDER_TIMEOUT=<per-test seconds> ./test
 ```
 
-The agent unpacks it into a fresh `/work/job`, runs `sh ./run.sh` as
-`student`, and frames the output. `<status>` is run.sh's exit status;
+clmux runs `run-job <id> <timeout>` on a pseudo-terminal of its own (so
+run.sh's output goes to a terminal, line-buffered, as when it went
+straight to the console) and copies what it prints between CLBEGIN and
+CLEND unchanged. run-job unpacks the tar into a fresh `/work/job`, runs
+`sh ./run.sh` as `student`, kills what the job left behind and exits with
+run.sh's status. `<status>` is run.sh's exit status;
 137 means the job's time limit killed it (the page then reports a
 timeout), and 254 means `/tmp/job-<id>.tar` was missing or could not be
 unpacked (run.sh never ran; the CLBEGIN and CLEND lines come back with
@@ -119,11 +132,69 @@ An exercise's `timeout_seconds` (default 10) sets three limits:
   (`perTestTimeout()` in `src/runner/run.js`; the downloaded Makefile and
   `tools/check_exercises.py` use the same formula);
 - per job: the runner sends `RUN <id> <timeout_seconds + 15>`, the 15 s
-  (`COMPILE_ALLOWANCE_SECONDS`) being for TinyCC, and the agent kills
+  (`COMPILE_ALLOWANCE_SECONDS`) being for TinyCC, and run-job kills
   run.sh after that many seconds (status 137);
 - watchdog: if the guest has not answered 20 s after the job's limit
   (more while it is still downloading files), the page reboots the VM
   and reports the job as `crashed`.
+
+### The console protocol
+
+Every line ends in `\n`; each reply from the guest is one line that
+starts with RS (0x1E) (the console turns `\n` into `\r\n`). Terminal
+bytes travel only as base64 inside `CLTOUT`/`TIN`, so nothing a program
+prints in the terminal (RS, NUL, escape sequences, a binary file) can be
+taken for a frame. Folder and file names (`<dir>`, `<name>`) are plain
+names (letters, digits, `.`, `_`, `-`; not starting with `.`) under
+`/home/learner`; `<id>` is chosen by the page and echoed back.
+
+| page → guest | meaning |
+|---|---|
+| `RUN <id> <timeout>` | run the job `/tmp/job-<id>.tar` (see "Running a job") |
+| `PING <id>` | answered with `CLPONG <id>` |
+| `TOPEN <id> <dir>` | end the current shell session (SIGHUP and SIGCONT to every process in its session, SIGKILL to those left 1 s later) and start `sh -l` as `learner` on a new pseudo-terminal in `/home/learner/<dir>` (`/home/learner` if there is no such folder); there is no separate close command |
+| `TIN <base64>` | bytes for the shell's terminal (typed keys, Ctrl-C as 0x03); lines up to 64 KiB |
+| `TSIZE <cols> <rows>` | the terminal's size (`TIOCSWINSZ`, so programs get SIGWINCH); kept for later sessions |
+| `PUT <id> <dir>` | unpack `/tmp/put-<id>.tar` (imported by the page) into `/home/learner/<dir>`, creating it, as `learner` (so everything is learner's); the tar is deleted |
+| `WATCH <dir> <name>` | report changes of `/home/learner/<dir>/<name>` from now on; one watch at a time, a new `WATCH` replaces it |
+
+| guest → page | meaning |
+|---|---|
+| `CLREADY` | clmux (re)started; a job or shell session in progress is gone |
+| `CLPONG <id>` | reply to `PING` |
+| `CLBEGIN <id>` ... `CLEND <id> <status>` | a job's output, unchanged, in between (see "Running a job") |
+| `CLPAUSE 1`, `CLPAUSE 0` | before CLBEGIN: every `learner` process is stopped (SIGSTOP); after CLEND: they run again (SIGCONT) |
+| `CLTOUT <base64>` | output of the shell's terminal, at most 3072 bytes per frame |
+| `CLTOPEN <id>` | the session `TOPEN <id>` asked for is running (no program in the foreground) |
+| `CLTEXIT` | the shell ended by itself (`exit`, Ctrl-D) or could not start; the page offers a new one (`TOPEN`) |
+| `CLPUT <id> <status>` | `PUT <id>` is done: 0 = unpacked; 254 = no such archive or a bad name; else tar's status |
+| `CLFILE <dir> <name> <base64>` | the watched file was written and closed, or a file was moved onto it: its whole content (empty payload: an empty file); `-` instead of the content if it is over 200 000 bytes. Writes by `PUT` are reported too. |
+| `CLFG 1 <name>`, `CLFG 0` | a program other than the shell (its process group leader's name, e.g. `vi`) is or is no longer in the terminal's foreground; polled every 500 ms, sent on change |
+
+Order and flow (clmux is one `poll` loop, commands are handled in order):
+
+- A job is never interleaved with anything else: between `CLPAUSE 1`
+  and `CLPAUSE 0` the only frames are `CLBEGIN`/`CLEND` with the job's
+  output between them. While a job runs, clmux does not read the shell's
+  terminal or the file watch (their output stays in kernel buffers, and
+  the shell is stopped anyway) and holds every command except `TIN` and
+  `TSIZE` (`PING`, `RUN`, `TOPEN`, `PUT`, `WATCH`); after `CLPAUSE 0` the
+  held output follows and the held commands run, in the order they came.
+  `PUT` is handled the same way while its tar runs.
+- Console output goes through one queue. clmux stops reading the
+  shell's terminal (and the job's) while more than 256 KiB wait in it,
+  so a flooding program (`yes`, `cat` of a big file) is slowed to what
+  the console carries instead of filling memory; `PING` and job frames
+  wait at most behind those 256 KiB, and nothing of a job is dropped.
+  Input that the shell's program does not read is dropped above 64 KiB.
+- Processes the learner had already stopped (Ctrl-Z) stay stopped after
+  a job. `CLPAUSE` is stopped parents first, so the shell never sees its
+  foreground program stop.
+
+`clmux --test` runs the same loop on any terminal as the current user
+(home folder `$CLMUX_HOME`, job script `$CLMUX_RUN_JOB`, `PUT` archives
+from `$CLMUX_TMP`; the processes paused are those of the shell's
+session): `python3 tools/test_clmux.py` drives it that way on the host.
 
 TinyCC diagnostics look like `file.c:12: warning: message` and
 `file.c:12: error: message` (sometimes `In file included from ...:`).
@@ -163,7 +234,7 @@ the job reported as `crashed`. Only one job at a time; `runJob` queues.
 Self-healing: after a job ends with 254 (archive not unpacked), 137, or
 "can't fork" output, `LinuxVM` probes the guest's health and, if it is
 wedged, reboots and re-runs the job once (not for time-limit kills). The
-guest agent itself kills every `student` process after each job and
+guest's run-job itself kills every `student` process after each job and
 deletes what the job left in /tmp, /var/tmp, /dev/shm and /home/student.
 The worker boots the kernel with `noirqdebug`, so a job that prints
 without end cannot make the kernel disable the console interrupt.
@@ -358,6 +429,8 @@ esbuild's metafile). The guest's licenses are `dist/linux/licenses/` and
   build, and (with `--guest`) solutions pass in the real guest with tcc,
   every lesson's demo program compiles there with the guest's `gcc`, and
   the guest has `make` and the `learner` user.
+- `python3 tools/test_clmux.py`: the guest's console multiplexer, built
+  with the host's cc and driven on a pseudo-terminal in test mode.
 - `npm test`: JS unit tests (`node --test`).
 - `node tools/vm_smoke.mjs [--all]`: exercises in the browser's wasm
   Linux, headless in Node.

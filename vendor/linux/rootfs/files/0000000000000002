@@ -4,7 +4,8 @@
   /etc/codeladder/rc
   /etc/passwd
   /etc/group
-  /etc/codeladder/agent
+  /etc/codeladder/clmux
+  /etc/codeladder/run-job
 
 /usr/bin/tcc :
   /usr/lib/libtcc.so

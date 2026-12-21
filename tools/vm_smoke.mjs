@@ -244,7 +244,7 @@ async function main() {
       res.done[0] === res.passed && res.done[1] === 0,
       `DONE ${res.done?.join(' passed ')} failed`, out.output);
     if (slug === 'copy-file') {
-      check(res.done?.[0] === 9 && res.done?.[1] === 0, 'copy-file: 9 passed, 0 failed');
+      check(res.done?.[0] === 12 && res.done?.[1] === 0, 'copy-file: 12 passed, 0 failed');
     }
     check(res.warnings.length === 0, 'no harness warnings', res.warnings.join('\n'));
 

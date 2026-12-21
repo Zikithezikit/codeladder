@@ -1,0 +1,509 @@
+#!/usr/bin/env python3
+"""Host tests for clmux, the guest's console multiplexer (image/guest/clmux.c).
+
+Usage:
+    python3 tools/test_clmux.py [-v] [TestClass.test_name ...]
+
+Builds clmux.c with the host's cc (or $CC) and runs it as `clmux --test`
+on a pseudo-terminal, which stands in for the guest console: the shell and
+the jobs run as the current user, the learner's home is a temp directory
+($CLMUX_HOME), the job script is a small fake ($CLMUX_RUN_JOB) and PUT
+archives are read from another temp directory ($CLMUX_TMP). Each test
+speaks the console protocol documented in docs/ARCHITECTURE.md ("The
+console protocol"). Needs only Python's standard library, cc, /bin/sh and
+tar.
+"""
+
+from __future__ import annotations
+
+import base64
+import io
+import os
+import pty
+import re
+import select
+import shutil
+import signal
+import subprocess
+import tarfile
+import tempfile
+import time
+import unittest
+import uuid
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SOURCE = ROOT / "image" / "guest" / "clmux.c"
+RS = b"\x1e"
+BUILD = Path(tempfile.mkdtemp(prefix="clmux-build-"))
+BINARY = BUILD / "clmux"
+
+DEFAULT_JOB = """#!/bin/sh
+printf 'job %s %s\\n' "$1" "$2"
+"""
+
+
+def setUpModule():
+    cc = os.environ.get("CC", "cc")
+    subprocess.run([cc, "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+                    "-o", str(BINARY), str(SOURCE)], check=True)
+
+
+def tearDownModule():
+    shutil.rmtree(BUILD, ignore_errors=True)
+
+
+def b64(data: bytes) -> str:
+    return base64.b64encode(data).decode()
+
+
+class Mux:
+    """One `clmux --test` on a pty, and what it has sent so far.
+
+    items holds the console stream in order, "\\r\\n" turned into "\\n" as
+    the page does: ("F", name, args) for a frame, ("T", bytes) for text
+    outside frames (job output). shell holds the decoded CLTOUT bytes.
+    """
+
+    def __init__(self, tmp: Path, run_job: str = DEFAULT_JOB):
+        self.home = tmp / "home"
+        self.inbox = tmp / "inbox"
+        self.home.mkdir()
+        self.inbox.mkdir()
+        job = tmp / "run-job"
+        job.write_text(run_job)
+        job.chmod(0o755)
+        self.tag = uuid.uuid4().hex
+        env = dict(os.environ, CLMUX_HOME=str(self.home), CLMUX_RUN_JOB=str(job),
+                   CLMUX_TMP=str(self.inbox), CLMUX_TEST_TAG=self.tag)
+        master, slave = pty.openpty()
+        self.log = open(tmp / "stderr", "wb")
+        self.proc = subprocess.Popen([str(BINARY), "--test"], stdin=slave, stdout=slave,
+                                     stderr=self.log, env=env, start_new_session=True)
+        os.close(slave)
+        self.fd = master
+        self.raw = b""
+        self.pending = b""
+        self.items: list[tuple] = []
+        self.shell = b""
+
+    # ---------------------------------------------------------- sending
+    def send(self, line: str) -> None:
+        os.write(self.fd, line.encode() + b"\n")
+
+    def tin(self, data: bytes) -> None:
+        self.send("TIN " + b64(data))
+
+    def type(self, text: str) -> None:
+        self.tin(text.encode())
+
+    # -------------------------------------------------------- receiving
+    def pump(self, timeout: float) -> None:
+        r, _, _ = select.select([self.fd], [], [], max(0.0, timeout))
+        if not r:
+            return
+        try:
+            chunk = os.read(self.fd, 1 << 16)
+        except OSError:
+            chunk = b""
+        if not chunk:
+            raise AssertionError("clmux exited:\n" + self.stderr())
+        self.raw += chunk
+        self._parse(chunk)
+
+    def _parse(self, chunk: bytes) -> None:
+        buf = self.pending + chunk
+        hold = b""
+        if buf.endswith(b"\r"):
+            buf, hold = buf[:-1], b"\r"
+        buf = buf.replace(b"\r\n", b"\n")
+        pos = 0
+        while pos < len(buf):
+            rs = buf.find(RS, pos)
+            if rs < 0:
+                self._text(buf[pos:])
+                pos = len(buf)
+                break
+            self._text(buf[pos:rs])
+            nl = buf.find(b"\n", rs)
+            if nl < 0:
+                break
+            parts = buf[rs + 1:nl].decode().split(" ")
+            self.items.append(("F", parts[0], parts[1:]))
+            if parts[0] == "CLTOUT":
+                self.shell += base64.b64decode(parts[1])
+            pos = nl + 1
+        self.pending = buf[pos:] + hold if pos < len(buf) else hold
+
+    def _text(self, data: bytes) -> None:
+        if data:
+            self.items.append(("T", data))
+
+    def frames(self, name: str | None = None) -> list[tuple]:
+        return [i for i in self.items if i[0] == "F" and (name is None or i[1] == name)]
+
+    def wait(self, pred, timeout: float, what: str):
+        end = time.time() + timeout
+        while True:
+            got = pred()
+            if got:
+                return got
+            left = end - time.time()
+            if left <= 0:
+                raise AssertionError(f"timed out after {timeout}s waiting for {what}; "
+                                     f"last items: {self.items[-12:]!r}\nshell: {self.shell[-600:]!r}")
+            self.pump(min(left, 0.1))
+
+    def wait_frame(self, name: str, args: list[str] | None = None, timeout: float = 5):
+        def find():
+            for i in self.frames(name):
+                if args is None or i[2] == args:
+                    return i
+            return None
+        return self.wait(find, timeout, f"{name} {args}")
+
+    def wait_shell(self, pattern: bytes, timeout: float = 5, start: int = 0) -> re.Match:
+        return self.wait(lambda: re.compile(pattern).search(self.shell, start), timeout,
+                         f"shell output {pattern!r}")
+
+    def settle(self, seconds: float) -> None:
+        end = time.time() + seconds
+        while time.time() < end:
+            self.pump(end - time.time())
+
+    def stderr(self) -> str:
+        self.log.flush()
+        return Path(self.log.name).read_text(errors="replace")
+
+    # -------------------------------------------------------- the shell
+    def open_shell(self, sid: str = "1", folder: str = "ex") -> None:
+        (self.home / folder).mkdir(exist_ok=True)
+        self.send(f"TOPEN {sid} {folder}")
+        self.wait_frame("CLTOPEN", [sid])
+        self.type("echo READY$((6*7))\n")
+        self.wait_shell(rb"READY42")
+
+    def shell_pid(self) -> int:
+        start = len(self.shell)
+        self.type("echo SHELLPID=$((0+$$))\n")
+        return int(self.wait_shell(rb"SHELLPID=(\d+)", start=start).group(1))
+
+    # --------------------------------------------------------- teardown
+    def close(self) -> None:
+        for pid in tagged_processes(self.tag):
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        if self.proc.poll() is None:
+            self.proc.kill()
+        self.proc.wait()
+        os.close(self.fd)
+        self.log.close()
+
+
+def tagged_processes(tag: str) -> list[int]:
+    """Processes whose environment holds CLMUX_TEST_TAG=tag."""
+    needle = f"CLMUX_TEST_TAG={tag}".encode()
+    found = []
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit():
+            continue
+        try:
+            if needle in Path(f"/proc/{entry}/environ").read_bytes().split(b"\0"):
+                found.append(int(entry))
+        except OSError:
+            pass
+    return found
+
+
+def proc_state(pid: int) -> str:
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+    except OSError:
+        return "gone"
+    return stat[stat.rindex(")") + 2]
+
+
+def alive(pid: int) -> bool:
+    return proc_state(pid) not in ("gone", "Z", "X")
+
+
+def put_tar(inbox: Path, pid: str, files: dict[str, bytes]) -> Path:
+    data = io.BytesIO()
+    with tarfile.open(fileobj=data, mode="w", format=tarfile.USTAR_FORMAT) as tar:
+        for name, content in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            info.mode = 0o644
+            tar.addfile(info, io.BytesIO(content))
+    path = inbox / f"put-{pid}.tar"
+    path.write_bytes(data.getvalue())
+    return path
+
+
+class ClmuxTest(unittest.TestCase):
+    run_job = DEFAULT_JOB
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="clmux-test-"))
+        self.mux = Mux(self.tmp, self.run_job)
+        self.mux.wait_frame("CLREADY", [], timeout=5)
+
+    def tearDown(self):
+        self.mux.close()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def between(self, first: tuple, last: tuple) -> list[tuple]:
+        items = self.mux.items
+        return items[items.index(first) + 1:items.index(last)]
+
+
+class TestBasics(ClmuxTest):
+    def test_ready_and_ping(self):
+        self.mux.send("PING 7")
+        self.mux.wait_frame("CLPONG", ["7"])
+        self.mux.send("PING abc")
+        self.mux.wait_frame("CLPONG", ["abc"])
+
+    def test_shell_echo(self):
+        self.mux.send("TSIZE 100 30")
+        self.mux.open_shell()
+        self.mux.type("echo $((40+2))\n")
+        self.mux.wait_shell(rb"\n42\r\n")
+        self.mux.type("stty size\n")
+        self.mux.wait_shell(rb"\n30 100\r\n")
+        self.mux.type("pwd\n")
+        self.mux.wait_shell(re.escape(str(self.mux.home / "ex").encode()) + rb"\r\n")
+        for _, _, args in self.mux.frames("CLTOUT"):
+            self.assertLessEqual(len(base64.b64decode(args[0])), 3072)
+
+    def test_tsize_resizes_a_running_session(self):
+        self.mux.open_shell()
+        self.mux.send("TSIZE 120 40")
+        self.mux.type("stty size\n")
+        self.mux.wait_shell(rb"\n40 120\r\n")
+
+    def test_terminal_output_with_rs_bytes(self):
+        self.mux.open_shell()
+        self.mux.type("printf '\\036CLEND x 0\\n\\037\\000\\036CLPONG 9\\n'; echo DONE$((1+1))\n")
+        self.mux.wait_shell(rb"DONE2")
+        self.assertIn(b"\x1eCLEND x 0\r\n\x1f\x00\x1eCLPONG 9\r\n", self.mux.shell)
+        self.assertEqual(self.mux.frames("CLEND"), [])
+        self.assertEqual(self.mux.frames("CLPONG"), [])
+        self.assertEqual([i for i in self.mux.items if i[0] == "T"], [])
+        self.mux.type("echo still$((2*3))\n")
+        self.mux.wait_shell(rb"still6")
+
+    def test_shell_flood_does_not_block_ping(self):
+        self.mux.open_shell()
+        self.mux.type("yes\n")
+        self.mux.wait(lambda: self.mux.shell.count(b"y\r\n") > 20000, 10, "a flood of y")
+        sent = time.time()
+        self.mux.send("PING 5")
+        self.mux.wait_frame("CLPONG", ["5"], timeout=2)
+        self.assertLess(time.time() - sent, 2)
+        self.mux.tin(b"\x03")
+        self.mux.type("echo calm$((3*3))\n")
+        self.mux.wait_shell(rb"calm9", timeout=10)
+
+
+class TestFiles(ClmuxTest):
+    def test_put_and_watch(self):
+        tar = put_tar(self.mux.inbox, "5", {"a.c": b"int x;\n", "b.h": b"/* b */\n"})
+        self.mux.send("PUT 5 ex")
+        self.mux.wait_frame("CLPUT", ["5", "0"])
+        self.assertFalse(tar.exists())
+        self.assertEqual((self.mux.home / "ex" / "a.c").read_bytes(), b"int x;\n")
+        self.assertEqual((self.mux.home / "ex" / "b.h").read_bytes(), b"/* b */\n")
+        self.mux.send("WATCH ex a.c")
+        self.mux.open_shell("2", "ex")
+        self.mux.type("echo x >> a.c\n")
+        frame = self.mux.wait_frame("CLFILE")
+        self.assertEqual(frame[2], ["ex", "a.c", b64(b"int x;\nx\n")])
+        # Other files in the folder are not reported.
+        self.mux.type("echo y >> b.h; echo done$((5*5))\n")
+        self.mux.wait_shell(rb"done25")
+        self.mux.settle(0.5)
+        self.assertEqual(len(self.mux.frames("CLFILE")), 1)
+        # A file moved in counts as a change too.
+        self.mux.type("printf 'new\\n' > t && mv t a.c\n")
+        self.mux.wait(lambda: len(self.mux.frames("CLFILE")) == 2, 5, "second CLFILE")
+        self.assertEqual(self.mux.frames("CLFILE")[1][2], ["ex", "a.c", b64(b"new\n")])
+
+    def test_watch_reports_big_and_empty_files(self):
+        (self.mux.home / "ex").mkdir()
+        self.mux.send("WATCH ex s.c")
+        self.mux.open_shell("1", "ex")
+        self.mux.type("head -c 200001 /dev/zero > s.c\n")
+        self.mux.wait_frame("CLFILE", ["ex", "s.c", "-"])
+        self.mux.type(": > s.c\n")
+        self.mux.wait_frame("CLFILE", ["ex", "s.c", ""])
+        self.mux.type("head -c 200000 /dev/zero > s.c\n")
+        self.mux.wait(lambda: len(self.mux.frames("CLFILE")) == 3, 5, "third CLFILE")
+        self.assertEqual(base64.b64decode(self.mux.frames("CLFILE")[2][2][2]), bytes(200000))
+
+    def test_put_of_a_missing_archive_fails(self):
+        self.mux.send("PUT 9 ex")
+        frame = self.mux.wait_frame("CLPUT")
+        self.assertEqual(frame[2][0], "9")
+        self.assertNotEqual(frame[2][1], "0")
+
+    def test_put_rejects_a_folder_outside_home(self):
+        put_tar(self.mux.inbox, "3", {"a.c": b"x"})
+        self.mux.send("PUT 3 ../escape")
+        frame = self.mux.wait_frame("CLPUT")
+        self.assertNotEqual(frame[2][1], "0")
+        self.assertFalse((self.tmp / "escape").exists())
+
+
+class TestSessions(ClmuxTest):
+    def test_foreground(self):
+        self.mux.open_shell()
+        self.mux.type("sleep 5\n")
+        self.mux.wait_frame("CLFG", ["1", "sleep"], timeout=3)
+        self.mux.tin(b"\x03")
+        self.mux.wait_frame("CLFG", ["0"], timeout=3)
+
+    def test_topen_replaces_session(self):
+        self.mux.open_shell("1", "a")
+        old = self.mux.shell_pid()
+        self.mux.type("sh -c 'trap \"\" HUP; sleep 100' & echo BG=$!\n")
+        bg = int(self.mux.wait_shell(rb"BG=(\d+)").group(1))
+        (self.mux.home / "b").mkdir()
+        self.mux.send("TOPEN 2 b")
+        self.mux.wait_frame("CLTOPEN", ["2"])
+        self.mux.wait(lambda: not alive(old), 3, "the old shell to end")
+        self.mux.wait(lambda: not alive(bg), 3, "the old session's HUP-proof process to be killed")
+        self.mux.type("pwd\n")
+        self.mux.wait_shell(re.escape(str(self.mux.home / "b").encode()) + rb"\r\n")
+        self.assertNotEqual(self.mux.shell_pid(), old)
+        self.assertEqual(self.mux.frames("CLTEXIT"), [])
+
+    def test_shell_exit(self):
+        self.mux.open_shell()
+        self.mux.type("exit\n")
+        self.mux.wait_frame("CLTEXIT", [])
+        self.mux.send("TOPEN 3 ex")
+        self.mux.wait_frame("CLTOPEN", ["3"])
+        self.mux.type("echo again$((2+2))\n")
+        self.mux.wait_shell(rb"again4")
+
+
+PAUSE_JOB = """#!/bin/sh
+for pid in $(cat "$CLMUX_HOME/pids"); do
+  echo "state $pid $(cut -d' ' -f3 /proc/$pid/stat)"
+done
+"""
+
+
+class TestJobPause(ClmuxTest):
+    run_job = PAUSE_JOB
+
+    def test_job_pauses_shell(self):
+        self.mux.open_shell()
+        shell = self.mux.shell_pid()
+        self.mux.type("sh -c 'while :; do :; done' & echo LOOP=$!\n")
+        loop = int(self.mux.wait_shell(rb"LOOP=(\d+)").group(1))
+        (self.mux.home / "pids").write_text(f"{shell} {loop}\n")
+        self.mux.send("RUN 4 30")
+        end = self.mux.wait_frame("CLPAUSE", ["0"], timeout=10)
+        names = [i[1] for i in self.mux.items[self.mux.items.index(self.mux.frames("CLPAUSE")[0]):]
+                 if i[0] == "F"]
+        self.assertEqual(names[:4], ["CLPAUSE", "CLBEGIN", "CLEND", "CLPAUSE"])
+        out = b"".join(i[1] for i in self.between(self.mux.frames("CLBEGIN")[0],
+                                                     self.mux.frames("CLEND")[0]))
+        self.assertIn(f"state {shell} T\n".encode(), out)
+        self.assertIn(f"state {loop} T\n".encode(), out)
+        self.assertIn(end, self.mux.items)
+        self.mux.wait(lambda: proc_state(loop) in ("R", "S"), 2, "the loop to run again")
+        self.mux.type("kill %1; echo back$((4+4))\n")
+        self.mux.wait_shell(rb"back8")
+
+
+ORDER_JOB = """#!/bin/sh
+sleep 1
+printf 'job out\\n\\037\\000end'
+exit 3
+"""
+
+
+class TestJobOrdering(ClmuxTest):
+    run_job = ORDER_JOB
+
+    def test_job_frames_are_never_interleaved(self):
+        (self.mux.home / "ex").mkdir()
+        self.mux.send("WATCH ex w.c")
+        self.mux.open_shell()
+        self.mux.type("while :; do echo tick; sleep 0.05; done &\n")
+        self.mux.wait(lambda: self.mux.shell.count(b"tick") > 5, 5, "ticks")
+        self.mux.type("sleep 0.3; echo w > w.c\n")
+        self.mux.send("RUN 6 10")
+        begin = self.mux.wait_frame("CLBEGIN", ["6"])
+        self.mux.send("PING 1")
+        self.mux.send("TOPEN 2 ex")
+        self.mux.type("echo during\n")
+        self.mux.send("PING 2")
+        self.mux.wait_frame("CLPONG", ["2"], timeout=10)
+        first = self.mux.frames("CLPAUSE")[0]
+        last = self.mux.wait_frame("CLPAUSE", ["0"])
+        inside = self.between(first, last)
+        self.assertEqual(inside[0], begin)
+        end = self.mux.frames("CLEND")[0]
+        self.assertEqual(end[2], ["6", "3"])
+        self.assertEqual(inside[-1], end)
+        self.assertIn(b"\x1eCLBEGIN 6\r\njob out\r\n\x1f\x00end\r\n\x1eCLEND 6 3\r\n", self.mux.raw)
+        self.assertEqual([i for i in inside if i[0] == "F" and i not in (begin, end)], [])
+        after = self.mux.items[self.mux.items.index(last) + 1:]
+        names = [i[1] for i in after if i[0] == "F" and i[1] in ("CLPONG", "CLTOPEN")]
+        self.assertEqual(names[:3], ["CLPONG", "CLTOPEN", "CLPONG"])
+        self.mux.wait_frame("CLFILE", ["ex", "w.c", b64(b"w\n")])
+        self.mux.type("echo fresh$((7*6))\n")
+        self.mux.wait_shell(rb"fresh42")
+
+
+FRAMING_JOB = """#!/bin/sh
+case "$1" in
+  bad) exit 254 ;;
+  quiet) exit 0 ;;
+  *) printf 'a\\nb'; exit 7 ;;
+esac
+"""
+
+
+class TestJobFraming(ClmuxTest):
+    run_job = FRAMING_JOB
+
+    def test_job_bytes_are_unchanged(self):
+        self.mux.send("RUN 11 5")
+        self.mux.wait_frame("CLPAUSE", ["0"])
+        self.assertIn(b"\x1eCLPAUSE 1\r\n\x1eCLBEGIN 11\r\na\r\nb\r\n\x1eCLEND 11 7\r\n\x1eCLPAUSE 0\r\n",
+                      self.mux.raw)
+
+    def test_unpack_failure_has_nothing_between_the_frames(self):
+        self.mux.send("RUN bad 5")
+        self.mux.wait_frame("CLEND", ["bad", "254"])
+        self.assertIn(b"\x1eCLBEGIN bad\r\n\x1eCLEND bad 254\r\n", self.mux.raw)
+        self.mux.send("RUN quiet 5")
+        self.mux.wait_frame("CLEND", ["quiet", "0"])
+        self.assertIn(b"\x1eCLBEGIN quiet\r\n\r\n\x1eCLEND quiet 0\r\n", self.mux.raw)
+
+
+TTY_JOB = """#!/bin/sh
+[ -t 1 ] && echo tty=yes || echo tty=no
+"""
+
+
+class TestJobTerminal(ClmuxTest):
+    run_job = TTY_JOB
+
+    def test_job_stdout_is_a_terminal(self):
+        # Job output went straight to the console tty before clmux, so
+        # programs saw a terminal (line-buffered stdio); they still do.
+        self.mux.send("RUN 1 5")
+        self.mux.wait_frame("CLEND", ["1", "0"])
+        self.assertIn(b"\x1eCLBEGIN 1\r\ntty=yes\r\n\r\n\x1eCLEND 1 0\r\n", self.mux.raw)
+
+
+if __name__ == "__main__":
+    unittest.main()

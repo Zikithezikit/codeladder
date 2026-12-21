@@ -1,8 +1,4 @@
-/var/log/acpid.log {
-	missingok
-	notifempty
-	sharedscripts
-	postrotate
-		/etc/init.d/acpid --quiet --ifstarted restart || true
-	endscript
-}
+# busybox init: set up the system, then run clmux on the console.
+::sysinit:/etc/codeladder/rc
+hvc0::respawn:/etc/codeladder/clmux
+::ctrlaltdel:/sbin/reboot

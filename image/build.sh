@@ -13,7 +13,12 @@
 #           --apk-dir=DIR: install the .apk files saved by the sources step,
 #           e.g. image/out/sources/apk, instead of downloading them: Alpine
 #           edge keeps only the newest revision of each package, so a pin
-#           stops resolving once Alpine updates that package)
+#           stops resolving once Alpine updates that package); musl's
+#           headers and static libc are kept in image/out/sysroot
+#   clmux   cross-compile image/guest/clmux.c (the console multiplexer)
+#           into a static riscv64 binary against that musl, with Debian's
+#           gcc-riscv64-linux-gnu (nothing riscv64 runs), and install it
+#           as /etc/codeladder/clmux in image/out/rootfs
 #   native  build the native temu and build_filelist; image/out/native/ is a
 #           complete VM directory (temu, bbl64.bin, kernel-riscv64.bin,
 #           vm.cfg, rootfs/), the default of tools/check_exercises.py --guest
@@ -74,12 +79,12 @@ for arg in "$@"; do
   case "$arg" in
     --update-lock) update_lock=1 ;;
     --apk-dir=?*) apk_dir="$(cd "${arg#--apk-dir=}" && pwd)" || exit 2 ;;
-    fetch|rootfs|native|web|webfs|vendor|sources) steps="$steps $arg" ;;
+    fetch|rootfs|clmux|native|web|webfs|vendor|sources) steps="$steps $arg" ;;
     -h|--help) sed -n '2,/^set -eu$/p' "$0" | sed '$d'; exit 0 ;;
     *) echo "unknown argument: $arg" >&2; exit 2 ;;
   esac
 done
-[ -n "$steps" ] || steps="fetch rootfs native web webfs vendor"
+[ -n "$steps" ] || steps="fetch rootfs clmux native web webfs vendor"
 
 log() { printf '\n== %s\n' "$*"; }
 die() { echo "error: $*" >&2; exit 1; }
@@ -138,7 +143,7 @@ step_rootfs() {
     [ -n "$lockarg" ] || die "--apk-dir needs image/packages.lock"
     set -- -e APK_DIR=/apk -v "$apk_dir:/apk:ro"
   fi
-  docker run --rm -e SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" "$@" \
+  docker run --rm -e SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" -e SYSROOT=/out/sysroot "$@" \
     -v "$HERE:/image:ro" -v "$OUT:/out" "$ALPINE_IMAGE" \
     sh -c "sh /image/assemble_rootfs.sh /out/rootfs '$lockarg' /out/apk-repos.txt && chown $UID_GID /out/apk-repos.txt"
   installed="$OUT/rootfs/lib/apk/db/installed"
@@ -156,10 +161,33 @@ step_rootfs() {
   fi
 }
 
+step_clmux() {
+  log "clmux: the console multiplexer, static riscv64"
+  [ -f "$OUT/sysroot/lib/libc.a" ] && [ -d "$OUT/rootfs" ] || die "run the rootfs step first"
+  # -nostdinc/-nostdlib: musl's headers, start files and libc.a from the
+  # guest's musl-dev, and only libgcc from the cross compiler.
+  docker run --rm -v "$OUT:/out" -v "$HERE/guest/clmux.c:/src/clmux.c:ro" "$DEBIAN_IMAGE" sh -ec "
+    apt-get update -qq
+    apt-get install -y -qq --no-install-recommends gcc-riscv64-linux-gnu >/dev/null
+    riscv64-linux-gnu-gcc --version | head -1
+    S=/out/sysroot
+    cd /src
+    riscv64-linux-gnu-gcc -std=c11 -O2 -Wall -Wextra -Werror -fno-pie -no-pie -static \
+      -nostdinc -isystem \$S/include -nostdlib -Wl,--build-id=none -s -o /tmp/clmux \
+      \$S/lib/crt1.o \$S/lib/crti.o clmux.c \
+      -Wl,--start-group \$S/lib/libc.a \$(riscv64-linux-gnu-gcc -print-libgcc-file-name) -Wl,--end-group \
+      \$S/lib/crtn.o
+    install -m 0755 /tmp/clmux /out/rootfs/etc/codeladder/clmux
+    touch -h -d @$SOURCE_DATE_EPOCH /out/rootfs/etc/codeladder/clmux /out/rootfs/etc/codeladder
+    ls -l /out/rootfs/etc/codeladder/clmux && sha256sum /out/rootfs/etc/codeladder/clmux
+  "
+}
+
 step_native() {
   log "native: temu and build_filelist"
   [ -d "$OUT/src/$TINYEMU" ] || die "run the fetch step first"
   [ -d "$OUT/rootfs" ] || die "run the rootfs step first"
+  [ -x "$OUT/rootfs/etc/codeladder/clmux" ] || die "run the clmux step first"
   out_rm "$OUT/native"
   docker run --rm -v "$OUT:/out" -v "$HERE/vm.cfg:/vm.cfg:ro" "$DEBIAN_IMAGE" sh -ec "
     apt-get update -qq
@@ -310,6 +338,7 @@ full license texts are in [\`licenses/\`](licenses/), listed under
 | \`kernel-riscv64.bin\` | Linux 4.15 (riscv-linux git $LINUX_COMMIT) with TinyEMU's \`riscv-linux.diff\` and \`config_linux_riscv64\` | GPL-2.0-only ([\`licenses/linux-COPYING.txt\`](licenses/linux-COPYING.txt)) | see "Corresponding source" below: the kernel tree <$LINUX_URL> (sha256 \`$LINUX_SHA256\`) and, in the disk image tarball above, \`patches/riscv-linux.diff\`, \`patches/config_linux_riscv64\` and \`patches/readme.txt\` |
 | \`vm.cfg\` | TinyEMU machine configuration (\`image/vm.cfg\`) | MIT (this repository) | this repository |
 | \`rootfs/\` | the guest's root file system in TinyEMU's 9p-over-HTTP format (\`rootfs/head\`, \`rootfs/files/<id>\`; file 1 is the file list), made by TinyEMU's \`build_filelist\` from the Alpine packages below plus \`image/guest/\` | per package, below | below |
+| \`rootfs/etc/codeladder/clmux\` | CodeLadder's console multiplexer: \`image/guest/clmux.c\` compiled by the clmux step of \`image/build.sh\` with Debian bookworm's \`gcc-riscv64-linux-gnu\`, statically linked with the guest's musl (\`libc.a\` of musl-dev, below) and libgcc | MIT (this repository); musl: MIT; libgcc: GPL-3.0-or-later with the GCC Runtime Library Exception | this repository; musl below |
 | \`licenses/\` | the license texts listed below | each file's own | copied from the upstream sources |
 
 ## Alpine Linux packages (edge, riscv64)

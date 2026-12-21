@@ -1,3 +1,14 @@
-export CHARSET=${CHARSET:-UTF-8}
-export LANG=${LANG:-C.UTF-8}
-export LC_COLLATE=${LC_COLLATE:-C}
+export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+export PS1='$ '
+# The terminal's login shell runs as learner: a prompt that shows where it
+# is, the limits test jobs run under (see /etc/codeladder/run-job), and a
+# temp folder of its own (/tmp is the page's 9p mount, which learner cannot
+# always write to).
+if [ "$(id -u)" = 1001 ]; then
+  PS1='\u@\h:\w\$ '
+  mkdir -p "$HOME/.tmp"
+  export TMPDIR="$HOME/.tmp"
+  ulimit -u 64
+  ulimit -v 262144
+  ulimit -f 16384
+fi

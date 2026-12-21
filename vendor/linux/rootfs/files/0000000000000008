@@ -1,8 +1,9 @@
 #!/bin/sh
 # System setup for the CodeLadder guest. The root filesystem is a 9p mount
 # served by the page (read-write, so the page can import job archives into
-# /tmp); job work happens in tmpfs (/work), and the agent removes anything a
-# job leaves in /tmp, /var/tmp, /dev/shm or /home/student.
+# /tmp); job work happens in tmpfs (/work), and run-job removes anything a
+# job leaves in /tmp, /var/tmp, /dev/shm or /home/student. /home is a tmpfs
+# too, big enough for the terminal's exercise folders and their builds.
 mount -t proc proc /proc
 mount -t sysfs sysfs /sys
 mount -t devtmpfs devtmpfs /dev 2>/dev/null
@@ -11,7 +12,7 @@ mount -t devpts devpts /dev/pts
 mount -t tmpfs -o mode=1777,size=16m tmpfs /dev/shm
 mount -t tmpfs -o mode=0755,size=8m tmpfs /run
 mount -t tmpfs -o mode=0755,size=48m tmpfs /work
-mount -t tmpfs -o mode=0755,size=8m tmpfs /home
+mount -t tmpfs -o mode=0755,size=64m tmpfs /home
 mkdir -p /home/student && chown student:student /home/student
 mkdir -p /home/learner && chown learner:learner /home/learner
 hostname codeladder

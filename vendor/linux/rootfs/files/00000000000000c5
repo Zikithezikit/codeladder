@@ -1,5 +1,5 @@
-#ifndef _SYS_SEM_H
-#define _SYS_SEM_H
+#ifndef _SYS_SELECT_H
+#define _SYS_SELECT_H
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -7,63 +7,37 @@ extern "C" {
 #include <features.h>
 
 #define __NEED_size_t
-#define __NEED_pid_t
 #define __NEED_time_t
-#ifdef _GNU_SOURCE
+#define __NEED_suseconds_t
+#define __NEED_struct_timeval
 #define __NEED_struct_timespec
-#endif
+#define __NEED_sigset_t
+
 #include <bits/alltypes.h>
 
-#include <sys/ipc.h>
+#define FD_SETSIZE 1024
 
-#define SEM_UNDO	0x1000
-#define GETPID		11
-#define GETVAL		12
-#define GETALL		13
-#define GETNCNT		14
-#define GETZCNT		15
-#define SETVAL		16
-#define SETALL		17
+typedef unsigned long fd_mask;
 
-#include <bits/sem.h>
+typedef struct {
+	unsigned long fds_bits[FD_SETSIZE / 8 / sizeof(long)];
+} fd_set;
 
-#define _SEM_SEMUN_UNDEFINED 1
+#define FD_ZERO(s) do { int __i; unsigned long *__b=(s)->fds_bits; for(__i=sizeof (fd_set)/sizeof (long); __i; __i--) *__b++=0; } while(0)
+#define FD_SET(d, s)   ((s)->fds_bits[(d)/(8*sizeof(long))] |= (1UL<<((d)%(8*sizeof(long)))))
+#define FD_CLR(d, s)   ((s)->fds_bits[(d)/(8*sizeof(long))] &= ~(1UL<<((d)%(8*sizeof(long)))))
+#define FD_ISSET(d, s) !!((s)->fds_bits[(d)/(8*sizeof(long))] & (1UL<<((d)%(8*sizeof(long)))))
 
-#define SEM_STAT (18 | (IPC_STAT & 0x100))
-#define SEM_INFO 19
-#define SEM_STAT_ANY (20 | (IPC_STAT & 0x100))
+int select (int, fd_set *__restrict, fd_set *__restrict, fd_set *__restrict, struct timeval *__restrict);
+int pselect (int, fd_set *__restrict, fd_set *__restrict, fd_set *__restrict, const struct timespec *__restrict, const sigset_t *__restrict);
 
-struct  seminfo {
-	int semmap;
-	int semmni;
-	int semmns;
-	int semmnu;
-	int semmsl;
-	int semopm;
-	int semume;
-	int semusz;
-	int semvmx;
-	int semaem;
-};
-
-struct sembuf {
-	unsigned short sem_num;
-	short sem_op;
-	short sem_flg;
-};
-
-int semctl(int, int, int, ...);
-int semget(key_t, int, int);
-int semop(int, struct sembuf *, size_t);
-
-#ifdef _GNU_SOURCE
-int semtimedop(int, struct sembuf *, size_t, const struct timespec *);
+#if defined(_GNU_SOURCE) || defined(_BSD_SOURCE)
+#define NFDBITS (8*(int)sizeof(long))
 #endif
 
 #if _REDIR_TIME64
-#ifdef _GNU_SOURCE
-__REDIR(semtimedop, __semtimedop_time64);
-#endif
+__REDIR(select, __select_time64);
+__REDIR(pselect, __pselect_time64);
 #endif
 
 #ifdef __cplusplus

@@ -1,1 +1,1 @@
-#include <linux/kd.h>
+#define IPC_STAT 2

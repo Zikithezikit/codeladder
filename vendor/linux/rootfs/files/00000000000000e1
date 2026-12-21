@@ -1,29 +1,25 @@
-#ifndef	_SYS_UTSNAME_H
-#define	_SYS_UTSNAME_H
-
+#ifndef _SYS_USER_H
+#define _SYS_USER_H
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#include <features.h>
+#include <limits.h>
+#include <stdint.h>
+#include <unistd.h>
 
-struct utsname {
-	char sysname[65];
-	char nodename[65];
-	char release[65];
-	char version[65];
-	char machine[65];
-#ifdef _GNU_SOURCE
-	char domainname[65];
+#include <bits/alltypes.h>
+
+#undef __WORDSIZE
+#if __LONG_MAX == 0x7fffffffL
+#define __WORDSIZE 32
 #else
-	char __domainname[65];
+#define __WORDSIZE 64
 #endif
-};
 
-int uname (struct utsname *);
+#include <bits/user.h>
 
 #ifdef __cplusplus
 }
 #endif
-
 #endif

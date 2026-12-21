@@ -12,6 +12,7 @@ full license texts are in [`licenses/`](licenses/), listed under
 | `kernel-riscv64.bin` | Linux 4.15 (riscv-linux git a3b1e7acc6a181e04e9a943942084395df4498dd) with TinyEMU's `riscv-linux.diff` and `config_linux_riscv64` | GPL-2.0-only ([`licenses/linux-COPYING.txt`](licenses/linux-COPYING.txt)) | see "Corresponding source" below: the kernel tree <https://github.com/riscvarchive/riscv-linux/archive/a3b1e7acc6a181e04e9a943942084395df4498dd.tar.gz> (sha256 `cd7d190fcd20ee3a326329374a67c9e2839393669aa283def2a2ee0daeee9020`) and, in the disk image tarball above, `patches/riscv-linux.diff`, `patches/config_linux_riscv64` and `patches/readme.txt` |
 | `vm.cfg` | TinyEMU machine configuration (`image/vm.cfg`) | MIT (this repository) | this repository |
 | `rootfs/` | the guest's root file system in TinyEMU's 9p-over-HTTP format (`rootfs/head`, `rootfs/files/<id>`; file 1 is the file list), made by TinyEMU's `build_filelist` from the Alpine packages below plus `image/guest/` | per package, below | below |
+| `rootfs/etc/codeladder/clmux` | CodeLadder's console multiplexer: `image/guest/clmux.c` compiled by the clmux step of `image/build.sh` with Debian bookworm's `gcc-riscv64-linux-gnu`, statically linked with the guest's musl (`libc.a` of musl-dev, below) and libgcc | MIT (this repository); musl: MIT; libgcc: GPL-3.0-or-later with the GCC Runtime Library Exception | this repository; musl below |
 | `licenses/` | the license texts listed below | each file's own | copied from the upstream sources |
 
 ## Alpine Linux packages (edge, riscv64)

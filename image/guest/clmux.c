@@ -1,0 +1,921 @@
+/*
+ * clmux: the CodeLadder console multiplexer. It owns the guest console
+ * (hvc0, started by /etc/inittab) and carries, as lines on it, the test
+ * jobs (RUN/PING, run by /etc/codeladder/run-job), an interactive shell
+ * on a pseudo-terminal, files put into the learner's folders and reports
+ * of a watched file's changes. The protocol is in docs/ARCHITECTURE.md,
+ * "The console protocol".
+ *
+ *   clmux           as root on the console
+ *   clmux --test    on any tty, as the current user: the home folder is
+ *                   $CLMUX_HOME, the job script $CLMUX_RUN_JOB, PUT archives
+ *                   are read from $CLMUX_TMP (default /tmp); the processes
+ *                   paused around a job are those of the shell's session
+ *                   (tools/test_clmux.py)
+ */
+#define _GNU_SOURCE
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <grp.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/inotify.h>
+#include <sys/ioctl.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <termios.h>
+#include <time.h>
+#include <unistd.h>
+
+#define LEARNER_UID 1001
+#define LEARNER_GID 1001
+#define OUT_LIMIT (256 * 1024) /* stop reading the shell and the job above this */
+#define TOUT_CHUNK 3072        /* raw shell bytes per CLTOUT frame */
+#define MAX_FILE 200000        /* CLFILE content limit (MAX_CODE_LENGTH) */
+#define MAX_LINE 65536         /* longest command line read from the console */
+#define MAX_QUEUED 256         /* commands held while a job or PUT runs */
+#define MAX_PROCS 4096
+#define FG_POLL_MS 500
+#define HUP_GRACE_MS 1000      /* SIGHUP, then SIGKILL this much later */
+#define EXIT_DRAIN_MS 200      /* shell output still read after it exits */
+#define JOB_DRAIN_MS 2000      /* job output still read after run-job exits */
+
+static int test_mode;
+static const char *home = "/home/learner";
+static const char *run_job = "/etc/codeladder/run-job";
+static const char *inbox = "/tmp";
+static pid_t self_pid;
+static int sig_pipe[2];
+static int inotify_fd = -1;
+
+/* ---------------------------------------------------------------- output */
+
+static char *out;
+static size_t out_off, out_len, out_cap;
+
+static size_t out_queued(void) { return out_len - out_off; }
+
+static char *out_grow(size_t n)
+{
+    if (out_off && out_off == out_len)
+        out_off = out_len = 0;
+    if (out_len + n > out_cap) {
+        if (out_off) {
+            memmove(out, out + out_off, out_len - out_off);
+            out_len -= out_off;
+            out_off = 0;
+        }
+        while (out_len + n > out_cap)
+            out_cap = out_cap ? out_cap * 2 : 65536;
+        if (!(out = realloc(out, out_cap)))
+            _exit(1);
+    }
+    char *p = out + out_len;
+    out_len += n;
+    return p;
+}
+
+static void out_put(const void *p, size_t n) { memcpy(out_grow(n), p, n); }
+
+static void frame(const char *fmt, ...)
+{
+    char b[600];
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(b + 1, sizeof b - 2, fmt, ap);
+    va_end(ap);
+    if (n < 0)
+        return;
+    if (n > (int)sizeof b - 3)
+        n = sizeof b - 3;
+    b[0] = 0x1e;
+    b[n + 1] = '\n';
+    out_put(b, n + 2);
+}
+
+static const char B64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/* <RS><head><base64 of p>\n */
+static void frame_b64(const char *head, const unsigned char *p, size_t n)
+{
+    size_t h = strlen(head);
+    char *o = out_grow(1 + h + (n + 2) / 3 * 4 + 1);
+    *o++ = 0x1e;
+    memcpy(o, head, h);
+    o += h;
+    for (size_t i = 0; i < n; i += 3) {
+        unsigned v = p[i] << 16 | (i + 1 < n ? p[i + 1] << 8 : 0) | (i + 2 < n ? p[i + 2] : 0);
+        *o++ = B64[v >> 18 & 63];
+        *o++ = B64[v >> 12 & 63];
+        *o++ = i + 1 < n ? B64[v >> 6 & 63] : '=';
+        *o++ = i + 2 < n ? B64[v & 63] : '=';
+    }
+    *o = '\n';
+}
+
+/* Decodes s in place; returns the length, or -1 if it is not base64. */
+static long b64_decode(char *s)
+{
+    unsigned char *o = (unsigned char *)s;
+    unsigned v = 0;
+    int bits = 0;
+    size_t len = strlen(s);
+    if (len % 4)
+        return -1;
+    for (size_t i = 0; i < len; i++) {
+        const char *c = strchr(B64, s[i]);
+        if (s[i] == '=') {
+            if (i + 2 < len || (i + 1 < len && s[i + 1] != '='))
+                return -1;
+            break;
+        }
+        if (!c || !s[i])
+            return -1;
+        v = v << 6 | (unsigned)(c - B64);
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            *o++ = v >> bits & 255;
+        }
+    }
+    return (long)(o - (unsigned char *)s);
+}
+
+/* ----------------------------------------------------------------- utils */
+
+static long long now_ms(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1000LL + t.tv_nsec / 1000000;
+}
+
+static void sleep_ms(int ms)
+{
+    struct timespec t = {0, ms * 1000000L};
+    nanosleep(&t, NULL);
+}
+
+/* A file or folder name of the learner's: no paths, no dot names. */
+static int safe_name(const char *s)
+{
+    if (!s || !*s || *s == '.' || strlen(s) > 128)
+        return 0;
+    for (; *s; s++)
+        if (!((*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') ||
+              (*s >= '0' && *s <= '9') || *s == '.' || *s == '_' || *s == '-'))
+            return 0;
+    return 1;
+}
+
+static void set_nonblock(int fd) { fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK); }
+
+/* Reads the start of /proc/<pid>/<what> into b, NUL-terminated. */
+static int read_proc_file(pid_t pid, const char *what, char *b, size_t size)
+{
+    char path[64];
+    snprintf(path, sizeof path, "/proc/%d/%s", (int)pid, what);
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    ssize_t n = fd >= 0 ? read(fd, b, size - 1) : -1;
+    if (fd >= 0)
+        close(fd);
+    b[n > 0 ? n : 0] = 0;
+    return n > 0 ? 0 : -1;
+}
+
+struct proc {
+    pid_t pid, ppid, sid;
+    char state;
+};
+
+static int read_proc(pid_t pid, struct proc *p)
+{
+    char b[512], *r;
+    int ppid, pgrp, sid;
+    if (read_proc_file(pid, "stat", b, sizeof b) || !(r = strrchr(b, ')')) ||
+        sscanf(r + 2, "%c %d %d %d", &p->state, &ppid, &pgrp, &sid) != 4)
+        return -1;
+    p->pid = pid;
+    p->ppid = ppid;
+    p->sid = sid;
+    return 0;
+}
+
+static int real_uid(pid_t pid)
+{
+    char b[1024], *u;
+    if (read_proc_file(pid, "status", b, sizeof b) || !(u = strstr(b, "\nUid:")))
+        return -1;
+    return atoi(u + 5);
+}
+
+static struct proc procs[MAX_PROCS];
+
+static int scan_procs(void)
+{
+    DIR *d = opendir("/proc");
+    struct dirent *e;
+    int n = 0;
+    if (!d)
+        return 0;
+    while ((e = readdir(d)) && n < MAX_PROCS) {
+        pid_t pid = atoi(e->d_name);
+        if (pid > 0 && pid != self_pid && read_proc(pid, &procs[n]) == 0)
+            n++;
+    }
+    closedir(d);
+    return n;
+}
+
+static void signal_session(pid_t sid, int sig)
+{
+    int n = scan_procs();
+    for (int i = 0; i < n; i++)
+        if (procs[i].sid == sid)
+            kill(procs[i].pid, sig);
+}
+
+/* A pseudo-terminal: returns the master (non-blocking), *slave its other end. */
+static int open_pty(int *slave, int raw_output)
+{
+    int m = posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC);
+    char name[64];
+    if (m < 0)
+        return -1;
+    if (grantpt(m) || unlockpt(m) || ptsname_r(m, name, sizeof name) ||
+        (*slave = open(name, O_RDWR | O_NOCTTY | O_CLOEXEC)) < 0) {
+        close(m);
+        return -1;
+    }
+    if (raw_output) {
+        struct termios t;
+        tcgetattr(*slave, &t);
+        t.c_oflag &= ~OPOST;
+        tcsetattr(*slave, TCSANOW, &t);
+    }
+    set_nonblock(m);
+    return m;
+}
+
+/* In a child: a new session with the slave as controlling terminal and stdio. */
+static void child_on_tty(int slave)
+{
+    sigset_t none;
+    signal(SIGCHLD, SIG_DFL);
+    signal(SIGPIPE, SIG_DFL);
+    sigemptyset(&none);
+    sigprocmask(SIG_SETMASK, &none, NULL);
+    setsid();
+    ioctl(slave, TIOCSCTTY, 0);
+    dup2(slave, 0);
+    dup2(slave, 1);
+    dup2(slave, 2);
+}
+
+static void become_learner(void)
+{
+    if (test_mode)
+        return;
+    if (setgroups(0, NULL) || setgid(LEARNER_GID) || setuid(LEARNER_UID))
+        _exit(126);
+}
+
+/* ------------------------------------------------------- learner pausing */
+
+static pid_t shell_pid = -1; /* the current session's shell (its session id) */
+static pid_t paused[MAX_PROCS];
+static int npaused;
+
+static int is_learner(const struct proc *p)
+{
+    if (test_mode)
+        return shell_pid > 0 && p->sid == shell_pid;
+    return real_uid(p->pid) == LEARNER_UID;
+}
+
+static int was_paused(pid_t pid)
+{
+    for (int i = 0; i < npaused; i++)
+        if (paused[i] == pid)
+            return 1;
+    return 0;
+}
+
+/*
+ * SIGSTOP every learner process, parents before their children, waiting
+ * for each round to stop: a shell that saw its foreground child stop
+ * before it stopped itself would report the child as "Stopped" and take
+ * the terminal back. Processes the learner had already stopped stay out,
+ * so resuming does not continue them.
+ */
+static void pause_learner(void)
+{
+    static char cand[MAX_PROCS];
+    npaused = 0;
+    for (int pass = 0; pass < 64; pass++) {
+        int n = scan_procs(), first = npaused;
+        for (int i = 0; i < n; i++)
+            cand[i] = !strchr("TtZX", procs[i].state) && !was_paused(procs[i].pid) &&
+                      is_learner(&procs[i]);
+        for (int i = 0; i < n; i++) {
+            int parent_waits = 0;
+            for (int j = 0; j < n && cand[i]; j++)
+                if (cand[j] && procs[j].pid == procs[i].ppid)
+                    parent_waits = 1;
+            if (cand[i] && !parent_waits && npaused < MAX_PROCS && kill(procs[i].pid, SIGSTOP) == 0)
+                paused[npaused++] = procs[i].pid;
+        }
+        if (npaused == first)
+            break;
+        for (int tries = 0; tries < 100; tries++) {
+            int moving = 0;
+            for (int i = first; i < npaused; i++) {
+                struct proc p;
+                if (read_proc(paused[i], &p) == 0 && !strchr("TtZX", p.state))
+                    moving = 1;
+            }
+            if (!moving)
+                break;
+            sleep_ms(2);
+        }
+    }
+}
+
+static void resume_learner(void)
+{
+    while (npaused > 0)
+        kill(paused[--npaused], SIGCONT);
+}
+
+/* ------------------------------------------------------------- the shell */
+
+static int sh_master = -1;
+static int sh_master_dead, sh_exited;
+static long long sh_exit_at;
+static char sh_input[65536];
+static size_t sh_input_len;
+static int win_cols = 80, win_rows = 24;
+static int fg_last;
+static char fg_name[32];
+static long long fg_next;
+static struct {
+    pid_t sid;
+    long long at;
+} reaps[32];
+
+static void end_session(int report)
+{
+    if (shell_pid <= 0)
+        return;
+    signal_session(shell_pid, SIGHUP);
+    signal_session(shell_pid, SIGCONT);
+    for (unsigned i = 0; i < sizeof reaps / sizeof *reaps; i++)
+        if (!reaps[i].sid) {
+            reaps[i].sid = shell_pid;
+            reaps[i].at = now_ms() + HUP_GRACE_MS;
+            break;
+        }
+    close(sh_master);
+    sh_master = -1;
+    shell_pid = -1;
+    sh_input_len = 0;
+    if (report)
+        frame("CLTEXIT");
+}
+
+static void set_winsize(void)
+{
+    struct winsize w = {.ws_row = win_rows, .ws_col = win_cols};
+    if (sh_master >= 0)
+        ioctl(sh_master, TIOCSWINSZ, &w);
+}
+
+static int start_shell(const char *dir)
+{
+    char cwd[4096];
+    int slave;
+    snprintf(cwd, sizeof cwd, "%s/%s", home, safe_name(dir) ? dir : "");
+    if ((sh_master = open_pty(&slave, 0)) < 0)
+        return -1;
+    set_winsize();
+    if (!test_mode) { /* the learner's own terminal (programs may reopen it by name) */
+        (void)!fchown(slave, LEARNER_UID, LEARNER_GID);
+        fchmod(slave, 0600);
+    }
+    pid_t pid = fork();
+    if (pid == 0) {
+        static char *learner_env[] = {
+            "HOME=/home/learner", "USER=learner", "LOGNAME=learner", "SHELL=/bin/sh",
+            "TERM=xterm", "PATH=/usr/local/bin:/usr/bin:/bin", NULL};
+        extern char **environ;
+        child_on_tty(slave);
+        become_learner();
+        if (chdir(cwd) && chdir(home))
+            _exit(126);
+        if (test_mode) {
+            setenv("HOME", home, 1);
+            setenv("TERM", "xterm", 1);
+        } else {
+            environ = learner_env;
+        }
+        execl("/bin/sh", "sh", "-l", (char *)NULL);
+        _exit(127);
+    }
+    close(slave);
+    if (pid < 0) {
+        close(sh_master);
+        sh_master = -1;
+        return -1;
+    }
+    shell_pid = pid;
+    sh_master_dead = sh_exited = 0;
+    sh_input_len = 0;
+    fg_last = 0;
+    fg_name[0] = 0;
+    fg_next = now_ms() + FG_POLL_MS;
+    return 0;
+}
+
+static void shell_flush_input(void)
+{
+    ssize_t w = write(sh_master, sh_input, sh_input_len);
+    if (w > 0) {
+        memmove(sh_input, sh_input + w, sh_input_len - w);
+        sh_input_len -= w;
+    }
+}
+
+static void shell_write(const char *p, size_t n)
+{
+    if (sh_master < 0 || sh_master_dead)
+        return;
+    if (n > sizeof sh_input - sh_input_len)
+        n = sizeof sh_input - sh_input_len; /* the program is not reading: drop */
+    memcpy(sh_input + sh_input_len, p, n);
+    sh_input_len += n;
+    shell_flush_input();
+}
+
+static void shell_read(void)
+{
+    unsigned char b[TOUT_CHUNK];
+    while (out_queued() < OUT_LIMIT) {
+        ssize_t n = read(sh_master, b, sizeof b);
+        if (n > 0) {
+            frame_b64("CLTOUT ", b, n);
+            continue;
+        }
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n == 0 || errno != EAGAIN)
+            sh_master_dead = 1; /* EIO: no process has the terminal open */
+        break;
+    }
+}
+
+/* CLFG: does a program other than the shell own the terminal? */
+static void check_foreground(void)
+{
+    pid_t pg = tcgetpgrp(sh_master);
+    int fg = pg > 0 && pg != shell_pid;
+    char name[32] = "";
+    if (fg) {
+        read_proc_file(pg, "comm", name, sizeof name);
+        for (char *c = name; *c; c++)
+            if (*c == '\n')
+                *c = 0;
+            else if (*c <= ' ' || *c == 0x7f)
+                *c = '?';
+        if (!name[0])
+            strcpy(name, "?");
+    }
+    if (fg != fg_last || strcmp(name, fg_name)) {
+        if (fg)
+            frame("CLFG 1 %s", name);
+        else
+            frame("CLFG 0");
+        fg_last = fg;
+        strcpy(fg_name, name);
+    }
+}
+
+/* ------------------------------------------------------------ watching */
+
+static int watch_wd = -1, watch_dir_fd = -1;
+static char watch_dir[130], watch_name[130];
+
+static void watch(const char *dir, const char *name)
+{
+    char path[4096];
+    if (watch_wd >= 0)
+        inotify_rm_watch(inotify_fd, watch_wd);
+    if (watch_dir_fd >= 0)
+        close(watch_dir_fd);
+    watch_wd = watch_dir_fd = -1;
+    if (!safe_name(dir) || !safe_name(name))
+        return;
+    snprintf(path, sizeof path, "%s/%s", home, dir);
+    watch_dir_fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (watch_dir_fd < 0)
+        return;
+    watch_wd = inotify_add_watch(inotify_fd, path,
+                                 IN_CLOSE_WRITE | IN_MOVED_TO | IN_ONLYDIR | IN_DONT_FOLLOW);
+    strcpy(watch_dir, dir);
+    strcpy(watch_name, name);
+}
+
+static void send_watched_file(void)
+{
+    static unsigned char b[MAX_FILE + 1];
+    char head[300];
+    struct stat st;
+    int fd = openat(watch_dir_fd, watch_name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0)
+        return;
+    if (fstat(fd, &st) || !S_ISREG(st.st_mode)) {
+        close(fd);
+        return;
+    }
+    size_t n = sizeof b; /* more than MAX_FILE: sent as "-" */
+    if (st.st_size <= MAX_FILE) {
+        ssize_t r;
+        n = 0;
+        while (n < sizeof b && ((r = read(fd, b + n, sizeof b - n)) > 0 || (r < 0 && errno == EINTR)))
+            if (r > 0)
+                n += r;
+    }
+    close(fd);
+    snprintf(head, sizeof head, "CLFILE %s %s ", watch_dir, watch_name);
+    if (n > MAX_FILE)
+        frame("%s-", head);
+    else
+        frame_b64(head, b, n);
+}
+
+static void read_inotify(void)
+{
+    char b[8192] __attribute__((aligned(__alignof__(struct inotify_event))));
+    int changed = 0;
+    ssize_t n;
+    while ((n = read(inotify_fd, b, sizeof b)) > 0)
+        for (char *p = b; p < b + n;) {
+            struct inotify_event *e = (struct inotify_event *)p;
+            if (e->wd == watch_wd && e->len && !strcmp(e->name, watch_name))
+                changed = 1;
+            p += sizeof *e + e->len;
+        }
+    if (changed && watch_dir_fd >= 0)
+        send_watched_file();
+}
+
+/* --------------------------------------------------------- jobs and PUT */
+
+static int job_on, job_master = -1, job_exited, job_eof, job_status;
+static pid_t job_pid = -1;
+static long long job_quiet_at;
+static size_t job_bytes;
+static char job_id[80];
+static pid_t put_pid = -1;
+static char put_id[80];
+
+static void finish_job(void)
+{
+    if (!(job_status == 254 && job_bytes == 0))
+        out_put("\n", 1);
+    frame("CLEND %s %d", job_id, job_status);
+    if (job_master >= 0)
+        close(job_master);
+    job_master = -1;
+    job_on = 0;
+    resume_learner();
+    frame("CLPAUSE 0");
+    sh_exit_at = now_ms(); /* a shell that ended meanwhile: read what it left */
+}
+
+static void start_job(const char *id, const char *limit)
+{
+    int slave = -1;
+    snprintf(job_id, sizeof job_id, "%s", id);
+    pause_learner();
+    frame("CLPAUSE 1");
+    frame("CLBEGIN %s", job_id);
+    job_on = 1;
+    job_bytes = 0;
+    job_exited = job_eof = 0;
+    job_master = open_pty(&slave, 1);
+    job_pid = job_master >= 0 ? fork() : -1;
+    if (job_pid == 0) {
+        child_on_tty(slave);
+        int null = open("/dev/null", O_RDONLY);
+        dup2(null, 0);
+        execl(run_job, "run-job", job_id, limit, (char *)NULL);
+        _exit(127);
+    }
+    if (slave >= 0)
+        close(slave);
+    if (job_pid < 0) {
+        job_status = 254;
+        finish_job();
+    }
+}
+
+static void job_read(void)
+{
+    char b[4096];
+    while (out_queued() < OUT_LIMIT) {
+        ssize_t n = read(job_master, b, sizeof b);
+        if (n > 0) {
+            out_put(b, n);
+            job_bytes += n;
+            job_quiet_at = now_ms();
+            continue;
+        }
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n == 0 || errno != EAGAIN)
+            job_eof = 1;
+        break;
+    }
+}
+
+static void start_put(const char *id, const char *dir)
+{
+    char path[4096];
+    snprintf(put_id, sizeof put_id, "%s", id);
+    snprintf(path, sizeof path, "%s/put-%s.tar", inbox, id);
+    int fd = safe_name(id) && safe_name(dir) ? open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC) : -1;
+    if (fd < 0) {
+        frame("CLPUT %s 254", put_id);
+        return;
+    }
+    unlink(path);
+    snprintf(path, sizeof path, "%s/%s", home, dir);
+    put_pid = fork();
+    if (put_pid == 0) {
+        int null = open("/dev/null", O_RDWR);
+        signal(SIGCHLD, SIG_DFL);
+        signal(SIGPIPE, SIG_DFL);
+        become_learner();
+        mkdir(path, 0755);
+        if (chdir(path))
+            _exit(254);
+        dup2(fd, 0);
+        dup2(null, 1);
+        dup2(null, 2);
+        execlp("tar", "tar", "-xf", "-", (char *)NULL);
+        _exit(127);
+    }
+    close(fd);
+    if (put_pid < 0)
+        frame("CLPUT %s 254", put_id);
+}
+
+static void reap_children(void)
+{
+    int st;
+    pid_t pid;
+    while ((pid = waitpid(-1, &st, WNOHANG)) > 0) {
+        int code = WIFEXITED(st) ? WEXITSTATUS(st) : 128 + WTERMSIG(st);
+        if (pid == job_pid) {
+            job_pid = -1;
+            job_exited = 1;
+            job_status = code;
+            job_quiet_at = now_ms();
+        } else if (pid == put_pid) {
+            put_pid = -1;
+            frame("CLPUT %s %d", put_id, code);
+        } else if (pid == shell_pid) {
+            sh_exited = 1;
+            sh_exit_at = now_ms();
+        }
+    }
+}
+
+/* ------------------------------------------------------------- commands */
+
+static char *queue[MAX_QUEUED];
+static int q_head, q_len;
+
+static void command(char *line)
+{
+    char *arg[4] = {0}, *save = NULL;
+    int n = 0;
+    for (char *t = strtok_r(line, " ", &save); t && n < 4; t = strtok_r(NULL, " ", &save))
+        arg[n++] = t;
+    if (!n)
+        return;
+    const char *a1 = arg[1] ? arg[1] : "", *a2 = arg[2] ? arg[2] : "";
+    if (!strcmp(arg[0], "PING")) {
+        frame("CLPONG %.64s", a1);
+    } else if (!strcmp(arg[0], "RUN")) {
+        start_job(a1, a2);
+    } else if (!strcmp(arg[0], "TOPEN")) {
+        end_session(0);
+        if (start_shell(a2) == 0)
+            frame("CLTOPEN %.64s", a1);
+        else
+            frame("CLTEXIT");
+    } else if (!strcmp(arg[0], "PUT")) {
+        start_put(a1, a2);
+    } else if (!strcmp(arg[0], "WATCH")) {
+        watch(a1, a2);
+    }
+}
+
+static int busy(void) { return job_on || put_pid > 0; }
+
+/* TIN and TSIZE act at once; the rest waits, in order, for a job or PUT. */
+static void console_line(char *line)
+{
+    if (!strncmp(line, "TIN ", 4)) {
+        long n = b64_decode(line + 4);
+        if (n > 0)
+            shell_write(line + 4, n);
+    } else if (!strncmp(line, "TSIZE ", 6)) {
+        int c, r;
+        if (sscanf(line + 6, "%d %d", &c, &r) == 2 && c > 0 && r > 0 && c < 10000 && r < 10000) {
+            win_cols = c;
+            win_rows = r;
+            set_winsize();
+        }
+    } else if (busy() || q_len) {
+        if (q_len < MAX_QUEUED && (queue[(q_head + q_len) % MAX_QUEUED] = strdup(line)))
+            q_len++;
+    } else {
+        command(line);
+    }
+}
+
+static void run_queue(void)
+{
+    while (q_len && !busy()) {
+        char *line = queue[q_head];
+        q_head = (q_head + 1) % MAX_QUEUED;
+        q_len--;
+        command(line);
+        free(line);
+    }
+}
+
+static char line[MAX_LINE + 1];
+static size_t line_len;
+static int line_skip;
+
+static void console_read(void)
+{
+    char b[16384];
+    ssize_t n = read(0, b, sizeof b);
+    if (n == 0 || (n < 0 && errno != EAGAIN && errno != EINTR))
+        exit(0);
+    for (ssize_t i = 0; i < n; i++) {
+        if (b[i] == '\n') {
+            if (line_len && line[line_len - 1] == '\r')
+                line_len--;
+            line[line_len] = 0;
+            if (!line_skip)
+                console_line(line);
+            line_len = 0;
+            line_skip = 0;
+        } else if (line_len < MAX_LINE) {
+            line[line_len++] = b[i];
+        } else {
+            line_skip = 1; /* too long to be a command: ignore it */
+        }
+    }
+}
+
+static void console_write(void)
+{
+    ssize_t n = write(1, out + out_off, out_queued());
+    if (n > 0)
+        out_off += n;
+    else if (n < 0 && errno != EAGAIN && errno != EINTR)
+        exit(1);
+}
+
+/* ------------------------------------------------------------- main loop */
+
+static void on_sigchld(int sig)
+{
+    int e = errno;
+    (void)sig;
+    (void)!write(sig_pipe[1], "", 1);
+    errno = e;
+}
+
+static int until(long long at, long long now, int timeout)
+{
+    long long d = at - now;
+    if (d < 0)
+        d = 0;
+    return timeout < 0 || d < timeout ? (int)d : timeout;
+}
+
+int main(int argc, char **argv)
+{
+    struct termios t;
+    struct sigaction sa;
+    if (argc > 1 && !strcmp(argv[1], "--test")) {
+        test_mode = 1;
+        home = getenv("CLMUX_HOME") ? getenv("CLMUX_HOME") : ".";
+        run_job = getenv("CLMUX_RUN_JOB") ? getenv("CLMUX_RUN_JOB") : "./run-job";
+        inbox = getenv("CLMUX_TMP") ? getenv("CLMUX_TMP") : "/tmp";
+    }
+    self_pid = getpid();
+    signal(SIGPIPE, SIG_IGN);
+    if (pipe2(sig_pipe, O_NONBLOCK | O_CLOEXEC))
+        return 1;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_handler = on_sigchld;
+    sa.sa_flags = SA_RESTART | SA_NOCLDSTOP;
+    sigaction(SIGCHLD, &sa, NULL);
+    inotify_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+
+    /* Raw input without echo; output processing (\n -> \r\n) as before. */
+    if (tcgetattr(0, &t) == 0) {
+        t.c_iflag &= ~(IGNBRK | BRKINT | PARMRK | ISTRIP | INLCR | IGNCR | ICRNL | IXON | IXOFF);
+        t.c_lflag &= ~(ECHO | ECHONL | ICANON | ISIG | IEXTEN);
+        t.c_cc[VMIN] = 1;
+        t.c_cc[VTIME] = 0;
+        tcsetattr(0, TCSANOW, &t);
+    }
+    set_nonblock(0);
+    set_nonblock(1);
+    frame("CLREADY");
+
+    for (;;) {
+        long long now = now_ms();
+        int timeout = -1;
+        struct pollfd p[6];
+        int np = 0, i_con = np++, i_out = -1, i_sig, i_ino = -1, i_sh = -1, i_job = -1;
+        int room = out_queued() < OUT_LIMIT;
+        p[i_con] = (struct pollfd){.fd = 0, .events = POLLIN};
+        if (out_queued())
+            p[i_out = np++] = (struct pollfd){.fd = 1, .events = POLLOUT};
+        p[i_sig = np++] = (struct pollfd){.fd = sig_pipe[0], .events = POLLIN};
+        if (!job_on && inotify_fd >= 0)
+            p[i_ino = np++] = (struct pollfd){.fd = inotify_fd, .events = POLLIN};
+        if (!job_on && sh_master >= 0 && !sh_master_dead && room)
+            p[i_sh = np++] = (struct pollfd){.fd = sh_master,
+                                             .events = POLLIN | (sh_input_len ? POLLOUT : 0)};
+        if (job_on && job_master >= 0 && !job_eof && room)
+            p[i_job = np++] = (struct pollfd){.fd = job_master, .events = POLLIN};
+
+        if (!job_on && sh_master >= 0)
+            timeout = until(sh_exited ? sh_exit_at + EXIT_DRAIN_MS : fg_next, now, timeout);
+        if (job_on && job_exited && room)
+            timeout = until(job_quiet_at + JOB_DRAIN_MS, now, timeout);
+        for (unsigned i = 0; i < sizeof reaps / sizeof *reaps; i++)
+            if (reaps[i].sid)
+                timeout = until(reaps[i].at, now, timeout);
+
+        if (poll(p, np, timeout) < 0 && errno != EINTR)
+            return 1;
+        now = now_ms();
+
+        if (p[i_sig].revents) {
+            char b[64];
+            while (read(sig_pipe[0], b, sizeof b) > 0) {
+            }
+            reap_children();
+        }
+        if (p[i_con].revents)
+            console_read();
+        if (i_ino >= 0 && p[i_ino].revents)
+            read_inotify();
+        if (i_sh >= 0 && sh_master >= 0) {
+            if (p[i_sh].revents & POLLOUT)
+                shell_flush_input();
+            if (p[i_sh].revents & (POLLIN | POLLHUP | POLLERR))
+                shell_read();
+        }
+        if (i_job >= 0 && job_master >= 0 && p[i_job].revents)
+            job_read();
+
+        if (job_on && job_exited &&
+            (job_eof || (now >= job_quiet_at + JOB_DRAIN_MS && out_queued() < OUT_LIMIT)))
+            finish_job();
+        if (!job_on && sh_master >= 0) {
+            if (sh_exited && (sh_master_dead || now >= sh_exit_at + EXIT_DRAIN_MS)) {
+                end_session(1);
+            } else if (!sh_exited && now >= fg_next) {
+                check_foreground();
+                fg_next = now + FG_POLL_MS;
+            }
+        }
+        for (unsigned i = 0; i < sizeof reaps / sizeof *reaps; i++)
+            if (reaps[i].sid && now >= reaps[i].at) {
+                signal_session(reaps[i].sid, SIGKILL);
+                reaps[i].sid = 0;
+            }
+        run_queue();
+        if (i_out >= 0 && p[i_out].revents)
+            console_write();
+    }
+}

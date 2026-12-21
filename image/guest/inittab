@@ -1,4 +1,4 @@
-# busybox init: set up the system, then run the agent on the console.
+# busybox init: set up the system, then run clmux on the console.
 ::sysinit:/etc/codeladder/rc
-hvc0::respawn:/etc/codeladder/agent
+hvc0::respawn:/etc/codeladder/clmux
 ::ctrlaltdel:/sbin/reboot
