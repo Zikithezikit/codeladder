@@ -424,11 +424,15 @@ programming:
   closed while the folder was written: that late `WATCH` would take the
   watch from the page now open. The text the guest's solution last had,
   as far as any page knows, is kept per machine, boot and exercise past
-  the page; a later visit starts from it. If the editor's text differs
-  from it (saved by another tab), the editor's text is written at once.
-  A change made in the guest meanwhile (vi on `../<slug>/...` from another
-  exercise's terminal) comes with the `CLFILE` that `WATCH` sends first,
-  and is handled like any other change. After a reboot the
+  the page; a later visit starts from it. A change made in the guest
+  meanwhile (vi on `../<slug>/...` from another exercise's terminal) comes
+  with the `CLFILE` that `WATCH` sends first, and is handled like any
+  other change. If the editor's text differs from the remembered one
+  (saved by another tab), the page waits for that first `CLFILE` before
+  writing: if the guest still has the remembered text, the editor's text
+  is written; if the guest's changed too, the editor's text is written
+  with the conflict notice; with no `CLFILE` within 2 s (no file), it is
+  written. After a reboot the
   terminal says "Linux was restarted: programs stopped and files made in
   the terminal are gone. Your solution was written back." An editor change
   is written to the guest 500 ms after typing stops. A `CLFILE` equal to a
@@ -437,9 +441,13 @@ programming:
   edit not yet written, in which case the editor's text is written back
   with a notice; a file over 200 000 bytes or not UTF-8 text leaves the
   editor alone, with a notice. When a change in the guest replaces the
-  editor's text, the page's live region says "<solution> was updated from
-  the terminal (Ctrl+Z in the editor undoes it)." (the replacement is one
-  undoable editor change). The first change in the guest per visit
+  editor's text, a dim note in the terminal and the page's live region say
+  "<solution> was updated from the terminal (Ctrl+Z in the editor undoes
+  it)." (⌘Z on a Mac; the replacement is one undoable editor change). The
+  terminal shows a note held while a program such as vi runs once, however
+  often it came. Shell output reaches the terminal only while its panel
+  opens or has its own shell, so the previous page's session cannot print
+  into it while the folder is written. The first change in the guest per visit
   calls `markUsed()` and prints the header's line once. Reset writes the
   stub to the guest at once.
 - Editor settings below the editor, kept in `localStorage` key
