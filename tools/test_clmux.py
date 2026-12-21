@@ -392,6 +392,79 @@ class TestFiles(ClmuxTest):
         (self.mux.home / "ex" / "a.c").write_bytes(b"late\n")
         self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(b"late\n")])
 
+    def test_a_file_half_written_in_a_new_folder_waits_for_its_close(self):
+        # The folder is made and its file opened and partly written before
+        # clmux watches the new folder (it is stopped meanwhile): sending
+        # the file then would send half of it (the page would take it for
+        # a change). It is sent when it is closed.
+        self.mux.send("WATCH ex a.c")
+        self.mux.send("PING 1")
+        self.mux.wait_frame("CLPONG", ["1"])
+        folder = self.mux.home / "ex"
+        os.kill(self.mux.proc.pid, signal.SIGSTOP)
+        try:
+            folder.mkdir()
+            f = open(folder / "a.c", "wb")
+            f.write(b"half")
+            f.flush()
+        finally:
+            os.kill(self.mux.proc.pid, signal.SIGCONT)
+        self.mux.send("PING 2")
+        self.mux.wait_frame("CLPONG", ["2"])
+        self.mux.settle(0.3)
+        self.assertEqual(self.mux.frames("CLFILE"), [])
+        f.write(b" and the rest\n")
+        f.close()
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(b"half and the rest\n")])
+        self.mux.settle(0.3)
+        self.assertEqual(len(self.mux.frames("CLFILE")), 1)
+
+    def test_a_file_written_before_the_new_folder_is_watched_is_sent(self):
+        # Written and closed between the folder's mkdir and clmux watching
+        # it: no inotify event comes for it, so clmux sends what it finds.
+        self.mux.send("WATCH ex a.c")
+        self.mux.send("PING 1")
+        self.mux.wait_frame("CLPONG", ["1"])
+        folder = self.mux.home / "ex"
+        os.kill(self.mux.proc.pid, signal.SIGSTOP)
+        try:
+            folder.mkdir()
+            (folder / "a.c").write_bytes(b"whole\n")
+        finally:
+            os.kill(self.mux.proc.pid, signal.SIGCONT)
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(b"whole\n")])
+
+    def test_a_folder_moved_in_is_sent_at_once(self):
+        self.mux.send("WATCH ex a.c")
+        self.mux.send("PING 1")
+        self.mux.wait_frame("CLPONG", ["1"])
+        made = self.mux.home / "made"
+        made.mkdir()
+        (made / "a.c").write_bytes(b"moved\n")
+        made.rename(self.mux.home / "ex")
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(b"moved\n")])
+
+    def test_a_put_into_a_removed_folder_reports_only_the_whole_file(self):
+        # rm -r ~/ex, then an edit in the editor: the page's PUT makes the
+        # folder again. Only the whole file comes back (its echo), never an
+        # empty or partial one, which the page would take for a change.
+        folder = self.mux.home / "ex"
+        folder.mkdir()
+        (folder / "a.c").write_bytes(b"one\n")
+        self.mux.send("WATCH ex a.c")
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(b"one\n")])
+        contents = [f"int v{i};\n".encode() * (4000 * (i + 1)) for i in range(4)]
+        for i, content in enumerate(contents):
+            shutil.rmtree(folder)
+            put_tar(self.mux.inbox, f"p{i}", {"b.h": b"x" * 100000, "a.c": content})
+            self.mux.send(f"PUT p{i} ex")
+            self.mux.wait_frame("CLPUT", [f"p{i}", "0"])
+            self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(content)])
+        self.mux.settle(0.3)
+        allowed = {b64(b"one\n")} | {b64(c) for c in contents}
+        for frame in self.mux.frames("CLFILE"):
+            self.assertIn(frame[2][2], allowed, base64.b64decode(frame[2][2])[:40])
+
     def test_a_lost_change_is_sent_after_an_overflow(self):
         # More inotify events than the kernel queues (fs.inotify.
         # max_queued_events) arrive while clmux is stopped: the change of

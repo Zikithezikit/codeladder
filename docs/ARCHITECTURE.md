@@ -166,7 +166,7 @@ names (letters, digits, `.`, `_`, `-`; not starting with `.`) under
 | `TIN <base64>` | bytes for the shell's terminal (typed keys, Ctrl-C as 0x03); lines up to 64 KiB |
 | `TSIZE <cols> <rows>` | the terminal's size (`TIOCSWINSZ`, so programs get SIGWINCH); kept for later sessions |
 | `PUT <id> <dir>` | unpack `/tmp/put-<id>.tar` (imported by the page) into `/home/learner/<dir>`, creating it, as `learner` (so everything is learner's), with the guest's time as the files' time (`tar -m`: the page's clock and the guest's differ, and `make` must not see files in the future); the tar is deleted |
-| `WATCH <dir> <name>` | send `/home/learner/<dir>/<name>` as it is now (`CLFILE`, nothing if there is no such file), then report its changes; one watch at a time, a new `WATCH` replaces it. The watch follows the folder: if it is moved away, removed, or made again (`mv`, `rm -r`, `cp -r`, a `PUT` after a restart), the folder of that name is watched again once it exists and the file is sent; after an inotify queue overflow the file is sent too |
+| `WATCH <dir> <name>` | send `/home/learner/<dir>/<name>` as it is now (`CLFILE`, nothing if there is no such file), then report its changes; one watch at a time, a new `WATCH` replaces it. The watch follows the folder: if it is moved away, removed, or made again (`mv`, `rm -r`, `cp -r`, a `PUT` after a restart), the folder of that name is watched again once it exists. A folder moved in, and an inotify queue overflow, send the file at once. A folder just made (`mkdir`, tar) is being filled: the file is sent when it is written and closed, or, if it was written before the watch was in place, at once only if no process has it open for writing (checked with a read lease, `F_SETLEASE`, held while it is read); otherwise its close brings it |
 
 | guest → page | meaning |
 |---|---|
@@ -177,7 +177,7 @@ names (letters, digits, `.`, `_`, `-`; not starting with `.`) under
 | `CLPAUSE 1`, `CLPAUSE 0` | before CLBEGIN: every `learner` process is stopped (SIGSTOP); after CLEND: they run again (SIGCONT) |
 | `CLTOUT <base64>` | output of the shell's terminal, at most 3072 bytes per frame |
 | `CLTOPEN <id>` | the session `TOPEN <id>` asked for is running (no program in the foreground) |
-| `CLTEXIT` | the shell ended by itself (`exit`, Ctrl-D) or could not start; the page offers a new one (`TOPEN`) |
+| `CLTEXIT` | the shell ended by itself (`exit`, Ctrl-D) or could not start; the page offers a new one (`TOPEN`). It names no session: while a `TOPEN` is pending the page ignores it (it is the end of the session being replaced, which may arrive just before clmux reads the `TOPEN`), and a new shell that could not start is caught by the page's time limit on `CLTOPEN` |
 | `CLPUT <id> <status>` | `PUT <id>` is done: 0 = unpacked; 254 = no such archive or a bad name; else tar's status |
 | `CLFILE <dir> <name> <base64>` | the watched file as `WATCH` found it, or after it was written and closed or a file was moved onto it: its whole content (empty payload: an empty file); `-` instead of the content if it is over 200 000 bytes. Writes by `PUT` are reported too. |
 | `CLFG 1 <name>`, `CLFG 0` | a program other than the shell (its process group leader's name, e.g. `vi`) is or is no longer in the terminal's foreground; polled every 500 ms, sent on change |
@@ -236,7 +236,8 @@ vm.generation                  // bumped by every boot and reboot (read-only)
 
 // The learner's terminal and files (clmux; see "The console protocol"):
 vm.onShellOutput = (bytes) => {};          // CLTOUT, decoded (Uint8Array)
-vm.onShellExit = () => {};                 // CLTEXIT, or clmux restarted under the shell
+vm.onShellExit = () => {};                 // CLTEXIT (none while a TOPEN is pending),
+                                           // or clmux restarted under the shell
 vm.onFileChanged = ({dir, name, data}) => {};  // CLFILE; data null: over 200 000 bytes
 vm.onForeground = ({busy, name}) => {};    // CLFG (name '' when not busy)
 vm.onPause = (paused) => {};               // CLPAUSE around every job
