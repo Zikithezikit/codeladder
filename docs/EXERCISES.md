@@ -143,7 +143,10 @@ output must be real: run the program on Linux and paste what it printed.
 The program must also compile in the browser's guest with its `gcc` (a
 wrapper for TinyCC, musl; `--guest` checks it), where the learner runs it
 on the Example step; console output in lessons is from a normal Linux and
-may differ slightly there (error wording, PIDs).>
+may differ slightly there (error wording, PIDs). Each `c name.c` name is
+used once per lesson: the build writes the block to `demo/name.c`. Every
+`$ ` line of a console block is one whole command (no continuation lines);
+the page runs it in the terminal when the learner clicks it.>
 
 ## <One more idea>       (optional: what the demo leads to, e.g. error paths)
 

@@ -173,7 +173,7 @@ test('install caches the shell and every exercise file, then takes over', async 
     units: [
       {
         exercises: [
-          { slug: 'a', files: { solution: 'a.c', header: 'a.h', test: 'test_a.c' }, extra_files: ['in.txt'] },
+          { slug: 'a', files: { solution: 'a.c', header: 'a.h', test: 'test_a.c' }, extra_files: ['in.txt'], demos: ['d.c'] },
           { slug: 'b', files: { solution: 'b.c', header: 'b.h', test: 'test_b.c' }, extra_files: [] },
         ],
       },
@@ -181,7 +181,7 @@ test('install caches the shell and every exercise file, then takes over', async 
   };
   const files = { '/': '<html>', '/app.js': 'js', '/exercises/index.json': JSON.stringify(index) };
   for (const ex of index.units[0].exercises) {
-    for (const f of ['README.html', ...Object.values(ex.files), ...ex.extra_files]) {
+    for (const f of ['README.html', ...Object.values(ex.files), ...ex.extra_files, ...(ex.demos ?? []).map((d) => `demo/${d}`)]) {
       files[`/exercises/${ex.slug}/${f}`] = `${ex.slug}/${f}`;
     }
   }
@@ -193,6 +193,7 @@ test('install caches the shell and every exercise file, then takes over', async 
   // Served offline from the cache afterwards.
   const res = await dispatchFetch(sw, '/exercises/a/in.txt');
   assert.equal(await res.response.text(), 'a/in.txt');
+  assert.equal(await (await dispatchFetch(sw, '/exercises/a/demo/d.c')).response.text(), 'a/demo/d.c');
 });
 
 test('install still succeeds when the network fails', async () => {

@@ -18,11 +18,13 @@ import {
   createTar,
   decodeCString,
   downloadReadme,
+  extractDemos,
   extractTests,
   gzipDeterministic,
   makefileFor,
   perTestSeconds,
   renderMarkdown,
+  splitLesson,
   thirdPartyLicenses,
   writeExercises,
 } from '../tools/build.mjs';
@@ -132,6 +134,89 @@ describe('markdown', () => {
   });
 });
 
+const LESSON = `# Title
+
+Hook line.
+
+## In this lesson
+
+- a thing
+
+\`\`\`console
+$ echo '## Demo: not a heading'
+\`\`\`
+
+## Idea
+
+Learn text.
+
+## Demo: x
+
+Example text.
+
+\`\`\`c x.c
+int main(void) { return 0; }
+\`\`\`
+
+## After the demo
+
+Still the example.
+
+## Your turn
+
+Exercise text.
+
+## Summary
+
+Done.
+`;
+
+describe('lesson steps and demos', () => {
+  test('splitLesson puts each heading range in its step', () => {
+    const { head, learn, example, exercise } = splitLesson(LESSON);
+    assert.equal(head, '# Title\n\nHook line.\n\n');
+    assert.match(learn, /^## In this lesson\n/);
+    assert.match(learn, /## Idea\n\nLearn text\.\n\n$/);
+    assert.match(learn, /echo '## Demo: not a heading'/);
+    assert.doesNotMatch(learn, /## Demo: x/);
+    assert.match(example, /^## Demo: x\n/);
+    assert.match(example, /## After the demo\n\nStill the example\.\n\n$/);
+    assert.doesNotMatch(example, /Your turn/);
+    assert.match(exercise, /^## Your turn\n/);
+    assert.match(exercise, /## Summary\n\nDone\.\n$/);
+    assert.equal(head + learn + example + exercise, LESSON);
+  });
+
+  test('splitLesson leaves a missing section empty', () => {
+    const noDemo = splitLesson('# T\n\n## A\n\ntext\n\n## Your turn\n\ngo\n');
+    assert.equal(noDemo.example, '');
+    assert.match(noDemo.learn, /## A/);
+    assert.match(noDemo.exercise, /^## Your turn/);
+    assert.deepEqual(splitLesson('# T\n\nhook\n'), { head: '# T\n\nhook\n', learn: '', example: '', exercise: '' });
+  });
+
+  test('extractDemos finds every c name.c block', () => {
+    const md = `${LESSON}\n\`\`\`c second.c\n#include <stdio.h>\n\`\`\`\n\n\`\`\`c\nno_name();\n\`\`\`\n\n\`\`\`console\n$ ./x\n\`\`\`\n`;
+    assert.deepEqual(extractDemos(md), [
+      { name: 'x.c', source: 'int main(void) { return 0; }\n' },
+      { name: 'second.c', source: '#include <stdio.h>\n' },
+    ]);
+    assert.deepEqual(extractDemos('# T\n'), []);
+  });
+
+  test('extractDemos fails on a repeated name or a name that is not a plain file name', () => {
+    assert.throws(() => extractDemos('```c a.c\nx\n```\n\n```c a.c\ny\n```\n'), /a\.c.*twice/);
+    assert.throws(() => extractDemos('```c ../a.c\nx\n```\n'), /plain file name/);
+  });
+
+  test('a lesson with a repeated demo name fails the build', () => {
+    const root = fixtureRoot();
+    const file = path.join(root, 'exercises', 'copy-file', 'README.md');
+    fs.appendFileSync(file, '\n```c upper.c\nint x;\n```\n');
+    assert.throws(() => collectExercises(root, { allowMissing: true }), /exercises\/copy-file.*upper\.c.*twice/s);
+  });
+});
+
 describe('exercise collection', () => {
   test('a listed exercise without a folder is skipped with a warning (tolerant mode)', () => {
     const { index, exercises, warnings } = collectExercises(fixtureRoot(), { allowMissing: true });
@@ -141,7 +226,7 @@ describe('exercise collection', () => {
     assert.deepEqual(index.units.map((u) => [u.id, u.exercises.map((e) => e.slug)]), [['file-io', ['copy-file']], ['later', []]]);
     const meta = index.units[0].exercises[0];
     assert.deepEqual(Object.keys(meta).sort(), [
-      'concepts', 'difficulty', 'extra_files', 'files', 'slug', 'syscalls', 'tests', 'timeout_seconds', 'title', 'unit',
+      'concepts', 'demos', 'difficulty', 'extra_files', 'files', 'slug', 'syscalls', 'tests', 'timeout_seconds', 'title', 'unit',
     ]);
     assert.deepEqual(meta.files, { solution: 'copy_file.c', header: 'copy_file.h', test: 'test_copy_file.c' });
     const fixtureTests = fs.readFileSync(path.join(ROOT, 'exercises', 'copy-file', 'test_copy_file.c'), 'utf8');
@@ -301,9 +386,32 @@ describe('downloads', () => {
 
   test('exercise folder: README.md, README.html, stub, header, tests, never .meta', () => {
     const dir = path.join(out, 'exercises', 'copy-file');
-    assert.deepEqual(fs.readdirSync(dir).sort(), ['README.html', 'README.md', 'copy_file.c', 'copy_file.h', 'test_copy_file.c']);
+    assert.deepEqual(fs.readdirSync(dir).sort(), ['README.html', 'README.md', 'copy_file.c', 'copy_file.h', 'demo', 'test_copy_file.c']);
     const index = JSON.parse(fs.readFileSync(path.join(out, 'exercises', 'index.json'), 'utf8'));
     assert.equal(index.units[0].exercises[0].slug, 'copy-file');
+  });
+
+  test('index.json lists demos, and each is written to demo/ as in the README', () => {
+    const index = JSON.parse(fs.readFileSync(path.join(out, 'exercises', 'index.json'), 'utf8'));
+    assert.deepEqual(index.units[0].exercises[0].demos, ['upper.c']);
+    const readme = fs.readFileSync(path.join(ROOT, 'exercises', 'copy-file', 'README.md'), 'utf8');
+    const [demo] = extractDemos(readme);
+    assert.equal(demo.name, 'upper.c');
+    assert.equal(fs.readFileSync(path.join(out, 'exercises', 'copy-file', 'demo', 'upper.c'), 'utf8'), demo.source);
+    assert.ok(readme.includes(demo.source));
+    assert.match(demo.source, /^\/\* upper\.c: copy stdin to stdout/);
+  });
+
+  test('README.html has the four step sections in order', () => {
+    const html = fs.readFileSync(path.join(out, 'exercises', 'copy-file', 'README.html'), 'utf8');
+    const steps = [...html.matchAll(/<section data-step="(\w+)">/g)].map((m) => m[1]);
+    assert.deepEqual(steps, ['head', 'learn', 'example', 'exercise']);
+    assert.equal((html.match(/<\/section>/g) ?? []).length, 4);
+    const at = (needle) => html.indexOf(needle);
+    assert.ok(at('<h1>Copy a File</h1>') < at('data-step="learn"'));
+    assert.ok(at('data-step="learn"') < at('Opening both files') && at('Partial writes') < at('data-step="example"'));
+    assert.ok(at('data-step="example"') < at('Demo: an uppercase filter') && at('Cleaning up after an error') < at('data-step="exercise"'));
+    assert.ok(at('data-step="exercise"') < at('Your turn'));
   });
 });
 

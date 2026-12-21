@@ -152,14 +152,18 @@ export function renderFlow(source) {
   return `<figure class="flow-diagram flow-fit-${fit}">${html.join('')}</figure>\n`;
 }
 
-/** ```console block -> HTML: `$ ` lines are commands, the rest is output. */
+/**
+ * ```console block -> HTML: `$ ` lines are commands, the rest is output.
+ * Each command carries its text in data-command: the page runs it in the
+ * terminal when it is clicked. Every `$ ` line is one whole command.
+ */
 export function renderConsole(source) {
   const body = source
     .replace(/\n$/, '')
     .split('\n')
     .map((line) =>
       line.startsWith('$ ')
-        ? `<span class="console-prompt" aria-hidden="true">$ </span><span class="console-command">${escapeHtml(line.slice(2))}</span>`
+        ? `<span class="console-prompt" aria-hidden="true">$ </span><span class="console-command" data-command="${escapeHtml(line.slice(2))}">${escapeHtml(line.slice(2))}</span>`
         : `<span class="console-output">${escapeHtml(line)}</span>`,
     )
     .join('\n');

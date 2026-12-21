@@ -90,7 +90,12 @@ function exerciseFiles(index) {
   const out = [];
   for (const unit of index?.units ?? []) {
     for (const ex of unit.exercises ?? []) {
-      const names = ['README.html', ...Object.values(ex.files ?? {}), ...(ex.extra_files ?? [])];
+      const names = [
+        'README.html',
+        ...Object.values(ex.files ?? {}),
+        ...(ex.extra_files ?? []),
+        ...(ex.demos ?? []).map((name) => `demo/${name}`),
+      ];
       for (const name of names) if (typeof name === 'string') out.push(`/exercises/${ex.slug}/${name}`);
     }
   }

@@ -23,7 +23,8 @@
 //                                     clangd.js, clangd.wasm.gz, headers.json.gz, licenses
 //   dist/harness/ladder.h
 //   dist/exercises/index.json         track, units, exercise metadata, test lists
-//   dist/exercises/<slug>/            README.md, README.html, stub, header, tests, extra files
+//   dist/exercises/<slug>/            README.md, README.html (four <section data-step>), stub, header,
+//                                     tests, extra files, demo/<name> (each ```c name.c block)
 //   dist/dl/<slug>.tar.gz             deterministic download for `make test`
 //   dist/THIRD_PARTY_LICENSES.txt     license texts of the npm packages in the bundles
 //   everything in public/ (_headers, favicon.svg, ...)
@@ -205,6 +206,74 @@ export function renderMarkdown(markdown) {
   return marked.parse(markdown);
 }
 
+/**
+ * Split a lesson into the markdown of its steps. `head` is the title and the
+ * hook (everything before the first `##` heading); Learn runs from there to
+ * the first `## Demo` heading, Example to `## Your turn`, Exercise to the end.
+ * A part whose heading is missing is empty. Headings inside code fences do
+ * not count, and head + learn + example + exercise is the original text.
+ */
+export function splitLesson(markdown) {
+  const lines = markdown.split('\n');
+  let fence = null;
+  let first = -1;
+  let demo = -1;
+  let turn = -1;
+  lines.forEach((line, i) => {
+    const f = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (fence) {
+      if (f && f[1][0] === fence[0] && f[1].length >= fence.length && /^\s*$/.test(line.slice(f[0].length))) fence = null;
+      return;
+    }
+    if (f) {
+      fence = f[1];
+      return;
+    }
+    if (!/^##(?!#)/.test(line)) return;
+    if (first < 0) first = i;
+    if (demo < 0 && /^## Demo(?![\p{L}\p{N}])/u.test(line)) demo = i;
+    if (turn < 0 && /^## Your turn\s*$/.test(line)) turn = i;
+  });
+  // The headings count in order: Demo, then Your turn. A missing one leaves
+  // its step empty and the step before it runs on.
+  const end = lines.length;
+  const exerciseAt = turn >= 0 ? turn : end;
+  const exampleAt = demo >= 0 && demo < exerciseAt ? demo : exerciseAt;
+  const learnAt = first >= 0 ? Math.min(first, exampleAt) : exampleAt;
+  const part = (from, to) => (from >= to ? '' : lines.slice(from, to).join('\n') + (to < end ? '\n' : ''));
+  return {
+    head: part(0, learnAt),
+    learn: part(learnAt, exampleAt),
+    example: part(exampleAt, exerciseAt),
+    exercise: part(exerciseAt, end),
+  };
+}
+
+/** The lesson as HTML: one <section data-step> per step, in order. */
+export function renderLesson(markdown) {
+  const parts = splitLesson(markdown);
+  return ['head', 'learn', 'example', 'exercise']
+    .map((step) => `<section data-step="${step}">\n${renderMarkdown(parts[step])}</section>\n`)
+    .join('');
+}
+
+/**
+ * The demo programs of a lesson: every ```c name.c block, in README order,
+ * as {name, source}. Throws on a name used twice or not a plain file name.
+ */
+export function extractDemos(markdown) {
+  const demos = [];
+  marked.walkTokens(marked.lexer(markdown), (token) => {
+    if (token.type !== 'code') return;
+    const [language = '', name] = (token.lang || '').trim().split(/\s+/);
+    if (language.toLowerCase() !== 'c' || !name) return;
+    if (!FILE_RE.test(name)) throw new Error(`demo "${name}" must be a plain file name`);
+    if (demos.some((d) => d.name === name)) throw new Error(`demo ${name} is used twice`);
+    demos.push({ name, source: `${token.text}\n` });
+  });
+  return demos;
+}
+
 // ---------------------------------------------------------------------------
 // Exercises
 
@@ -313,10 +382,19 @@ export function loadExercise(root, slug, unitId) {
     ids.add(t.id);
   }
 
+  const readme = fs.readFileSync(path.join(dir, 'README.md'), 'utf8');
+  let demos;
+  try {
+    demos = extractDemos(readme);
+  } catch (err) {
+    throw new BuildError(`exercises/${slug}/README.md: ${err.message}`);
+  }
+
   return {
     slug,
     dir,
-    readme: fs.readFileSync(path.join(dir, 'README.md'), 'utf8'),
+    readme,
+    demos,
     meta: {
       slug,
       title: config.title.trim(),
@@ -327,6 +405,7 @@ export function loadExercise(root, slug, unitId) {
       files: { solution: files.solution, header: files.header, test: files.test },
       timeout_seconds: timeout,
       extra_files: extra.map((rel) => path.basename(rel)),
+      demos: demos.map((d) => d.name),
       tests,
     },
     // [served name, source path] for every file students may see.
@@ -570,7 +649,9 @@ export function writeExercises(root, outDir, options = {}) {
     const dir = path.join(exOut, ex.slug);
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'README.md'), ex.readme);
-    fs.writeFileSync(path.join(dir, 'README.html'), renderMarkdown(ex.readme));
+    fs.writeFileSync(path.join(dir, 'README.html'), renderLesson(ex.readme));
+    if (ex.demos.length) fs.mkdirSync(path.join(dir, 'demo'));
+    for (const { name, source } of ex.demos) fs.writeFileSync(path.join(dir, 'demo', name), source);
     for (const [name, src] of ex.sources) fs.copyFileSync(src, path.join(dir, name));
     fs.writeFileSync(path.join(dlOut, `${ex.slug}.tar.gz`), buildTarball(ex, harness, options.siteUrl));
   }

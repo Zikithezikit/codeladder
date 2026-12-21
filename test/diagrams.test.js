@@ -52,11 +52,19 @@ describe('flow diagrams', () => {
 describe('lesson markdown', () => {
   test('console sessions, named programs and escaping', () => {
     const html = renderConsole('$ ./a <x>\nout\n');
-    assert.match(html, /<span class="console-command">\.\/a &lt;x&gt;<\/span>\n<span class="console-output">out<\/span>/);
+    assert.match(html, /<span class="console-command" data-command="\.\/a &lt;x&gt;">\.\/a &lt;x&gt;<\/span>\n<span class="console-output">out<\/span>/);
     const md = renderMarkdown('```c demo.c\nint main(void) { return 0; }\n```\n\n```call\nf(<b>)\n<b>: x\n```\n');
     assert.match(md, /<figure class="code-file"><figcaption>demo.c<\/figcaption><pre class="code-block"><code class="language-c">/);
     assert.match(md, /&lt;b&gt;/);
     assert.doesNotMatch(md, /<b>/);
+  });
+
+  test('console commands carry data-command, escaped, after the prompt only', () => {
+    const html = renderConsole('$ echo "a & b" > \'f\'\nplain $ output\n$ ls | wc -l\n');
+    assert.match(html, /<span class="console-command" data-command="echo &quot;a &amp; b&quot; &gt; &#39;f&#39;">echo &quot;a &amp; b&quot; &gt; &#39;f&#39;<\/span>/);
+    assert.match(html, /data-command="ls \| wc -l"/);
+    assert.equal((html.match(/data-command=/g) ?? []).length, 2);
+    assert.match(html, /<span class="console-output">plain \$ output<\/span>/);
   });
 
   test('lesson links point at the site in the download', () => {
