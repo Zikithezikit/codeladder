@@ -31,6 +31,16 @@ export function leaveQuestion(fg) {
   return `${fg.name || 'A program'} is still running in the terminal; leave anyway?`;
 }
 
+/**
+ * The click-to-run `$ ` buttons: a foreground program such as vi would take
+ * the keystrokes as its own input, so they wait until it ends.
+ */
+export function runButtonState({ vmStatus, busy, name }) {
+  if (vmStatus === 'unavailable') return { disabled: true, title: '' };
+  if (busy) return { disabled: true, title: `${name || 'A program'} is running in the terminal: quit it to use this button` };
+  return { disabled: false, title: '' };
+}
+
 /** Whether leaving the page should ask first: once the terminal has been used. */
 export function beforeUnloadNeeded(state) {
   return Boolean(state?.used);

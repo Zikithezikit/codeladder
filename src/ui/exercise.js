@@ -15,9 +15,10 @@ import { VM_UNAVAILABLE_TEXT, downloadUrl, localCommand, summaryText } from './f
 import { difficultyBadge } from './home.js';
 import { renderResults } from './results.js';
 import { createShellPanel } from './shell.js';
-import { HEADER_NOTE, RESTARTED_NOTE, leaveQuestion } from './shell-text.js';
+import { HEADER_NOTE, RESTARTED_NOTE, leaveQuestion, runButtonState } from './shell-text.js';
 import { STEPS, isStep, rememberStep } from './steps.js';
 import { createFileSync, ensureFolder } from './sync.js';
+import { transcriptFor } from './transcript.js';
 import { vmChip } from './vm.js';
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -470,6 +471,8 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
       progress.recordRun(slug, result.status === 'passed');
     }
     showResults(result, findings);
+    // Nothing is printed while a program (vi) holds the terminal.
+    shell.printTranscript(transcriptFor(result, ex));
     const diagnostics = (result.compile?.diagnostics ?? [])
       .filter((d) => String(d.file ?? '').split('/').pop() === solution)
       .map((d) => ({ line: d.line, severity: d.severity, message: d.message }));
@@ -512,11 +515,18 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
       runCommandButtons.push(button);
     }
   }
-  const renderRunButtons = ({ status }) => {
-    for (const button of runCommandButtons) button.disabled = status === 'unavailable';
+  // A foreground program such as vi would take the click's keystrokes as input.
+  const renderRunButtons = () => {
+    const { disabled, title } = runButtonState({ vmStatus: ctx.vm.state().status, ...shell.foreground() });
+    for (const button of runCommandButtons) {
+      button.disabled = disabled;
+      button.title = title;
+    }
   };
-  const unsubscribeRunButtons = ctx.vm.subscribe(renderRunButtons);
-  renderRunButtons(ctx.vm.state());
+  // The panel hears these first, so shell.foreground() is up to date here.
+  const unsubscribeRunButtons = [ctx.vm.subscribe(renderRunButtons),
+    ...['foreground', 'shellExit', 'rebooted'].map((event) => ctx.vm.on(event, renderRunButtons))];
+  renderRunButtons();
 
   // Linux boots and the folder is written while the learner reads Learn.
   shell.open();
@@ -566,7 +576,7 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
     disposed = true;
     clearTimeout(lintTimer);
     document.removeEventListener('keydown', onKey);
-    unsubscribeRunButtons();
+    for (const off of unsubscribeRunButtons) off();
     unsubscribeProgress();
     unsubscribeSettings();
     unsubscribeServer();
