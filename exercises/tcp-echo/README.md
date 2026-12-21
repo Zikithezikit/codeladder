@@ -174,7 +174,7 @@ int main(int argc, char *argv[]) {
 5. `accept` hands the server a new socket, `conn`, and fills `peer` with the client's address. Its port is one the kernel gave the client.
 6. The server sends a greeting on `conn` and closes it. The client's `recv` still gets the bytes: they were already on their way.
 
-Compile it, run it, and look at the port it used with `ss`, which lists sockets. Then run it on the same port again, and once on port `80`:
+Compile it, run it, and look at the port it used with `netstat -tan`, which lists TCP sockets with numeric addresses (`2>/dev/null` drops its warning that this Linux has no IPv6). Then run it on the same port again, and once on port `80`:
 
 ```console
 $ gcc -Wall -Wextra -o greet greet.c

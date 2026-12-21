@@ -118,8 +118,10 @@ CLEND unchanged. run-job unpacks the tar into a fresh `/work/job`, runs
 `sh ./run.sh` as `student`, kills what the job left behind and exits with
 run.sh's status. clmux sends CLEND once nothing holds the job's terminal
 any more, or 1 s after run-job exited (not counting time the console was
-still taking queued output): a process that escaped the cleanup cannot
-hold CLEND back, and its terminal is closed under it. `<status>` is
+still taking queued output), or once it has read 128 KiB from the job's
+terminal since run-job exited (more than the terminal can hold): a
+process that escaped the cleanup cannot hold CLEND back, however fast it
+writes, and its terminal is closed under it. `<status>` is
 run.sh's exit status; 137 means the job's time limit killed it (the page
 then reports a timeout), and 254 means `/tmp/job-<id>.tar` was missing or
 could not be unpacked (run.sh never ran; the CLBEGIN and CLEND lines

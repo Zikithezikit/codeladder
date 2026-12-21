@@ -89,6 +89,10 @@ class Mux:
         self.pending = b""
         self.items: list[tuple] = []
         self.shell = b""
+        # The page reads the console as fast as it can; a test can slow
+        # it down to bytes per read and a pause after each read.
+        self.read_size = 1 << 16
+        self.read_pause = 0.0
 
     # ---------------------------------------------------------- sending
     def send(self, line: str) -> None:
@@ -106,13 +110,15 @@ class Mux:
         if not r:
             return
         try:
-            chunk = os.read(self.fd, 1 << 16)
+            chunk = os.read(self.fd, self.read_size)
         except OSError:
             chunk = b""
         if not chunk:
             raise AssertionError("clmux exited:\n" + self.stderr())
         self.raw += chunk
         self._parse(chunk)
+        if self.read_pause:
+            time.sleep(self.read_pause)
 
     def _parse(self, chunk: bytes) -> None:
         buf = self.pending + chunk
@@ -550,6 +556,43 @@ class TestJobLeftover(ClmuxTest):
         self.assertEqual(after, [("F", "CLPAUSE", ["0"])])
         self.mux.send("PING 3")
         self.mux.wait_frame("CLPONG", ["3"])
+
+
+FLOOD_JOB = """#!/bin/sh
+sh -c 'trap "" HUP; while :; do yes; sleep 0.01; done' &
+echo "$!" > "$CLMUX_HOME/leftover"
+sleep 0.3
+exit 5
+"""
+
+
+class TestJobLeftoverFlood(ClmuxTest):
+    run_job = FLOOD_JOB
+
+    def check_clend_is_prompt(self, limit: float) -> None:
+        # The leftover writer fills the queue as fast as the console
+        # empties it: the drain still ends, with CLEND, about a second
+        # after run-job exits plus what the console needs for the queue.
+        self.mux.send("RUN 9 5")
+        self.mux.wait_frame("CLBEGIN", ["9"])
+        started = time.time()
+        end = self.mux.wait_frame("CLEND", ["9", "5"], timeout=limit + 10)
+        self.assertLess(time.time() - started, limit)
+        self.mux.read_size, self.mux.read_pause = 1 << 16, 0.0
+        self.mux.wait_frame("CLPAUSE", ["0"])
+        self.mux.settle(0.6)
+        after = self.mux.items[self.mux.items.index(end) + 1:]
+        self.assertEqual(after, [("F", "CLPAUSE", ["0"])])
+        self.mux.send("PING 3")
+        self.mux.wait_frame("CLPONG", ["3"])
+
+    def test_a_fast_console(self):
+        self.check_clend_is_prompt(2.5)
+
+    def test_a_slow_console(self):
+        # About 400 KB/s: the full queue alone takes 0.65 s to go out.
+        self.mux.read_size, self.mux.read_pause = 4096, 0.01
+        self.check_clend_is_prompt(3.5)
 
 
 BIG_JOB = """#!/bin/sh

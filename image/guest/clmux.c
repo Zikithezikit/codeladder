@@ -45,6 +45,8 @@
 #define HUP_GRACE_MS 1000      /* SIGHUP, then SIGKILL this much later */
 #define EXIT_DRAIN_MS 200      /* shell output still read after it exits */
 #define JOB_DRAIN_MS 1000      /* job output still read after run-job exits */
+#define JOB_DRAIN_BYTES (128 * 1024) /* and at most this much of it: more than
+                                      * the job's terminal can hold */
 
 static int test_mode;
 static const char *home = "/home/learner";
@@ -579,7 +581,7 @@ static void read_inotify(void)
 static int job_on, job_master = -1, job_exited, job_eof, job_status;
 static pid_t job_pid = -1;
 static long long job_end_at; /* CLEND at the latest (once run-job exited) */
-static size_t job_bytes;
+static size_t job_bytes, job_exit_bytes; /* read in all, read when run-job exited */
 static char job_id[80];
 static pid_t put_pid = -1;
 static char put_id[80];
@@ -686,6 +688,7 @@ static void reap_children(void)
             job_exited = 1;
             job_status = code;
             job_end_at = now_ms() + JOB_DRAIN_MS;
+            job_exit_bytes = job_bytes;
         } else if (pid == put_pid) {
             put_pid = -1;
             frame("CLPUT %s %d", put_id, code);
@@ -904,9 +907,11 @@ int main(int argc, char **argv)
             job_read();
 
         /* run-job killed what the job left behind; a writer that escaped
-         * (it still holds the job's terminal) gets JOB_DRAIN_MS, then the
-         * terminal is closed under it. */
-        if (job_on && job_exited && (job_eof || now >= job_end_at))
+         * (it still holds the job's terminal) gets JOB_DRAIN_MS, or less
+         * if it writes more than the terminal held when run-job exited,
+         * then the terminal is closed under it. */
+        if (job_on && job_exited &&
+            (job_eof || now >= job_end_at || job_bytes - job_exit_bytes >= JOB_DRAIN_BYTES))
             finish_job();
         if (!job_on && sh_master >= 0) {
             if (sh_exited && (sh_master_dead || now >= sh_exit_at + EXIT_DRAIN_MS)) {
