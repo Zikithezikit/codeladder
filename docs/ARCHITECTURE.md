@@ -329,6 +329,22 @@ programming:
   compile diagnostics with hints (click jumps to the line), mentor lint
   findings, fd-leak/zombie warnings with explanations, crash signals and
   timeouts explained.
+- Terminal panel (`src/ui/shell.js`, xterm.js and its fit addon, bundled;
+  xterm's stylesheet is part of `styles.css`): the clmux shell, as
+  `learner` in `/home/learner/<slug>`, opened once Linux is ready with the
+  panel's size (resizes follow). Every byte xterm.js sends goes to the
+  shell, including its answers to busybox's cursor-position query. The
+  header shows the status, the line "Files you make in the terminal live
+  only in this tab: ...", and Restart Linux (asks in a page dialog, then
+  reboots). After `exit` the panel offers a new shell on Enter; after any
+  reboot it says "Linux was restarted." and opens a new one. Notes and
+  transcripts go above the prompt only while no program owns the screen
+  (the shell redraws its line on a size change, so the panel sends one).
+  While a test job pauses the learner's programs a dim line says so. Once
+  the terminal was used (typed into, or a file changed in the guest),
+  leaving the page asks the browser to confirm. The controller
+  (`src/ui/vm.js`, `on(event, fn)`) passes the VM's shell and file events
+  to every listener.
 - Editor settings below the editor, kept in `localStorage` key
   `codeladder:editor` (`src/editor-settings.js`): "Vim keys"
   (`@replit/codemirror-vim`; `:w` runs the tests, `:format` formats,

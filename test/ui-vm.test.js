@@ -30,4 +30,26 @@ describe('VM controller', () => {
     ctrl.warmUp();
     assert.equal(ctrl.state().status, 'idle');
   });
+
+  test('shell events reach every listener, and stop after unsubscribing', () => {
+    const fake = { boot: () => Promise.resolve() };
+    const ctrl = createVmController({ createVM: () => fake });
+    const a = [];
+    const b = [];
+    const offA = ctrl.on('shellOutput', (bytes) => a.push(bytes));
+    ctrl.on('shellOutput', (bytes) => b.push(bytes));
+    const reboots = [];
+    ctrl.on('rebooted', () => reboots.push(1));
+    ctrl.vm();
+    fake.onShellOutput('x');
+    offA();
+    fake.onShellOutput('y');
+    fake.onRebooted();
+    assert.deepEqual(a, ['x']);
+    assert.deepEqual(b, ['x', 'y']);
+    assert.deepEqual(reboots, [1]);
+    for (const name of ['onShellExit', 'onFileChanged', 'onForeground', 'onPause']) {
+      assert.equal(typeof fake[name], 'function', name);
+    }
+  });
 });

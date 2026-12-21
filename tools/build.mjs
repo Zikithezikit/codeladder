@@ -829,7 +829,8 @@ export function thirdPartyLicenses(packages) {
 
 CodeLadder itself is MIT-licensed. Its scripts (app.js, vm-worker.js,
 lsp-worker.js) include the npm packages below, each under its own
-license, reproduced here. The Linux guest the site runs (linux/) lists its
+license, reproduced here; styles.css includes the stylesheet of
+@xterm/xterm. The Linux guest the site runs (linux/) lists its
 components, their licenses and their source in linux/SOURCES.md, with the
 license texts in linux/licenses/. The editor's C language server
 (clangd/) is LLVM's clangd, under the Apache License 2.0 with LLVM

@@ -56,6 +56,7 @@ export function renderAbout(root) {
         ', compiled to WebAssembly for the editor\'s C assistant: Apache-2.0 WITH LLVM-exception (',
         h('a', { href: 'clangd/SOURCES.md' }, 'clangd/SOURCES.md'), ')'),
       h('li', null, link('https://github.com/replit/codemirror-vim', 'codemirror-vim'), ' for vim keys: MIT'),
+      h('li', null, link('https://xtermjs.org/', 'xterm.js'), ' (with its fit addon) for the terminal: MIT'),
       h('li', null, link('https://marked.js.org/', 'marked'), ' (at build time): MIT'),
       h('li', null, 'CodeLadder itself: MIT')),
     h('p', { class: 'small' }, 'Where to get the source of every component of the Linux guest: ',

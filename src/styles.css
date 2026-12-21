@@ -1,6 +1,9 @@
 /* CodeLadder styles. Light and dark themes follow prefers-color-scheme;
    all colors are CSS variables so contrast can be checked in one place. */
 
+/* The terminal emulator's own rules (MIT, credited in THIRD_PARTY_LICENSES.txt). */
+@import "@xterm/xterm/css/xterm.css";
+
 :root {
   color-scheme: light dark;
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
@@ -1610,24 +1613,84 @@ kbd.shortcut {
   color: var(--fg);
 }
 
-.terminal {
-  margin-block-end: 1rem;
+/* The terminal panel (src/ui/shell.js). The screen is dark in both themes. */
+.shell {
+  margin-block: 1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.6rem 0.8rem 0.8rem;
 }
 
-.terminal-note {
-  margin-block: 0 0.4rem;
+.shell-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.8rem;
 }
 
-.terminal-output {
-  margin: 0;
-  block-size: 18rem;
-  overflow: auto;
-  white-space: pre-wrap;
-  word-break: break-all;
-  font-size: 0.8rem;
+.shell-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-weight: 600;
+}
+
+.shell-status {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.shell-restart {
+  margin-inline-start: auto;
+}
+
+.shell-note {
+  margin-block: 0.4rem;
+}
+
+.shell-screen {
+  block-size: 20rem;
   background: #0f1115;
-  color: #d7dae0;
-  border-color: #2a2f3a;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+/* The fit addon subtracts the terminal element's padding, not its parent's. */
+.shell-screen .xterm {
+  block-size: 100%;
+  padding: 0.4rem;
+}
+
+.shell-pause {
+  margin-block: 0.4rem 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.shell-dialog {
+  max-inline-size: min(32rem, calc(100vw - 2rem));
+  background: var(--surface);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1.2rem 1.4rem;
+}
+
+.shell-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.shell-dialog h2 {
+  font-size: 1.15rem;
+  margin-block: 0 0.6rem;
+}
+
+.shell-dialog-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  margin-block-start: 1rem;
 }
 
 .raw-output summary {

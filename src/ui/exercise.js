@@ -1,16 +1,16 @@
 // The exercise page: instructions beside the editor, the Linux VM status,
-// results, and the "Work locally" box.
+// results, the terminal, and the "Work locally" box.
 import { createEditor } from '../editor.js';
 import { getEditorSettings, onEditorSettings, setEditorSettings } from '../editor-settings.js';
 import { fileUri, languageServer, unsupportedReason } from '../lsp/client.js';
 import { runExercise } from '../runner/run.js';
-import { loadExercise, loadIndex, nextExercise } from './data.js';
+import { loadDemos, loadExercise, loadIndex, nextExercise } from './data.js';
 import { announce, h, icon } from './dom.js';
 import { runLint } from './feedback.js';
 import { VM_UNAVAILABLE_TEXT, downloadUrl, localCommand, summaryText } from './format.js';
 import { difficultyBadge } from './home.js';
 import { renderResults } from './results.js';
-import { createTerminal } from './terminal.js';
+import { createShellPanel } from './shell.js';
 import { vmChip } from './vm.js';
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -141,9 +141,16 @@ export async function renderExercise(root, slug, ctx) {
   }, icon('play'), runLabel, h('kbd', { class: 'shortcut' }, RUN_SHORTCUT));
   const resetButton = h('button', { type: 'button', class: 'button button-quiet' }, icon('reset'), 'Reset');
   const chip = vmChip(ctx.vm);
-  const terminal = createTerminal(ctx.vm);
+  // The terminal's folder, /home/learner/<slug>, holds the lesson's demos.
+  const shell = createShellPanel(ctx.vm, {
+    dir: slug,
+    prepare: async () => {
+      const demos = await loadDemos(ex);
+      if (Object.keys(demos).length) await ctx.vm.vm()?.putFiles(slug, demos);
+    },
+  });
   const nextSlot = h('span', { class: 'next-slot' });
-  const toolbar = h('div', { class: 'toolbar' }, runButton, resetButton, chip.el, terminal.toggle, nextSlot);
+  const toolbar = h('div', { class: 'toolbar' }, runButton, resetButton, chip.el, nextSlot);
 
   const resultsBody = h('div', { class: 'results-body' });
   const results = h('section', { class: 'results', 'aria-labelledby': 'results-title', 'aria-busy': 'false' },
@@ -183,9 +190,10 @@ export async function renderExercise(root, slug, ctx) {
   assistBox.addEventListener('change', () => setEditorSettings({ assist: assistBox.checked }));
 
   const workspace = h('section', { class: 'ex-workspace', 'aria-label': 'Editor and results' },
-    tabList, editorArea, settingsBar, toolbar, terminal.panel, results, keyboardNote);
+    tabList, editorArea, settingsBar, toolbar, results, shell.el, keyboardNote);
 
   root.replaceChildren(h('div', { class: 'ex-layout' }, description, workspace));
+  shell.open();
 
   // ---- editors ----
   let settings = getEditorSettings();
@@ -424,7 +432,7 @@ export async function renderExercise(root, slug, ctx) {
     unsubscribeServer();
     unsubscribeDisplay();
     chip.dispose();
-    terminal.dispose();
+    shell.dispose();
     progress.flush();
     for (const ed of editors.values()) ed.destroy();
   };

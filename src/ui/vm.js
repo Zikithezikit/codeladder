@@ -4,6 +4,8 @@ import { LinuxVM } from '../vm/client.js';
 import { h } from './dom.js';
 import { vmStatusText } from './format.js';
 
+const VM_EVENTS = ['shellOutput', 'shellExit', 'fileChanged', 'foreground', 'pause', 'rebooted'];
+
 /** Whether this browser can run the emulator (WebAssembly in a Web Worker). */
 export function browserCanRunVM(g = globalThis) {
   return typeof g.WebAssembly === 'object' && g.WebAssembly !== null && typeof g.Worker === 'function';
@@ -21,6 +23,7 @@ export function createVmController({ createVM, supported = createVM ? () => true
   let startedAt = 0;
   let readyAt = 0;
   const listeners = new Set();
+  const events = new Map(); // event name -> Set of listeners (see ctrl.on)
 
   const emit = () => {
     for (const fn of listeners) {
@@ -63,6 +66,17 @@ export function createVmController({ createVM, supported = createVM ? () => true
       loadedBytes = p?.loadedBytes ?? loadedBytes;
       emit();
     };
+    for (const event of VM_EVENTS) {
+      vm[`on${event[0].toUpperCase()}${event.slice(1)}`] = (arg) => {
+        for (const fn of events.get(event) ?? []) {
+          try {
+            fn(arg);
+          } catch (err) {
+            console.error(err);
+          }
+        }
+      };
+    }
     return vm;
   }
 
@@ -86,13 +100,15 @@ export function createVmController({ createVM, supported = createVM ? () => true
       listeners.add(fn);
       return () => listeners.delete(fn);
     },
-    /** Raw console, for the optional terminal view. */
-    terminal(onData) {
-      const machine = get();
-      return machine?.terminal ? machine.terminal(onData) : () => {};
-    },
-    bootLog() {
-      return Array.isArray(vm?.log) ? vm.log.join('') : '';
+    /**
+     * Listen to one of the VM's shell and file events: shellOutput,
+     * shellExit, fileChanged, foreground, pause, rebooted (the LinuxVM
+     * callbacks of the same names). Returns an unsubscribe function.
+     */
+    on(event, fn) {
+      if (!events.has(event)) events.set(event, new Set());
+      events.get(event).add(fn);
+      return () => events.get(event).delete(fn);
     },
   };
   return ctrl;

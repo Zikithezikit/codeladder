@@ -1,0 +1,344 @@
+// The terminal panel: xterm.js on the shell that clmux runs in the guest as
+// `learner`, in /home/learner/<dir>. See docs/ARCHITECTURE.md, "The console
+// protocol", and the spec's "When Linux restarts".
+//
+//   const panel = createShellPanel(vmCtrl, {dir: slug, onUsed, prepare});
+//   parent.append(panel.el);
+//   panel.open();
+//
+// prepare() (optional, async) runs before every new shell once Linux is
+// ready, so the folder can be written first.
+import { FitAddon } from '@xterm/addon-fit';
+import { Terminal } from '@xterm/xterm';
+
+import { h, icon } from './dom.js';
+import {
+  HEADER_NOTE,
+  RESTARTED_NOTE,
+  RESTART_CONFIRM,
+  RESTART_TITLE,
+  SHELL_ENDED,
+  beforeUnloadNeeded,
+  dimLines,
+  formatPauseNote,
+  isTerminalReply,
+  shellStatusText,
+} from './shell-text.js';
+
+export { beforeUnloadNeeded, formatPauseNote };
+
+const READY = new Set(['ready', 'busy']);
+const MONO = 'ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace';
+
+let nextId = 1;
+
+export function createShellPanel(vmCtrl, { dir, onUsed = () => {}, prepare = async () => {} }) {
+  // closed: no shell (not started yet, or Linux is restarting)
+  // opening: TOPEN sent; open: the shell runs; ended: waits for Enter
+  let shell = 'closed';
+  let opening = null;
+  let fg = { busy: false, name: '' };
+  let disposed = false;
+  const usage = { used: false };
+  const deferredNotes = [];  // notes held while a program owns the screen
+  const queuedCommands = []; // typeCommand before the shell runs
+  const waiters = new Set(); // cancel functions of whenReady()
+
+  // ---- DOM ----
+  const id = nextId++;
+  const status = h('span', { class: 'shell-status', role: 'status' });
+  const restartButton = h('button', { type: 'button', class: 'button button-small button-quiet shell-restart' },
+    icon('reset'), 'Restart Linux');
+  const screen = h('div', { class: 'shell-screen' });
+  const pauseLine = h('p', { class: 'shell-pause', role: 'status', hidden: true });
+  const confirmButton = h('button', { type: 'button', class: 'button button-primary' }, 'Restart Linux');
+  const cancelButton = h('button', { type: 'button', class: 'button' }, 'Cancel');
+  const dialog = h('dialog', { class: 'shell-dialog', 'aria-labelledby': `shell-restart-${id}` },
+    h('h2', { id: `shell-restart-${id}` }, RESTART_TITLE),
+    h('p', null, RESTART_CONFIRM),
+    h('div', { class: 'shell-dialog-buttons' }, cancelButton, confirmButton));
+  const el = h('section', { class: 'shell', 'aria-label': 'Linux terminal' },
+    h('header', { class: 'shell-header' },
+      h('span', { class: 'shell-title' }, icon('terminal'), 'Terminal'),
+      status,
+      restartButton),
+    h('p', { class: 'shell-note muted small' }, HEADER_NOTE),
+    screen,
+    pauseLine,
+    dialog);
+
+  // ---- terminal ----
+  const term = new Terminal({
+    fontFamily: MONO,
+    fontSize: 13,
+    scrollback: 5000,
+    theme: { background: '#0f1115', foreground: '#d7dae0', cursor: '#d7dae0' },
+  });
+  const fit = new FitAddon();
+  term.loadAddon(fit);
+
+  /** xterm.js measures its font when opened, so it opens once it is on the page. */
+  const fitToScreen = () => {
+    if (disposed || !screen.isConnected || !screen.clientWidth || !screen.clientHeight) return;
+    if (!term.element) term.open(screen);
+    fit.fit();
+  };
+  const resizeObserver = new ResizeObserver(fitToScreen);
+  resizeObserver.observe(screen);
+
+  const vm = () => vmCtrl.vm();
+  const shellRuns = () => shell === 'open' || shell === 'opening';
+
+  term.onData((data) => {
+    if (shell === 'ended') {
+      if (data.includes('\r')) open();
+      return;
+    }
+    if (!shellRuns()) return;
+    // xterm.js answers busybox's cursor-position query itself: forward it,
+    // but it is not the learner typing.
+    if (!isTerminalReply(data)) markUsed();
+    vm()?.shellInput(data);
+  });
+  term.onResize(({ cols, rows }) => {
+    if (shellRuns()) vm()?.resizeShell(cols, rows);
+  });
+
+  // ---- leaving the page once the terminal was used ----
+  const onBeforeUnload = (event) => {
+    if (!beforeUnloadNeeded(usage)) return;
+    event.preventDefault();
+    event.returnValue = ''; // older Safari and Firefox
+  };
+  function markUsed() {
+    if (usage.used || disposed) return;
+    usage.used = true;
+    window.addEventListener('beforeunload', onBeforeUnload);
+    onUsed();
+  }
+
+  // ---- writing into the terminal ----
+  /** Lines on a line of their own (after the output so far). */
+  const writeLines = (lines) => {
+    term.write('', () => {
+      if (!disposed) term.write((term.buffer.active.cursorX ? '\r\n' : '') + lines);
+    });
+  };
+
+  /**
+   * Lines above the shell's prompt: clear the prompt line, write them, and
+   * make the shell draw its prompt and half-typed line again (busybox line
+   * editing redraws on SIGWINCH, which only a real size change sends).
+   */
+  const aboveThePrompt = (lines) => {
+    if (shell !== 'open') {
+      writeLines(lines);
+      return;
+    }
+    term.write(`\r\x1b[2K${lines}`, () => {
+      const machine = vm();
+      if (disposed || shell !== 'open' || !machine) return;
+      const { cols, rows } = term;
+      machine.resizeShell(cols, rows > 2 ? rows - 1 : rows + 1);
+      machine.resizeShell(cols, rows);
+    });
+  };
+
+  function printNote(text) {
+    if (shell === 'open' && fg.busy) deferredNotes.push(text);
+    else aboveThePrompt(dimLines(text));
+  }
+
+  function printTranscript(text) {
+    if (!isIdle()) return false;
+    aboveThePrompt(dimLines(text));
+    return true;
+  }
+
+  const flushDeferred = () => {
+    if (!deferredNotes.length || (shell === 'open' && fg.busy)) return;
+    aboveThePrompt(dimLines(deferredNotes.splice(0).join('\n')));
+  };
+
+  function isIdle() {
+    return shell === 'open' && !fg.busy;
+  }
+
+  // ---- the shell's life ----
+  const setForeground = (next) => {
+    fg = { busy: Boolean(next?.busy), name: next?.busy ? String(next.name ?? '') : '' };
+    if (!fg.busy) flushDeferred();
+  };
+
+  const ended = () => {
+    shell = 'ended';
+    setForeground(null);
+    writeLines(dimLines(SHELL_ENDED));
+  };
+
+  /** Resolves when Linux is ready; rejects if it stops or cannot run. */
+  const whenReady = () => new Promise((resolve, reject) => {
+    const finish = (fn, arg) => {
+      unsubscribe();
+      waiters.delete(cancel);
+      fn(arg);
+    };
+    const check = ({ status: s }) => {
+      if (READY.has(s)) finish(resolve);
+      else if (s === 'crashed' || s === 'unavailable') finish(reject, new Error(`Linux is ${s}`));
+    };
+    const cancel = () => finish(reject, new Error('the panel was closed'));
+    const unsubscribe = vmCtrl.subscribe(check);
+    waiters.add(cancel);
+    check(vmCtrl.state());
+  });
+
+  async function start() {
+    const machine = vm();
+    if (!machine) return; // the header says Linux is not available
+    shell = 'closed';
+    try {
+      // A reboot while the folder is written loses it: write it again.
+      for (;;) {
+        vmCtrl.warmUp();
+        await whenReady();
+        const generation = machine.generation;
+        try {
+          await prepare();
+        } catch (err) {
+          console.warn('could not prepare the exercise folder', err);
+        }
+        if (disposed) return;
+        if (machine.generation === generation && READY.has(vmCtrl.state().status)) break;
+      }
+      fitToScreen();
+      shell = 'opening';
+      await machine.openShell(dir, { cols: term.cols, rows: term.rows });
+      if (disposed || shell !== 'opening') return;
+      shell = 'open';
+      if (queuedCommands.length) machine.shellInput(queuedCommands.splice(0).map((c) => `${c}\r`).join(''));
+    } catch {
+      if (disposed) return;
+      // Restarting: onRebooted opens the next shell.
+      const s = vmCtrl.state().status;
+      if (s === 'loading' || s === 'booting' || s === 'unavailable') shell = 'closed';
+      else ended();
+    }
+  }
+
+  /** Start a shell once Linux is ready (one at a time; later calls join it). */
+  function open() {
+    if (disposed) return Promise.resolve();
+    if (!opening) opening = start().finally(() => { opening = null; });
+    return opening;
+  }
+
+  function typeCommand(cmd) {
+    markUsed();
+    if (shell === 'open') {
+      vm()?.shellInput(`${cmd}\r`);
+    } else {
+      queuedCommands.push(cmd);
+      open();
+    }
+    term.focus();
+  }
+
+  // ---- Restart Linux ----
+  let answer = null;
+  confirmButton.addEventListener('click', () => dialog.close('restart'));
+  cancelButton.addEventListener('click', () => dialog.close(''));
+  dialog.addEventListener('close', () => {
+    const resolve = answer;
+    answer = null;
+    resolve?.(dialog.returnValue === 'restart');
+  });
+  const confirmRestart = () => new Promise((resolve) => {
+    if (typeof dialog.showModal !== 'function') {
+      resolve(window.confirm(`${RESTART_TITLE} ${RESTART_CONFIRM}`));
+      return;
+    }
+    answer = resolve;
+    dialog.returnValue = '';
+    dialog.showModal();
+    cancelButton.focus();
+  });
+
+  /** Ask in the page's dialog, then reboot; the new shell opens on onRebooted. */
+  async function restart() {
+    if (disposed || dialog.open || !(await confirmRestart()) || disposed) return;
+    const machine = vm();
+    if (!machine) return;
+    try {
+      await machine.reboot();
+    } catch (err) {
+      console.warn('Linux restart failed', err);
+    }
+  }
+  restartButton.addEventListener('click', () => restart());
+
+  // ---- VM events ----
+  const renderStatus = (state) => {
+    status.textContent = shellStatusText(state.status);
+    el.dataset.state = state.status;
+    restartButton.disabled = state.status === 'unavailable';
+    if (shell === 'open' && !READY.has(state.status)) {
+      // The machine went away under the shell. After a reboot onRebooted
+      // opens a new shell; the watchdog reboots right after it says
+      // 'crashed', so only a machine still stopped a moment later needs Enter.
+      shell = 'closed';
+      setForeground(null);
+      if (state.status === 'crashed') {
+        queueMicrotask(() => {
+          if (!disposed && shell === 'closed' && vmCtrl.state().status === 'crashed') ended();
+        });
+      }
+    }
+  };
+  const setPause = (paused) => {
+    const text = formatPauseNote(paused);
+    pauseLine.hidden = !text;
+    pauseLine.textContent = text ?? '';
+  };
+  const unsubscribers = [
+    vmCtrl.subscribe(renderStatus),
+    vmCtrl.on('shellOutput', (bytes) => term.write(bytes)),
+    vmCtrl.on('shellExit', () => {
+      if (shell === 'open') ended(); // a pending open reports its own failure
+    }),
+    vmCtrl.on('foreground', setForeground),
+    vmCtrl.on('pause', setPause),
+    vmCtrl.on('fileChanged', (change) => {
+      if (change?.dir === dir) markUsed();
+    }),
+    vmCtrl.on('rebooted', () => {
+      shell = 'closed';
+      setForeground(null);
+      setPause(false);
+      printNote(RESTARTED_NOTE);
+      open();
+    }),
+  ];
+  renderStatus(vmCtrl.state());
+
+  return {
+    el,
+    open,
+    typeCommand,
+    printNote,
+    printTranscript,
+    isIdle,
+    foreground: () => ({ ...fg }),
+    restart,
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      for (const cancel of [...waiters]) cancel();
+      for (const off of unsubscribers) off();
+      resizeObserver.disconnect();
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      if (dialog.open) dialog.close('');
+      term.dispose();
+    },
+  };
+}

@@ -2,6 +2,7 @@
 //   exercises/index.json           track, units, exercise metadata, test lists
 //   exercises/<slug>/README.html   instructions, rendered at build time from the repo
 //   exercises/<slug>/<files>       stub, header, tests, extra files
+//   exercises/<slug>/demo/<name>   the lesson's demo programs
 //   harness/ladder.h
 // URLs are relative to the page, so the site also works under a sub-path.
 
@@ -76,4 +77,11 @@ export async function loadExercise(slug) {
     contents[name] = extras[i];
   });
   return { ...meta, readmeHtml, stub, contents };
+}
+
+/** The lesson's demo programs, {name: text}, as listed in index.json (demos). */
+export async function loadDemos(ex) {
+  const names = ex.demos ?? [];
+  const texts = await Promise.all(names.map((name) => fetchOnce(`exercises/${ex.slug}/demo/${name}`, 'text')));
+  return Object.fromEntries(names.map((name, i) => [name, texts[i]]));
 }

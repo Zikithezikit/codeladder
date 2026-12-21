@@ -520,10 +520,11 @@ describe('full build', () => {
     }
     const third = fs.readFileSync(path.join(outDir, 'THIRD_PARTY_LICENSES.txt'), 'utf8');
     for (const name of ['@codemirror/view', '@codemirror/state', '@lezer/common', '@lezer/highlight', 'style-mod', 'crelt',
-      'w3c-keyname', '@marijn/find-cluster-break']) {
+      'w3c-keyname', '@marijn/find-cluster-break', '@xterm/xterm', '@xterm/addon-fit']) {
       assert.match(third, new RegExp(`^- ${name.replace(/[/.]/g, '\\$&')} \\S+ \\(MIT\\)$`, 'm'), name);
     }
     assert.ok((third.match(/Permission is hereby granted/g) ?? []).length >= 8);
+    assert.match(fs.readFileSync(path.join(outDir, 'styles.css'), 'utf8'), /\.xterm-helpers/, 'xterm.js stylesheet bundled');
     if (fs.existsSync(path.join(ROOT, 'src', 'vm', 'worker.js'))) assert.ok(fs.existsSync(path.join(outDir, 'vm-worker.js')));
     const sw = fs.readFileSync(path.join(outDir, 'sw.js'), 'utf8');
     assert.ok(sw.includes(`'${buildId}'`));
