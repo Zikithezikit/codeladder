@@ -525,8 +525,9 @@ static void check_foreground(void)
  * the top of the folder is fingerprinted (64-bit FNV-1a of its content,
  * and its size). If tar ends with status 0, the fingerprints replace those
  * of earlier PUTs for the same files (put_records, the oldest dropped past
- * PUT_RECORDS); a failed PUT records nothing, and a CLFILE tagged t drops
- * the file's record (see put_tag). The archive, not the folder:
+ * PUT_RECORDS); a failed PUT records nothing and drops the records of
+ * its files (put_forget), and a CLFILE tagged t drops the file's record
+ * (see put_tag). The archive, not the folder:
  * a write made in the guest between tar's close and clmux seeing tar end
  * is then not taken for the page's. While a PUT runs, the watch waits (as
  * during a job), so its report comes after CLPUT and is tagged against the
@@ -593,6 +594,27 @@ static void put_commit(const char *dir)
         }
         *r = *in;
         r->seq = ++put_seq;
+    }
+    put_pending_n = put_pending_all = 0;
+}
+
+/*
+ * The PUT failed: tar may have written some of its files before it did, so
+ * their records (all of the folder's, if the archive was not read whole)
+ * no longer say what the guest has. Kept, a terminal putting back the
+ * older write would be taken for the page's last write.
+ */
+static void put_forget(const char *dir)
+{
+    for (int i = 0; i < PUT_RECORDS; i++) {
+        struct put_record *r = &put_records[i];
+        int in = put_pending_all;
+        if (!r->seq || strcmp(r->dir, dir))
+            continue;
+        for (int k = 0; k < put_pending_n && !in; k++)
+            in = !strcmp(put_pending[k].name, r->name);
+        if (in)
+            r->seq = 0;
     }
     put_pending_n = put_pending_all = 0;
 }
@@ -970,7 +992,8 @@ static void reap_children(void)
             put_pid = -1;
             if (code == 0)
                 put_commit(put_dir);
-            put_pending_n = put_pending_all = 0;
+            else
+                put_forget(put_dir);
             resume_learner();
             frame("CLPUT %s %d", put_id, code);
         } else if (pid == shell_pid) {

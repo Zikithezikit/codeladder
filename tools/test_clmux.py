@@ -757,6 +757,24 @@ class TestTags(TagTest):
         self.mux.send("WATCH ex a.c")
         self.next_file("t", b"two\n")
 
+    def test_a_failed_put_drops_the_records_of_its_files(self):
+        # PUT 2 writes a.c, then fails; a.c is not watched, so no report
+        # drops the record of PUT 1. The terminal putting back PUT 1's text
+        # is then a change, not the page's last write.
+        self.put("1", {"a.c": b"one\n", "b.c": b"b\n"})
+        self.write(b"x", "sub")  # a file where the archive wants a folder
+        put_tar(self.mux.inbox, "2", {"a.c": b"two\n", "sub/b": b"x"})
+        self.mux.send("PUT 2 ex")
+        frame = self.mux.wait(lambda: [f for f in self.mux.frames("CLPUT") if f[2][0] == "2"], 5, "CLPUT 2")[0]
+        self.assertNotEqual(frame[2][1], "0")
+        self.assertEqual((self.mux.home / "ex" / "a.c").read_bytes(), b"two\n")
+        self.write(b"one\n")
+        self.mux.send("WATCH ex a.c")
+        self.next_file("t", b"one\n")
+        # A file of the folder the failed PUT did not write keeps its record.
+        self.mux.send("WATCH ex b.c")
+        self.next_file("p", b"b\n", "b.c")
+
     def test_a_file_over_the_limit_drops_the_record(self):
         # Not watched while the big PUT runs, so no "t -" report drops the
         # record: the PUT itself must.
