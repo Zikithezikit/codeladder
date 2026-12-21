@@ -25,7 +25,7 @@
 - Editor-to-guest writes happen 500 ms after typing stops. `CLFILE` content is capped at `MAX_CODE_LENGTH` (200 000 bytes, `src/progress.js`).
 - The test button's reliability is unchanged: `RUN`/`PING` semantics, `CLBEGIN`/`CLEND` framing, statuses 137/254, watchdog and self-healing as documented in `docs/ARCHITECTURE.md`, "Running a job".
 - Strict CSP (`script-src 'self'`), cross-origin isolation, offline service worker: xterm.js is bundled into `app.js` by esbuild, its CSS into `styles.css`; nothing loads from a CDN.
-- No comments, commits or docs mention Claude/AI (user's global rule); no attribution lines in commits.
+- No comments, commits or docs name the tools used to write them (the owner's standing rule); no attribution lines in commits.
 
 ## Review Focus
 
