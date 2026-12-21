@@ -17,8 +17,9 @@
 #           headers and static libc are kept in image/out/sysroot
 #   clmux   cross-compile image/guest/clmux.c (the console multiplexer)
 #           into a static riscv64 binary against that musl, with Debian's
-#           gcc-riscv64-linux-gnu (nothing riscv64 runs), and install it
-#           as /etc/codeladder/clmux in image/out/rootfs
+#           gcc-riscv64-linux-gnu 12.2.0 at the versions pinned below,
+#           from snapshot.debian.org (nothing riscv64 runs), and install
+#           it as /etc/codeladder/clmux in image/out/rootfs
 #   native  build the native temu and build_filelist; image/out/native/ is a
 #           complete VM directory (temu, bbl64.bin, kernel-riscv64.bin,
 #           vm.cfg, rootfs/), the default of tools/check_exercises.py --guest
@@ -63,6 +64,15 @@ LINUX_SHA256=cd7d190fcd20ee3a326329374a67c9e2839393669aa283def2a2ee0daeee9020
 ALPINE_IMAGE="alpine:edge@sha256:2dea97a48e36f00d50cb2bb9dda99384da355affd1e2041e85dcf20321d9cc83"
 DEBIAN_IMAGE="debian:bookworm@sha256:b67460dbc208490b4a9bc304fbf64bdbba683ac535343686e2fe5639eeffd9e6"
 EMSDK_IMAGE="emscripten/emsdk:7.0.5@sha256:b65cf3fb6a6737d45401458342164e1e5a1f20b5917bc4dc6c445bae6a0f10c1"
+
+# The riscv64 cross compiler that builds clmux, which ships in vendor/linux:
+# installed from the snapshot.debian.org timestamp the Debian image above
+# was made from (its /etc/apt/sources.list.d/debian.sources names it), at
+# these exact versions, and checked against libgcc.a's sha256, so a rebuild
+# links the same compiler and libgcc whatever bookworm's archive holds now.
+DEBIAN_SNAPSHOT=20261218T000000Z
+RISCV_GCC_DEBS="gcc-riscv64-linux-gnu=4:12.2.0-5 gcc-12-riscv64-linux-gnu=12.2.0-13cross1 cpp-12-riscv64-linux-gnu=12.2.0-13cross1 libgcc-12-dev-riscv64-cross=12.2.0-13cross1 binutils-riscv64-linux-gnu=2.40-2"
+RISCV_LIBGCC_SHA256=735d66d90967e002d5055f469d05dfb6dd7e409d5d88866dd56065835e13660c
 
 # Every file in the guest gets this mtime (2026-01-01), so rebuilds of the
 # same packages produce the same tree.
@@ -167,9 +177,13 @@ step_clmux() {
   # -nostdinc/-nostdlib: musl's headers, start files and libc.a from the
   # guest's musl-dev, and only libgcc from the cross compiler.
   docker run --rm -v "$OUT:/out" -v "$HERE/guest/clmux.c:/src/clmux.c:ro" "$DEBIAN_IMAGE" sh -ec "
+    rm -f /etc/apt/sources.list.d/debian.sources
+    echo 'deb [check-valid-until=no] http://snapshot.debian.org/archive/debian/$DEBIAN_SNAPSHOT bookworm main' \
+      > /etc/apt/sources.list
     apt-get update -qq
-    apt-get install -y -qq --no-install-recommends gcc-riscv64-linux-gnu >/dev/null
+    apt-get install -y -qq --no-install-recommends $RISCV_GCC_DEBS >/dev/null
     riscv64-linux-gnu-gcc --version | head -1
+    echo '$RISCV_LIBGCC_SHA256  '\$(riscv64-linux-gnu-gcc -print-libgcc-file-name) | sha256sum -c -
     S=/out/sysroot
     cd /src
     riscv64-linux-gnu-gcc -std=c11 -O2 -Wall -Wextra -Werror -fno-pie -no-pie -static \
@@ -338,7 +352,7 @@ full license texts are in [\`licenses/\`](licenses/), listed under
 | \`kernel-riscv64.bin\` | Linux 4.15 (riscv-linux git $LINUX_COMMIT) with TinyEMU's \`riscv-linux.diff\` and \`config_linux_riscv64\` | GPL-2.0-only ([\`licenses/linux-COPYING.txt\`](licenses/linux-COPYING.txt)) | see "Corresponding source" below: the kernel tree <$LINUX_URL> (sha256 \`$LINUX_SHA256\`) and, in the disk image tarball above, \`patches/riscv-linux.diff\`, \`patches/config_linux_riscv64\` and \`patches/readme.txt\` |
 | \`vm.cfg\` | TinyEMU machine configuration (\`image/vm.cfg\`) | MIT (this repository) | this repository |
 | \`rootfs/\` | the guest's root file system in TinyEMU's 9p-over-HTTP format (\`rootfs/head\`, \`rootfs/files/<id>\`; file 1 is the file list), made by TinyEMU's \`build_filelist\` from the Alpine packages below plus \`image/guest/\` | per package, below | below |
-| \`rootfs/etc/codeladder/clmux\` | CodeLadder's console multiplexer: \`image/guest/clmux.c\` compiled by the clmux step of \`image/build.sh\` with Debian bookworm's \`gcc-riscv64-linux-gnu\`, statically linked with the guest's musl (\`libc.a\` of musl-dev, below) and libgcc | MIT (this repository); musl: MIT; libgcc: GPL-3.0-or-later with the GCC Runtime Library Exception | this repository; musl below |
+| \`rootfs/etc/codeladder/clmux\` | CodeLadder's console multiplexer: \`image/guest/clmux.c\` compiled by the clmux step of \`image/build.sh\` with Debian bookworm's riscv64 cross GCC 12.2.0 (\`$RISCV_GCC_DEBS\` from <http://snapshot.debian.org/archive/debian/$DEBIAN_SNAPSHOT/>; libgcc.a sha256 \`$RISCV_LIBGCC_SHA256\`), statically linked with the guest's musl (\`libc.a\` of musl-dev, below) and libgcc | MIT (this repository); musl: MIT; libgcc: GPL-3.0-or-later with the GCC Runtime Library Exception | this repository; musl below |
 | \`licenses/\` | the license texts listed below | each file's own | copied from the upstream sources |
 
 ## Alpine Linux packages (edge, riscv64)
