@@ -173,6 +173,11 @@ The harness:
   `dup()`ed copy leaves the lowest slot free.
 - A failed assertion returns from the test function immediately, so
   close test-owned descriptors before asserting when you can.
+- To make `mmap` fail, lower `RLIMIT_AS` to 0 in a forked child, call the
+  code there and send the result back through a pipe (see
+  shared-counter). A sanitizer that finds a problem while the limit is
+  low cannot map memory for its report, and the process just ends; in a
+  child, the test process can still say what happened.
 
 Writing tests that catch real bugs:
 - Write a few plausible wrong solutions and check the tests catch them

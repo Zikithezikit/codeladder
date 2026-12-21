@@ -292,21 +292,61 @@ static void use_some_stack(void) {
     space[sizeof space - 1] = 0;
 }
 
+/* What happened to a child that called counter_create() with no memory
+ * left for new mappings, when it never got to send back the result. */
+static void describe_unreturned(int status, char *out, size_t size) {
+    if (WIFSIGNALED(status)) {
+        snprintf(out, size, "killed by %s (is mmap's result compared with MAP_FAILED?)",
+                 ladder_signal_name(WTERMSIG(status)));
+    } else {
+        snprintf(out, size,
+                 "ended with status %d before returning (exit() called? sanitizers "
+                 "cannot report while mmap fails: try make test)",
+                 WEXITSTATUS(status));
+    }
+}
+
 static void test_counter_create_returns_null_when_mmap_fails(void) {
-    struct rlimit old, none;
-    struct counter *c;
-    int saved;
-    use_some_stack(); /* so the stack need not grow while the limit is low */
-    ASSERT_SYSCALL(getrlimit(RLIMIT_AS, &old));
-    none = old;
-    none.rlim_cur = 0; /* no new memory mapping can be made */
-    ASSERT_SYSCALL(setrlimit(RLIMIT_AS, &none));
-    errno = 0;
-    c = counter_create();
-    saved = errno;
-    setrlimit(RLIMIT_AS, &old);
-    ASSERT_NULL(c);
-    ASSERT_EQ_ERRNO(ENOMEM, saved);
+    /* The child lowers the limit and calls counter_create(), so that if the
+     * call crashes, this process still has the memory to report it. */
+    struct {
+        struct counter *returned;
+        int saved_errno;
+    } result = {NULL, 0};
+    char what_happened[160] = "returned";
+    int fds[2], status;
+    ssize_t got;
+    pid_t pid;
+    ASSERT_SYSCALL(pipe(fds));
+    ASSERT_SYSCALL(pid = fork());
+    if (pid == 0) {
+        struct rlimit none;
+        close(fds[0]);
+        use_some_stack(); /* so the stack need not grow while the limit is low */
+        getrlimit(RLIMIT_AS, &none);
+        none.rlim_cur = 0; /* no new memory mapping can be made */
+        if (setrlimit(RLIMIT_AS, &none) == -1) {
+            _exit(1);
+        }
+        errno = 0;
+        result.returned = counter_create();
+        result.saved_errno = errno;
+        if (write(fds[1], &result, sizeof result) != (ssize_t)sizeof result) {
+            _exit(1);
+        }
+        _exit(0);
+    }
+    close(fds[1]);
+    while ((got = read(fds[0], &result, sizeof result)) == -1 && errno == EINTR) {
+    }
+    close(fds[0]);
+    ASSERT_SYSCALL(waitpid(pid, &status, 0));
+    if (got != (ssize_t)sizeof result) {
+        describe_unreturned(status, what_happened, sizeof what_happened);
+    }
+    ASSERT_EQ_STR("returned", what_happened);
+    ASSERT_NULL(result.returned);
+    ASSERT_EQ_ERRNO(ENOMEM, result.saved_errno);
 }
 
 static void test_counter_destroy_unmaps_the_counter(void) {
