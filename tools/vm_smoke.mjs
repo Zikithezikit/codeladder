@@ -24,7 +24,8 @@
 //              (onForeground, onFileChanged), a file changed while another
 //              was watched (reported on WATCH), the p and t tags of the
 //              reports (the page's writes and the terminal's), a terminal
-//              save made while a page's write runs, a test job while a program
+//              save made while a page's write runs, a writer holding the
+//              file open across one, a test job while a program
 //              runs in the background (onPause) and while the shell floods
 //              the console, then a reboot (onRebooted)
 //   --trace    list the guest files fetched during boot and each job
@@ -397,6 +398,20 @@ async function shellChecks(vm) {
   await w.run(`rm -f big.bin; cp saved.c ${solution}`);
   check(savesSeen.every((s) => s === 'reported'), 'a terminal save made while a PUT runs is reported as a change (t)',
     savesSeen.join(', '));
+
+  // A writer that keeps the file open (cat > file) brings no close event:
+  // what it wrote is reported before the page's write runs, as a change.
+  await w.run(`exec 3>${solution}; printf 'typed line 1\\n' >&3`);
+  before = changes().length;
+  let reportsAtEnd = null;
+  await vm.putFiles(slug, { [solution]: `${rewatched.text}/* editor open */\n` }, {
+    onEnd: () => { reportsAtEnd = changes().length; },
+  });
+  const unclosed = changes().slice(before, reportsAtEnd ?? before)
+    .find((c) => c.text === 'typed line 1\n' && c.fromPage === false);
+  await w.run(`exec 3>&-; cp saved.c ${solution}`);
+  check(Boolean(unclosed), "what a writer still holding the file open wrote is reported before the page's write (t)",
+    JSON.stringify(changes().slice(before)).slice(-300));
 
   // The folder moved away and back is watched again and its file sent:
   // clmux takes a read lease on it first (nobody is writing it).

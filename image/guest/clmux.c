@@ -539,8 +539,18 @@ static void check_foreground(void)
  * tar writes the file would be overwritten with its event unread, and the
  * file then read after CLPUT would be tar's: p, and the save lost unseen.
  * A save made before the pause is reported before tar runs (start_put
- * reads the queued events first); one the pause holds back lands after
- * tar, and its report, after CLPUT, is t.
+ * reads the queued events first, and sends what a writer still holding
+ * the file open wrote: send_unsent_file); one the pause holds back lands
+ * after tar, and its report, after CLPUT, is t. Not reported: what a
+ * writer holding the file open across the PUT writes after it (cat >
+ * a.c, exec 3>a.c, a save stopped between its open and its close). tar
+ * replaces the file, so that goes into the old one.
+ *
+ * The pause stops and continues the learner's programs on every PUT, so
+ * a program running in the terminal can see it: calls that are never
+ * restarted after a stop (sigtimedwait, epoll_wait, semop; see signal(7))
+ * return EINTR, and a parent gets SIGCHLD with CLD_STOPPED and
+ * CLD_CONTINUED for its children.
  */
 struct put_record {
     char dir[130], name[130];
@@ -743,6 +753,11 @@ static void put_fingerprint(int fd, const char *dir)
 static int watch_wd = -1, watch_dir_fd = -1, home_wd = -1;
 static char watch_dir[130], watch_name[130];
 static long long lease_retry_at, lease_wait_end; /* 0: no retry waiting */
+static struct {
+    int valid;              /* a CLFILE with content or "-" since the WATCH */
+    long long size;         /* -1: over MAX_FILE */
+    unsigned long long hash;
+} sent; /* the watched file as last sent (see send_unsent_file) */
 
 enum { SEND_NOW, SEND_IF_CLOSED }; /* how watch() sends the file it finds */
 
@@ -753,6 +768,7 @@ static void watch(const char *dir, const char *name, int how)
 {
     char path[4096];
     lease_retry_at = 0;
+    sent.valid = 0;
     if (watch_wd >= 0)
         inotify_rm_watch(inotify_fd, watch_wd);
     if (watch_dir_fd >= 0)
@@ -772,6 +788,22 @@ static void watch(const char *dir, const char *name, int how)
                                      IN_ONLYDIR | IN_DONT_FOLLOW);
     if (watch_wd >= 0)
         send_watched_file(how);
+}
+
+/* The regular file fd, of status st, into file_buf: its size, or more
+ * than MAX_FILE if it is over (then not read). */
+static size_t read_file(int fd, const struct stat *st)
+{
+    size_t n = sizeof file_buf;
+    if (st->st_size <= MAX_FILE) {
+        ssize_t r;
+        n = 0;
+        while (n < sizeof file_buf &&
+               ((r = read(fd, file_buf + n, sizeof file_buf - n)) > 0 || (r < 0 && errno == EINTR)))
+            if (r > 0)
+                n += r;
+    }
+    return n;
 }
 
 static void send_watched_file(int how)
@@ -798,26 +830,52 @@ static void send_watched_file(int how)
         close(fd);
         return;
     }
-    size_t n = sizeof file_buf; /* more than MAX_FILE: sent as "-" */
-    if (st.st_size <= MAX_FILE) {
-        ssize_t r;
-        n = 0;
-        while (n < sizeof file_buf &&
-               ((r = read(fd, b + n, sizeof file_buf - n)) > 0 || (r < 0 && errno == EINTR)))
-            if (r > 0)
-                n += r;
-    }
+    size_t n = read_file(fd, &st);
     close(fd); /* and with it the lease */
     if (n > MAX_FILE) {
         struct put_record *r = put_record_of(watch_dir, watch_name);
         if (r)
             r->seq = 0; /* a change reported: see put_tag */
+        sent.valid = 1;
+        sent.size = -1;
         frame("CLFILE %s %s t -", watch_dir, watch_name);
         return;
     }
+    sent.valid = 1;
+    sent.size = n;
+    sent.hash = fnv1a(b, n);
     snprintf(head, sizeof head, "CLFILE %s %s %c ", watch_dir, watch_name,
              put_tag(watch_dir, watch_name, b, n));
     frame_b64(head, b, n);
+}
+
+/*
+ * A PUT into the watched folder is about to run (the learner's programs
+ * are stopped, the queued events read). A writer that keeps the file open
+ * (cat > a.c, exec 3>a.c, a save stopped before its close) brings no
+ * event until it closes, and tar replaces the file under it: what it
+ * wrote so far, unless that was sent, is sent now, before tar runs. What
+ * it writes after the PUT goes into the file tar replaced and is not
+ * reported (its close is, with tar's content).
+ */
+static void send_unsent_file(void)
+{
+    struct stat st;
+    if (watch_dir_fd < 0)
+        return;
+    int fd = openat(watch_dir_fd, watch_name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0)
+        return;
+    if (fstat(fd, &st) || !S_ISREG(st.st_mode)) {
+        close(fd);
+        return;
+    }
+    size_t n = read_file(fd, &st);
+    close(fd);
+    long long size = n > MAX_FILE ? -1 : (long long)n;
+    if (sent.valid && sent.size == size && (size < 0 || sent.hash == fnv1a(file_buf, n)))
+        return;
+    send_watched_file(SEND_NOW);
 }
 
 static void read_inotify(void)
@@ -945,9 +1003,11 @@ static void start_put(const char *id, const char *dir)
     unlink(path);
     /* The learner's programs wait for tar, as for a job but with no
      * CLPAUSE (see "what PUTs wrote"); a change they made before is
-     * reported now, before tar can write over it. */
+     * reported now, before tar can write over it, closed or not. */
     pause_learner();
     read_inotify();
+    if (!strcmp(dir, watch_dir))
+        send_unsent_file();
     snprintf(put_dir, sizeof put_dir, "%s", dir);
     put_fingerprint(fd, dir);
     snprintf(path, sizeof path, "%s/%s", home, dir);

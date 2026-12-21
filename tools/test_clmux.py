@@ -867,6 +867,45 @@ class TestTerminalWritesAndPuts(TagTest):
         self.mux.wait_shell(rb"back8")
 
 
+class TestWritersKeepingTheFileOpen(TagTest):
+    """A writer that has not closed the file yet brings no event. What it
+    wrote before a PUT into the watched folder is reported before tar runs;
+    what it writes after goes into the file tar replaced, and is lost."""
+
+    def test_unclosed_writes_before_a_put_are_reported_before_it(self):
+        self.put("1", {"a.c": b"orig\n"})
+        self.mux.open_shell()
+        self.mux.send("WATCH ex a.c")
+        self.next_file("p", b"orig\n")
+        start = len(self.mux.shell)
+        self.mux.type("exec 3>a.c; printf 'typed line 1\\n' >&3; echo WROTE$((1+1))\n")
+        self.mux.wait_shell(rb"WROTE2", start=start)
+        self.put("2", {"a.c": b"editor\n"})
+        done = self.mux.frames("CLPUT")[-1]
+        typed = self.mux.wait_frame("CLFILE", ["ex", "a.c", "t", b64(b"typed line 1\n")])
+        self.assertLess(self.mux.items.index(typed), self.mux.items.index(done))
+        echo = self.mux.wait_frame("CLFILE", ["ex", "a.c", "p", b64(b"editor\n")])
+        self.assertLess(self.mux.items.index(done), self.mux.items.index(echo))
+        start = len(self.mux.shell)
+        self.mux.type("printf 'typed line 2\\n' >&3; exec 3>&-; echo CLOSED$((1+1))\n")
+        self.mux.wait_shell(rb"CLOSED2", start=start)
+        self.mux.settle(0.3)
+        self.assertEqual((self.mux.home / "ex" / "a.c").read_bytes(), b"editor\n")
+
+    def test_a_put_sends_nothing_new_when_the_file_was_reported(self):
+        self.put("1", {"a.c": b"orig\n"})
+        self.mux.send("WATCH ex a.c")
+        self.next_file("p", b"orig\n")
+        self.write(b"vi save\n")
+        self.next_file("t", b"vi save\n")
+        self.put("2", {"a.c": b"editor\n"})
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", "p", b64(b"editor\n")])
+        self.put("3", {"b.c": b"b\n"})
+        self.mux.settle(0.3)
+        self.assertEqual([f[2][2:] for f in self.mux.frames("CLFILE")],
+                         [["p", b64(b"orig\n")], ["t", b64(b"vi save\n")], ["p", b64(b"editor\n")]])
+
+
 class TestChangesQueuedBeforeAPut(TagTest):
     def test_a_change_queued_before_a_put_is_reported_before_tar_runs(self):
         self.put("1", {"a.c": b"orig\n"})
