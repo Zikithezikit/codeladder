@@ -15,9 +15,9 @@ import { VM_UNAVAILABLE_TEXT, downloadUrl, localCommand, summaryText } from './f
 import { difficultyBadge } from './home.js';
 import { renderResults } from './results.js';
 import { createShellPanel } from './shell.js';
-import { HEADER_NOTE, RESTARTED_NOTE, leaveQuestion, runButtonState } from './shell-text.js';
+import { HEADER_NOTE, leaveQuestion, runButtonState } from './shell-text.js';
 import { STEPS, isStep, rememberStep } from './steps.js';
-import { createFileSync, ensureFolder } from './sync.js';
+import { createFileSync, folderPreparer } from './sync.js';
 import { transcriptFor } from './transcript.js';
 import { vmChip } from './vm.js';
 
@@ -25,8 +25,6 @@ const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigat
 const RUN_SHORTCUT = isMac ? '⌘ Enter' : 'Ctrl+Enter';
 const STEP_LABELS = { learn: 'Learn', example: 'Example', exercise: 'Exercise' };
 const MAKE_TEST_NOTE = 'Typing make test in the terminal runs the same tests; only Run tests records your progress.';
-const FOLDER_FAILED_NOTE = 'The exercise files could not be written into Linux; '
-  + 'they are written again when the next shell starts.';
 
 /** The "Work locally" box: copyable one-liner and a direct download link. */
 export function workLocallyBox(slug) {
@@ -177,31 +175,17 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
   const chip = vmChip(ctx.vm);
   // The terminal's folder, /home/learner/<slug>: the demos and the exercise's
   // files, written once per boot of Linux. Its solution follows the editor.
-  let folderGeneration = 0; // the boot of Linux this page last wrote the folder in
   const shell = createShellPanel(ctx.vm, {
     dir: slug,
-    prepare: async () => {
-      const machine = ctx.vm.vm();
-      if (!machine || disposed) return;
-      const { generation } = machine;
-      try {
-        await ensureFolder({
-          vm: machine,
-          ex,
-          solutionText: mainEditor.getValue(),
-          // The sync then knows the guest has the editor's text.
-          putFiles: (dir, files) => sync.track(files[solution], machine.putFiles(dir, files)),
-        });
-        if (folderGeneration && folderGeneration !== generation) shell.printNote(RESTARTED_NOTE);
-        folderGeneration = generation;
-      } catch (err) {
-        // A restart while writing: the panel prepares again.
-        if (machine.generation === generation && !disposed) shell.printNote(FOLDER_FAILED_NOTE);
-        console.warn(err);
-      }
-      // Every time: a restart of clmux or Linux forgets the watch.
-      machine.watchFile(slug, solution);
-    },
+    prepare: folderPreparer({
+      getVm: () => ctx.vm.vm(),
+      ex,
+      getText: () => mainEditor.getValue(),
+      // The sync then knows the guest has the editor's text.
+      track: (text, put) => sync.track(text, put),
+      isDisposed: () => disposed,
+      printNote: (text) => shell.printNote(text),
+    }),
   });
   const nextSlot = h('span', { class: 'next-slot' });
   const toolbar = h('div', { class: 'toolbar' }, runButton, resetButton, chip.el, nextSlot);
@@ -324,6 +308,7 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
       shell.printNote(text);
       announce(text);
     },
+    announce,
     onGuestChange: () => {
       ctx.vm.markUsed();
       if (warnedGuestChange) return;

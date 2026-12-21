@@ -17,9 +17,12 @@
 //
 //   --all      also run every other exercise's reference solution
 //   --shell    check the terminal instead of the jobs: write the exercise
-//              folder (putFiles), open a shell in it, compile and run the
-//              lesson's demo, `make test`, edit the solution in vi
-//              (onForeground, onFileChanged), a test job while a program
+//              folder (putFiles), open a shell in it, the guest's clock and
+//              /dev/stdout, click-to-run's keys over a half-typed line,
+//              compile and run the lesson's demo, `make test` twice (no
+//              clock skew, no rebuild), edit the solution in vi
+//              (onForeground, onFileChanged), a file changed while another
+//              was watched (reported on WATCH), a test job while a program
 //              runs in the background (onPause) and while the shell floods
 //              the console, then a reboot (onRebooted)
 //   --trace    list the guest files fetched during boot and each job
@@ -36,6 +39,7 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { Worker } from 'node:worker_threads';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { join, resolve, extname, normalize, sep } from 'node:path';
+import { commandKeys } from '../src/ui/shell-text.js';
 import { LinuxVM } from '../src/vm/client.js';
 import { extractDemos, makefileFor } from './build.mjs';
 
@@ -269,6 +273,21 @@ async function shellChecks(vm) {
   check(true, `shell opens in ~/${slug} with the learner's prompt`);
   check(/^hi42\r?$/m.test(await w.run('echo hi$((6*7))')), 'echo in the shell');
   check(/uid=1001\(learner\)/.test(await w.run('id')), 'the shell runs as learner');
+  const clock = Number(/^now=(\d+)\r?$/m.exec(await w.run('echo now=$(date +%s)'))?.[1]);
+  check(Math.abs(clock - Date.now() / 1000) < 600, `the guest's clock is the page's (${new Date(clock * 1000).toISOString()})`);
+  const stdout = await w.run('readlink /dev/stdout; echo hi | cat /dev/stdin');
+  check(/^\/proc\/self\/fd\/1\r?$/m.test(stdout) && /^hi\r?$/m.test(stdout), '/dev/stdout and /dev/stdin exist', stdout);
+
+  // Click-to-run types over whatever is half-typed at the prompt, even
+  // with the cursor moved back.
+  const typed = w.mark();
+  vm.shellInput('echo half\x1b[D\x1b[D');
+  await sleep(500);
+  vm.shellInput(commandKeys('echo clean$((2+3))'));
+  await w.output(/clean5/, 10000, typed);
+  const cleared = await w.run('true');
+  check(/^clean5\r?$/m.test(w.text.slice(typed)) && !/half/.test(cleared), 'click-to-run clears a half-typed line',
+    w.text.slice(typed));
 
   if (slug === 'copy-file') {
     const out = await w.run("gcc -Wall -Wextra -o upper upper.c && echo 'hello, kernel' | ./upper");
@@ -276,13 +295,22 @@ async function shellChecks(vm) {
   }
   const made = await w.run('make test; echo make=$?', 300000);
   check(/All tests passed/.test(made) && /make=0/.test(made), '`make test` passes in the shell', made.slice(-1500));
+  const again = await w.run('make test; echo make=$?', 300000);
+  const skew = /Clock skew|in the future/;
+  check(!skew.test(made) && !skew.test(again), 'make sees no clock skew', `${made}\n${again}`.slice(-2000));
+  check(/All tests passed/.test(again) && !/ -o test_/.test(again), 'a second `make test` does not compile again',
+    again.slice(-1500));
+
+  // WATCH reports the file as it is now.
+  const changes = () => w.events.filter((e) => typeof e === 'object' && e.name === solution);
+  let before = changes().length;
+  vm.watchFile(slug, solution);
+  const first = await w.until('the report on WATCH', () => changes()[before], 10000);
+  check(first.text === folder[solution], 'WATCH reports the file as it is');
 
   // vi: busybox vi takes an Esc followed within milliseconds by more keys
   // for an escape sequence, so wait before :wq.
-  vm.watchFile(slug, solution);
-  await sleep(300);
-  const changes = () => w.events.filter((e) => typeof e === 'object' && e.name === solution);
-  const before = changes().length;
+  before = changes().length;
   vm.shellInput(`vi ${solution}\n`);
   await w.until('vi in the foreground', () => w.events.includes('fg vi'), 10000);
   await sleep(500);
@@ -294,6 +322,17 @@ async function shellChecks(vm) {
     'onFileChanged reports the file vi saved', JSON.stringify(change).slice(-300));
   await w.until('vi to leave the foreground', () => w.events.lastIndexOf('fg -') > w.events.indexOf('fg vi'), 10000);
   check(true, 'onForeground: vi, then the shell again');
+
+  // A change made while another file is watched (from another exercise's
+  // terminal, say) is reported when the file is watched again.
+  vm.watchFile(slug, 'Makefile');
+  await w.run(`echo '/* from elsewhere */' >> ${solution}`);
+  await sleep(500);
+  before = changes().length;
+  vm.watchFile(slug, solution);
+  const rewatched = await w.until('the report on WATCH', () => changes()[before], 10000);
+  check(rewatched.text?.endsWith('/* edited in vi */\n/* from elsewhere */\n'),
+    'a change made while another file was watched is reported on WATCH', JSON.stringify(rewatched).slice(-300));
 
   // A test job while a program runs in the background: the terminal is
   // paused around the job, which passes.

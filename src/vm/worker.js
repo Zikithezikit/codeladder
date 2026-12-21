@@ -27,8 +27,11 @@ const INPUT_PER_TICK = 4096; // console bytes handed to the emulator per tick
 // made the kernel's spurious-interrupt detector turn the console IRQ off
 // ("Disabling IRQ #1"): the guest went silent and the watchdog rebooted it,
 // so the student saw a crash instead of the time limit. noirqdebug turns
-// that detector off.
+// that detector off. Each boot also passes the time, codeladder.epoch=
+// <seconds since 1970>: the machine has no clock of its own, and
+// /etc/codeladder/rc sets the guest's from it.
 const KERNEL_ARGS = 'noirqdebug';
+const kernelArgs = () => `${KERNEL_ARGS} codeladder.epoch=${Math.floor(Date.now() / 1000)}`;
 
 // The hash of vendor/linux this worker was built with (tools/build.mjs
 // defines __LINUX_VERSION__; unbundled, as under Node, there is none).
@@ -207,7 +210,7 @@ async function start({ base, moduleUrl, memoryMB = 192 }) {
   });
   // vm.cfg is fetched through resolveURL, which adds the version.
   const cfg = M.stringToNewUTF8(abs('vm.cfg'));
-  const cmdline = M.stringToNewUTF8(KERNEL_ARGS);
+  const cmdline = M.stringToNewUTF8(kernelArgs());
   // vm_start(url, ram_size_mb, cmdline, password, width, height, has_network)
   M._vm_start(cfg, memoryMB, cmdline, 0, 0, 0, 0);
   M._free(cfg);

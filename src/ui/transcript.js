@@ -37,7 +37,11 @@ function failureLines(f) {
       return [...where, `      the test could not set up its files: ${f.actual.replace(/^-1 /, '')}`];
     case 'exit': {
       const code = /^exit\((-?\d+)\)$/.exec(f.actual)?.[1] ?? '-1';
-      return [`    the test process ended with status ${code} before the test finished`];
+      return [
+        `    the test process ended with status ${code} before the test finished`,
+        '    (did the code under test call exit() or _exit()? with make sanitize,',
+        '    look for a sanitizer report above)',
+      ];
     }
     case 'escaped':
       return [];
@@ -48,10 +52,26 @@ function failureLines(f) {
   }
 }
 
+/** A warning line as the harness prints it (ladder_warn). */
+function warningLine({ kind, detail }) {
+  const d = plain(detail);
+  switch (kind) {
+    case 'fd-leak':
+      return `    warning: file descriptor ${d} was left open`;
+    case 'zombie':
+      return `    warning: child process ${d} exited but was never waited for (zombie)`;
+    case 'memory-leak':
+      return "    warning: heap memory was never freed (see LeakSanitizer's report above)";
+    default:
+      return `    warning: child process ${d} was still running when the test ended`;
+  }
+}
+
 function testLines(test) {
   const lines = [tagLine('RUN', test.description)];
   const output = plain(test.output).replace(/\n+$/, '');
   if (output) lines.push(output);
+  for (const warning of test.warnings ?? []) lines.push(warningLine(warning));
   if (test.failure && test.status === 'fail') lines.push(...failureLines(test.failure));
   if (test.status === 'crash') {
     lines.push(`    the test process was killed by ${test.signal?.name ?? 'a signal'}`);

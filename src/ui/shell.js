@@ -23,7 +23,9 @@ import {
   RESTART_CONFIRM,
   RESTART_TITLE,
   SHELL_ENDED,
+  SHELL_NO_ANSWER,
   beforeUnloadNeeded,
+  commandKeys,
   createFocusEscape,
   dimLines,
   formatPauseNote,
@@ -60,9 +62,13 @@ export function createShellPanel(vmCtrl, { dir, onUsed = () => {}, prepare = asy
   const pauseLine = h('p', { class: 'shell-pause', role: 'status', hidden: true });
   const confirmButton = h('button', { type: 'button', class: 'button button-primary' }, 'Restart Linux');
   const cancelButton = h('button', { type: 'button', class: 'button' }, 'Cancel');
-  const dialog = h('dialog', { class: 'shell-dialog', 'aria-labelledby': `shell-restart-${id}` },
+  const dialog = h('dialog', {
+    class: 'shell-dialog',
+    'aria-labelledby': `shell-restart-${id}`,
+    'aria-describedby': `shell-restart-desc-${id}`,
+  },
     h('h2', { id: `shell-restart-${id}` }, RESTART_TITLE),
-    h('p', null, RESTART_CONFIRM),
+    h('p', { id: `shell-restart-desc-${id}` }, RESTART_CONFIRM),
     h('div', { class: 'shell-dialog-buttons' }, cancelButton, confirmButton));
   const el = h('section', { class: 'shell', 'aria-label': 'Linux terminal' },
     h('header', { class: 'shell-header' },
@@ -180,10 +186,10 @@ export function createShellPanel(vmCtrl, { dir, onUsed = () => {}, prepare = asy
     if (!fg.busy) flushDeferred();
   };
 
-  const ended = () => {
+  const ended = (line = SHELL_ENDED) => {
     shell = 'ended';
     setForeground(null);
-    writeLines(dimLines(SHELL_ENDED));
+    writeLines(dimLines(line));
   };
 
   /** Resolves when Linux is ready; rejects if it stops or cannot run. */
@@ -226,13 +232,13 @@ export function createShellPanel(vmCtrl, { dir, onUsed = () => {}, prepare = asy
       await machine.openShell(dir, { cols: term.cols, rows: term.rows });
       if (disposed || shell !== 'opening') return;
       shell = 'open';
-      if (queuedCommands.length) machine.shellInput(queuedCommands.splice(0).map((c) => `${c}\r`).join(''));
-    } catch {
+      if (queuedCommands.length) machine.shellInput(queuedCommands.splice(0).map(commandKeys).join(''));
+    } catch (err) {
       if (disposed) return;
       // Restarting: onRebooted opens the next shell.
       const s = vmCtrl.state().status;
       if (s === 'loading' || s === 'booting' || s === 'unavailable') shell = 'closed';
-      else ended();
+      else ended(err?.timedOut ? SHELL_NO_ANSWER : SHELL_ENDED);
     }
   }
 
@@ -246,7 +252,7 @@ export function createShellPanel(vmCtrl, { dir, onUsed = () => {}, prepare = asy
   function typeCommand(cmd) {
     markUsed();
     if (shell === 'open') {
-      vm()?.shellInput(`${cmd}\r`);
+      vm()?.shellInput(commandKeys(cmd));
     } else {
       queuedCommands.push(cmd);
       open();

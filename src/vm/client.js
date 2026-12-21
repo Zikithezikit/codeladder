@@ -16,11 +16,12 @@
 //   vm.onFileChanged = ({dir, name, data}) => {};  // data null: too large
 //   vm.onForeground = ({busy, name}) => {};  vm.onPause = (paused) => {};
 //   vm.onRebooted = () => {};  // after every boot but the first
-//   await vm.openShell(dir, {cols, rows});
-//   vm.shellInput(data); vm.resizeShell(cols, rows); vm.watchFile(dir, name);
+//   await vm.openShell(dir, {cols, rows});  // rejects after 30 s without an answer
+//   vm.shellInput(data); vm.resizeShell(cols, rows);
+//   vm.watchFile(dir, name);  // onFileChanged: the file as it is, then its changes
 //   const status = await vm.putFiles(dir, { 'name': '...' });  // 0: written
 
-import { ConsoleParser } from './protocol.js';
+import { ConsoleParser, PROTOCOL_VERSION } from './protocol.js';
 import { createTar } from './tar.js';
 
 const DEFAULT_BOOT_TIMEOUT = 300; // seconds, including downloads
@@ -34,6 +35,9 @@ const PROBE_SCRIPT = `/bin/true && echo ${PROBE_OK}\n`;
 const PROBE_TIMEOUT = 5; // seconds
 
 const PUT_TIMEOUT = 30;   // seconds the guest may take to answer a PUT
+const SHELL_TIMEOUT = 30; // ... and a TOPEN (not counting a job or PUT before it)
+const MAX_HELD_INPUT = 65536; // bytes typed while a shell opens, kept for it
+const STALE_LINUX = 'the site was updated while Linux was running: reload the page';
 const TIN_CHUNK = 3072;   // raw bytes per TIN line (clmux reads lines up to 64 KiB)
 
 const encoder = new TextEncoder();
@@ -67,6 +71,8 @@ export class LinuxVM {
    * @param {number} [options.maxJobOutput]  characters of job output kept
    * @param {number} [options.putTimeoutSeconds=30]  how long a PUT may go
    *   unanswered before putFiles gives up with -1
+   * @param {number} [options.shellTimeoutSeconds=30]  how long a TOPEN may
+   *   go unanswered before openShell rejects
    */
   constructor(options = {}) {
     this.options = options;
@@ -94,7 +100,8 @@ export class LinuxVM {
     this._job = null;         // the job in flight
     this._pings = new Map();  // ping id -> resolve
     this._nextShellId = 1;
-    this._shellOpens = new Map(); // TOPEN id -> {resolve, reject}
+    this._shellOpens = new Map(); // TOPEN id -> {resolve, reject, timer}
+    this._heldInput = [];     // shellInput while a TOPEN is pending
     this._shellRunning = false;
     this._nextPutId = 1;
     this._put = null;         // the PUT in flight
@@ -130,8 +137,16 @@ export class LinuxVM {
   }
 
   _startWorker(generation) {
+    let version = null; // CLVERSION, which comes just before CLREADY
     const parser = new ConsoleParser({
-      onReady: () => this._onReady(generation),
+      onVersion: (v) => {
+        version = v;
+      },
+      onReady: () => {
+        const v = version;
+        version = null;
+        this._onReady(generation, v);
+      },
       onPong: (id) => {
         const resolve = this._pings.get(id);
         if (resolve) {
@@ -141,11 +156,20 @@ export class LinuxVM {
       },
       onEnd: (id, status, output, truncated) =>
         this._onJobEnd(generation, id, status, output, truncated),
-      onShellOutput: (bytes) => this.onShellOutput?.(bytes),
+      // Until clmux runs a new TOPEN, the previous session lives on (a
+      // program there may still print): its output is not the new
+      // terminal's. This runs as the frames are parsed, so the new shell's
+      // first output, often in the same chunk as CLTOPEN, is kept.
+      onShellOutput: (bytes) => {
+        if (!this._shellOpens.size) this.onShellOutput?.(bytes);
+      },
       onShellOpen: (id) => {
         const open = this._shellOpens.get(id);
         this._shellOpens.delete(id);
+        clearTimeout(open?.timer);
         this._shellRunning = true;
+        // What was typed meanwhile is for the new shell.
+        if (!this._shellOpens.size) this._sendInput(this._heldInput.splice(0));
         open?.resolve();
       },
       onShellExit: () => {
@@ -202,9 +226,7 @@ export class LinuxVM {
           break;
         case 'fatal':
           if (msg.stale && this._restartForUpdate()) break;
-          this._fail(generation, msg.stale
-            ? 'the site was updated while Linux was running: reload the page'
-            : `the emulator stopped: ${msg.message}`);
+          this._fail(generation, msg.stale ? STALE_LINUX : `the emulator stopped: ${msg.message}`);
           break;
       }
     };
@@ -302,12 +324,39 @@ export class LinuxVM {
   /**
    * End the terminal's shell session, if any, and start a new one in
    * /home/learner/<dir> (boots the machine if needed). Resolves when the
-   * shell runs; rejects if it cannot start or the machine reboots first.
+   * shell runs; rejects if it cannot start, the machine reboots first, or
+   * the guest does not answer (shellTimeoutSeconds). Until then the old
+   * session's output is dropped and shellInput is kept for the new shell.
    */
   async openShell(dir, { cols, rows } = {}) {
     await this._ensureBooted();
     const id = `t${this._nextShellId++}`;
-    const opened = new Promise((resolve, reject) => this._shellOpens.set(id, { resolve, reject }));
+    const opened = new Promise((resolve, reject) => {
+      const open = { resolve, reject };
+      this._shellOpens.set(id, open);
+      const limit = (this.options.shellTimeoutSeconds ?? SHELL_TIMEOUT) * 1000;
+      let extra = 0;
+      const arm = (ms) => {
+        open.timer = setTimeout(() => {
+          if (this._shellOpens.get(id) !== open) return;
+          // clmux runs TOPEN after the job or PUT in flight, which have
+          // time limits of their own; downloads do not count either.
+          if (this._job || this._put) {
+            arm(limit);
+            return;
+          }
+          if (this._downloading && extra < DOWNLOAD_GRACE * 1000) {
+            extra += 10000;
+            arm(10000);
+            return;
+          }
+          this._shellOpens.delete(id);
+          if (!this._shellOpens.size) this._heldInput = [];
+          reject(Object.assign(new Error('the shell did not start'), { timedOut: true }));
+        }, ms);
+      };
+      arm(limit);
+    });
     if (cols > 0 && rows > 0) this.resizeShell(cols, rows);
     this._send(`TOPEN ${id} ${dir}\n`);
     return opened;
@@ -316,8 +365,20 @@ export class LinuxVM {
   /** Bytes for the shell's terminal (keys typed, pasted text). */
   shellInput(data) {
     const bytes = typeof data === 'string' ? encoder.encode(data) : data;
-    for (let i = 0; i < bytes.length; i += TIN_CHUNK) {
-      this._send(`TIN ${toBase64(bytes.subarray(i, i + TIN_CHUNK))}\n`);
+    if (this._shellOpens.size) {
+      // For the shell being opened, not the session it replaces.
+      const held = this._heldInput.reduce((n, b) => n + b.length, 0);
+      if (held + bytes.length <= MAX_HELD_INPUT) this._heldInput.push(bytes);
+      return;
+    }
+    this._sendInput([bytes]);
+  }
+
+  _sendInput(chunks) {
+    for (const bytes of chunks) {
+      for (let i = 0; i < bytes.length; i += TIN_CHUNK) {
+        this._send(`TIN ${toBase64(bytes.subarray(i, i + TIN_CHUNK))}\n`);
+      }
     }
   }
 
@@ -418,8 +479,12 @@ export class LinuxVM {
   }
 
   _rejectShellOpens(reason) {
-    for (const { reject } of this._shellOpens.values()) reject(new Error(reason));
+    for (const { reject, timer } of this._shellOpens.values()) {
+      clearTimeout(timer);
+      reject(new Error(reason));
+    }
     this._shellOpens.clear();
+    this._heldInput = [];
   }
 
   _createWorker() {
@@ -525,8 +590,16 @@ export class LinuxVM {
     });
   }
 
-  _onReady(generation) {
+  _onReady(generation, version) {
     if (generation !== this._generation) return;
+    if (version !== PROTOCOL_VERSION) {
+      // A Linux of another build of the site (a service worker that still
+      // serves the previous one, say): it does not speak this page's
+      // protocol. Restart it like a site update (the new worker comes from
+      // the current build), and ask for a reload if that happened just now.
+      if (!this._restartForUpdate()) this._fail(generation, STALE_LINUX);
+      return;
+    }
     if (this._job) {
       // clmux restarted under a running job: the job is lost.
       this._finishJob(this._job, { status: -1, crashed: true });

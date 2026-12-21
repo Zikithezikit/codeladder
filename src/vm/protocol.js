@@ -2,6 +2,7 @@
 // console protocol"). clmux frames its replies with the ASCII record
 // separator (RS, 0x1e), one frame per line:
 //
+//   <RS>CLVERSION <n>      the protocol version clmux speaks, just before
 //   <RS>CLREADY            clmux is up and reading commands
 //   <RS>CLPONG <id>        reply to "PING <id>"
 //   <RS>CLBEGIN <id>       a job's output starts after this line
@@ -11,11 +12,13 @@
 //   <RS>CLTOPEN <id>       the shell "TOPEN <id>" asked for runs
 //   <RS>CLTEXIT            the shell ended
 //   <RS>CLPUT <id> <status>  "PUT <id>" is done
-//   <RS>CLFILE <dir> <name> <base64>|-  the watched file changed
+//   <RS>CLFILE <dir> <name> <base64>|-  the watched file (on WATCH, then
+//                          each time it changed)
 //   <RS>CLFG 1 <name> | CLFG 0  a program is / is no longer in the foreground
 //
-// Between CLBEGIN and CLEND only the job frames count: clmux sends nothing
-// else during a job, so anything else there is the job's own output.
+// Between CLBEGIN and CLEND only the job frames (and CLVERSION, which marks
+// clmux starting again, like CLREADY) count: clmux sends nothing else during
+// a job, so anything else there is the job's own output.
 // Terminal bytes only ever arrive base64-encoded, and are handed on
 // decoded, never parsed again.
 //
@@ -25,7 +28,12 @@
 
 export const RS = '\x1e';
 
+/** The CLVERSION this page speaks (image/guest/clmux.c, PROTOCOL_VERSION). */
+export const PROTOCOL_VERSION = 1;
+
 const JOB_FRAME = /^CL(READY|PONG|BEGIN|END)(?: (\S+))?(?: (-?\d+))?$/;
+// Like CLREADY, it marks clmux starting, so it counts inside a job too.
+const VERSION_FRAME = /^CLVERSION (\d+)$/;
 const B64 = '[A-Za-z0-9+/]*={0,2}';
 const SHELL_FRAMES = {
   TOUT: new RegExp(`^CLTOUT (${B64})$`),
@@ -44,6 +52,7 @@ const MAX_LONG_FRAME = { 'CLTOUT ': 4200, 'CLFILE ': 270_000 };
 export class ConsoleParser {
   /**
    * @param {object} handlers
+   *   onVersion(n)                   CLVERSION (a number)
    *   onReady()                      CLREADY
    *   onPong(id)                     CLPONG
    *   onBegin(id)                    CLBEGIN
@@ -162,6 +171,11 @@ export class ConsoleParser {
 
   /** Handle one frame line (without RS); false if it is not a frame. */
   _frame(line) {
+    const v = VERSION_FRAME.exec(line);
+    if (v) {
+      this.handlers.onVersion?.(Number(v[1]));
+      return true;
+    }
     const m = JOB_FRAME.exec(line);
     if (m) {
       this._jobFrame(m[1], m[2], m[3]);

@@ -250,3 +250,10 @@ test('frames over their length limit, or with a bad payload, are text', () => {
   r.parser.push(`\r\n${RS}CLTEXIT\r\n`);
   assert.deepEqual(normalize(r.events), [['text', `${RS}CLTOUT ${'A'.repeat(5000)}\n`], ['texit']]);
 });
+
+test('CLVERSION gives the protocol version clmux speaks, also inside a job', () => {
+  const versions = [];
+  const parser = new ConsoleParser({ onVersion: (v) => versions.push(v), onReady: () => versions.push('ready') });
+  parser.push(`${RS}CLVERSION 1\r\n${RS}CLREADY\r\n${RS}CLBEGIN 3\r\nout\r\n${RS}CLVERSION 2\r\n${RS}CLREADY\r\n`);
+  assert.deepEqual(versions, [1, 'ready', 2, 'ready']);
+});

@@ -2,20 +2,30 @@
 // file kept in step with the editor (spec: "Files between editor and guest").
 //
 //   const sync = createFileSync({vm, on: vmCtrl.on, dir: slug, name: solution,
-//     getText, setText, notify, onGuestChange});
-//   await ensureFolder({vm, ex, solutionText,     // once per boot of Linux
-//     putFiles: (d, files) => sync.track(files[solution], vm.putFiles(d, files))});
-//   vm.watchFile(slug, solution);
+//     getText, setText, notify, announce, onGuestChange});
+//   const prepare = folderPreparer({getVm, ex, getText, track: sync.track,
+//     isDisposed, printNote});  // the terminal panel's prepare()
+//   prepare() writes the folder once per boot of Linux (ensureFolder), then
+//   watches the solution: clmux reports the file as it is, then its changes.
 //   editor change: sync.edited();  Reset: sync.reset(stub);  leaving: sync.dispose();
 //
 // The editor is where the solution is saved; the guest copy follows it. A
 // change made in the guest is taken by the editor unless the editor has an
 // edit the guest has not got yet: then the editor's text wins and is written
 // back, with a notice.
+//
+// What the guest has is remembered per machine and boot, past the page
+// (guestTexts): a later visit starts from it. A guest change made meanwhile
+// (vi ../<slug>/... from another exercise's terminal) then comes with the
+// watch's first report and is taken; editor text newer than the guest's
+// (saved by another tab) is written at once.
 import { loadFolderFiles } from './data.js';
+import { FOLDER_FAILED_NOTE, RESTARTED_NOTE } from './shell-text.js';
 
 export const conflictNotice = (name) => `${name} was changed in the terminal and replaced by the editor's version.`;
 export const notTextNotice = (name) => `${name} in the terminal is too large or not text; the editor keeps its version.`;
+/** Said (not printed) when a change made in the terminal replaces the editor's text. */
+export const takenNotice = (name) => `${name} was updated from the terminal (Ctrl+Z in the editor undoes it).`;
 
 const MAX_ECHOES = 16; // writes whose CLFILE report may still come
 
@@ -30,18 +40,33 @@ function decodeText(data) {
   }
 }
 
+const guestTexts = new WeakMap(); // vm -> Map("<dir>/<name>" -> {generation, text})
+
+/** The text the guest had last, as far as any page knows, in this boot of Linux. */
+function rememberedText(vm, dir, name) {
+  const entry = guestTexts.get(vm)?.get(`${dir}/${name}`);
+  return entry?.generation === vm.generation ? entry.text : undefined;
+}
+
+function rememberText(vm, dir, name, text) {
+  if (!guestTexts.has(vm)) guestTexts.set(vm, new Map());
+  guestTexts.get(vm).set(`${dir}/${name}`, { generation: vm.generation, text });
+}
+
 /**
- *   vm:      the LinuxVM (putFiles)
+ *   vm:      the LinuxVM (putFiles, generation)
  *   on:      (event, fn) => unsubscribe, the VM controller's on()
  *   dir, name: the watched file, /home/learner/<dir>/<name>
  *   getText, setText: the editor's solution (setText saves it like typing)
  *   notify(text): a short notice for the learner
+ *   announce(text): a quieter one, for screen readers (the page's live region)
  *   onGuestChange(): the learner changed the file in the guest
  */
 export function createFileSync({
-  vm, on, dir, name, getText, setText, notify, onGuestChange = () => {}, delayMs = 500,
+  vm, on, dir, name, getText, setText, notify, announce = () => {}, onGuestChange = () => {}, delayMs = 500,
 }) {
-  let known = getText(); // the guest's text, as far as the page knows
+  const remembered = rememberedText(vm, dir, name);
+  let known = remembered ?? getText(); // the guest's text, as far as the page knows
   const echoes = [];     // texts the page wrote, oldest first
   let latest = 0;        // counts writes and guest changes, newest last
   let timer = null;
@@ -50,6 +75,10 @@ export function createFileSync({
   const cancel = () => {
     clearTimeout(timer);
     timer = null;
+  };
+  const setKnown = (text) => {
+    known = text;
+    rememberText(vm, dir, name, text);
   };
 
   /**
@@ -63,7 +92,7 @@ export function createFileSync({
     echoes.push(text);
     if (echoes.length > MAX_ECHOES) echoes.shift();
     return Promise.resolve(put).then((status) => {
-      if (status === 0 && mine === latest) known = text;
+      if (status === 0 && mine === latest) setKnown(text);
       return status;
     });
   }
@@ -85,7 +114,7 @@ export function createFileSync({
       const i = echoes.indexOf(text);
       if (i >= 0) {
         echoes.splice(0, i + 1);
-        known = text; // the guest has it, even if its PUT has not ended
+        setKnown(text); // the guest has it, even if its PUT has not ended
         return;
       }
     }
@@ -99,17 +128,21 @@ export function createFileSync({
     const current = getText();
     if (current === text) {
       cancel();
-      known = text;
+      setKnown(text);
     } else if (current !== known) {
       write(current);
       notify(conflictNotice(name));
     } else {
-      known = text;
+      setKnown(text);
       setText(text);
+      announce(takenNotice(name));
     }
   }
 
   const off = on('fileChanged', fileChanged);
+  // The editor is the saved copy: text newer than the guest's (from
+  // another tab) goes to the guest now.
+  if (remembered !== undefined && getText() !== remembered) write(getText());
 
   return {
     /** The editor's text changed: write it to the guest once typing stops. */
@@ -162,4 +195,43 @@ export function ensureFolder({
     if (bySlug.get(ex.slug)?.done === done) bySlug.delete(ex.slug);
   });
   return done;
+}
+
+/**
+ * The terminal panel's prepare() for an exercise page (src/ui/shell.js):
+ * write the folder (once per boot of Linux), say when a restart of Linux
+ * lost it, then watch the solution. A page closed meanwhile (isDisposed())
+ * stops there: its WATCH would take the watch from the page now open.
+ *
+ *   getVm(): the LinuxVM or null;  ex: the exercise;  getText(): the editor's solution
+ *   track(text, put): the file sync's track (it sees the solution's write)
+ *   printNote(text): a note in the terminal
+ */
+export function folderPreparer({ getVm, ex, getText, track, isDisposed, printNote, loadFiles }) {
+  const { solution } = ex.files;
+  let folderGeneration = 0; // the boot of Linux this page last wrote the folder in
+  return async function prepare() {
+    const machine = getVm();
+    if (!machine || isDisposed()) return;
+    const { generation } = machine;
+    try {
+      await ensureFolder({
+        vm: machine,
+        ex,
+        solutionText: getText(),
+        loadFiles,
+        putFiles: (dir, files) => track(files[solution], machine.putFiles(dir, files)),
+      });
+      if (isDisposed()) return;
+      if (folderGeneration && folderGeneration !== generation) printNote(RESTARTED_NOTE);
+      folderGeneration = generation;
+    } catch (err) {
+      if (isDisposed()) return;
+      // A restart while writing: the panel prepares again.
+      if (machine.generation === generation) printNote(FOLDER_FAILED_NOTE);
+      console.warn(err);
+    }
+    // Every time: a restart of clmux or Linux forgets the watch.
+    machine.watchFile(ex.slug, solution);
+  };
 }

@@ -72,8 +72,31 @@ describe('transcriptFor', () => {
       '    line 7: f()\n      returned -1, errno = ENOENT\n[ FAILED   ] d');
     assert.equal(fail('errno', 'f()', '-1 ENOENT', '-1 EACCES', { expected: 'ENOENT', actual: 'EACCES' }),
       '    line 7: f()\n      expected: -1 with errno = ENOENT\n      actual:   -1 with errno = EACCES\n[ FAILED   ] d');
-    assert.equal(fail('exit', 'exit()', 'return', 'exit(3)'),
-      '    the test process ended with status 3 before the test finished\n[ FAILED   ] d');
+    assert.equal(fail('exit', 'exit()', 'return', 'exit(3)'), [
+      '    the test process ended with status 3 before the test finished',
+      '    (did the code under test call exit() or _exit()? with make sanitize,',
+      '    look for a sanitizer report above)',
+      '[ FAILED   ] d',
+    ].join('\n'));
+  });
+
+  test('warnings come after what the test printed, in the harness\'s words', () => {
+    const warnings = [
+      { kind: 'child-running', detail: '42' },
+      { kind: 'fd-leak', detail: '3 -> /tmp/ladder-x/out.txt' },
+      { kind: 'zombie', detail: '43' },
+      { kind: 'memory-leak', detail: '64' },
+    ];
+    const text = transcriptFor(result('passed', [t('a', 'copies', 'pass', { output: 'hi\n', warnings })]), exercise);
+    assert.equal(text.split('\n').slice(1, 8).join('\n'), [
+      '[ RUN      ] copies',
+      'hi',
+      '    warning: child process 42 was still running when the test ended',
+      '    warning: file descriptor 3 -> /tmp/ladder-x/out.txt was left open',
+      '    warning: child process 43 exited but was never waited for (zombie)',
+      "    warning: heap memory was never freed (see LeakSanitizer's report above)",
+      '[ OK       ] copies',
+    ].join('\n'));
   });
 
   test('a crash and a timeout are tagged CRASHED and TIMEOUT', () => {

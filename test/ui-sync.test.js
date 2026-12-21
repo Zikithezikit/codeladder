@@ -3,8 +3,10 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, mock, test } from 'node:test';
 
-import { RESTARTED_NOTE } from '../src/ui/shell-text.js';
-import { conflictNotice, createFileSync, ensureFolder, notTextNotice } from '../src/ui/sync.js';
+import { FOLDER_FAILED_NOTE, RESTARTED_NOTE } from '../src/ui/shell-text.js';
+import {
+  conflictNotice, createFileSync, ensureFolder, folderPreparer, notTextNotice, takenNotice,
+} from '../src/ui/sync.js';
 
 const encode = (text) => new TextEncoder().encode(text);
 const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -15,9 +17,13 @@ function fakeVm({ status = 0 } = {}) {
     generation: 1,
     status,
     puts: [],
+    watches: [],
     putFiles(dir, files) {
       vm.puts.push({ dir, files });
-      return Promise.resolve(vm.status);
+      return vm.putResult ? vm.putResult() : Promise.resolve(vm.status);
+    },
+    watchFile(dir, name) {
+      vm.watches.push(`${dir}/${name}`);
     },
     on(event, fn) {
       listeners.set(event, fn);
@@ -33,10 +39,10 @@ function fakeVm({ status = 0 } = {}) {
 }
 
 /** An editor, a fake VM and the sync between them. */
-function setup({ text = 'int x;\n', delayMs } = {}) {
-  const vm = fakeVm();
+function setup({ text = 'int x;\n', delayMs, vm = fakeVm() } = {}) {
   const editor = { text, sets: [] };
   const notes = [];
+  const announced = [];
   const guestChanges = [];
   const sync = createFileSync({
     vm,
@@ -49,6 +55,7 @@ function setup({ text = 'int x;\n', delayMs } = {}) {
       editor.text = t;
     },
     notify: (t) => notes.push(t),
+    announce: (t) => announced.push(t),
     onGuestChange: () => guestChanges.push(1),
     ...(delayMs === undefined ? {} : { delayMs }),
   });
@@ -57,8 +64,26 @@ function setup({ text = 'int x;\n', delayMs } = {}) {
     sync.edited();
   };
   const guest = (data) => vm.fileChanged({ dir: 'copy-file', name: 'copy_file.c', data: typeof data === 'string' ? encode(data) : data });
-  return { vm, editor, notes, guestChanges, sync, type, guest };
+  return { vm, editor, notes, announced, guestChanges, sync, type, guest };
 }
+
+const ex = {
+  slug: 'copy-file',
+  files: { solution: 'copy_file.c', header: 'copy_file.h', test: 'test_copy_file.c' },
+  contents: {
+    'copy_file.h': 'header',
+    'test_copy_file.c': 'tests',
+    'ladder.h': 'harness',
+    'input.bin': new Uint8Array([1, 2, 3]),
+  },
+};
+const loadFiles = async () => ({ 'upper.c': 'demo', Makefile: 'test: ...' });
+
+/** The folder written as the exercise page does: the sync sees the solution's write. */
+const writeFolder = (vm, sync, solutionText) => ensureFolder({
+  vm, ex, solutionText, loadFiles,
+  putFiles: (dir, files) => sync.track(files['copy_file.c'], vm.putFiles(dir, files)),
+});
 
 describe('file sync', () => {
   beforeEach(() => mock.timers.enable({ apis: ['setTimeout'] }));
@@ -83,6 +108,16 @@ describe('file sync', () => {
     type('int x;\n');
     mock.timers.tick(1000);
     assert.equal(vm.puts.length, 0);
+  });
+
+  test('a guest change that replaces the editor text is announced; one that matches it is not', () => {
+    const { editor, announced, guest } = setup({ text: 'int x;\n' });
+    guest('int x;\n');
+    assert.deepEqual(announced, []);
+    guest('int x; /* vi */\n');
+    assert.equal(editor.text, 'int x; /* vi */\n');
+    assert.deepEqual(announced, [takenNotice('copy_file.c')]);
+    assert.match(takenNotice('copy_file.c'), /^copy_file\.c was updated from the terminal \(Ctrl\+Z in the editor undoes it\)\.$/);
   });
 
   test('takes a guest change when the editor is clean', () => {
@@ -246,18 +281,6 @@ describe('file sync', () => {
 });
 
 describe('exercise folder', () => {
-  const ex = {
-    slug: 'copy-file',
-    files: { solution: 'copy_file.c', header: 'copy_file.h', test: 'test_copy_file.c' },
-    contents: {
-      'copy_file.h': 'header',
-      'test_copy_file.c': 'tests',
-      'ladder.h': 'harness',
-      'input.bin': new Uint8Array([1, 2, 3]),
-    },
-  };
-  const loadFiles = async () => ({ 'upper.c': 'demo', Makefile: 'test: ...' });
-
   test('writes the demos, the solution, header, tests, ladder.h, Makefile and extra files', async () => {
     const vm = fakeVm();
     await ensureFolder({ vm, ex, solutionText: 'int mine;\n', loadFiles });
@@ -325,5 +348,147 @@ describe('exercise folder', () => {
     await ensureFolder({ vm, ex, solutionText: 'a', loadFiles });
     assert.equal(vm.puts.length, 2);
     await settle();
+  });
+});
+
+describe('revisiting an exercise', () => {
+  beforeEach(() => mock.timers.enable({ apis: ['setTimeout'] }));
+  afterEach(() => mock.timers.reset());
+
+  test('a guest change made from another exercise\'s terminal reaches the editor; nothing is overwritten', async () => {
+    const vm = fakeVm();
+    const first = setup({ vm, text: 'int v1;\n' });
+    await writeFolder(vm, first.sync, 'int v1;\n');
+    first.sync.dispose();
+    // In another exercise's terminal: vi ../copy-file/copy_file.c. That
+    // exercise's file was watched, so the page heard nothing.
+    const again = setup({ vm, text: 'int v1;\n' });
+    mock.timers.tick(5000);
+    assert.equal(vm.puts.length, 1, 'nothing written on the revisit');
+    // WATCH reports the file as it is.
+    again.guest('int v1; /* vi */\n');
+    assert.equal(again.editor.text, 'int v1; /* vi */\n');
+    assert.deepEqual(again.notes, []);
+    assert.deepEqual(again.announced, [takenNotice('copy_file.c')]);
+    mock.timers.tick(5000);
+    assert.equal(vm.puts.length, 1);
+    // The next edit builds on the vi work.
+    again.type('int v1; /* vi */ int v2;\n');
+    mock.timers.tick(500);
+    assert.equal(vm.puts.at(-1).files['copy_file.c'], 'int v1; /* vi */ int v2;\n');
+  });
+
+  test('newer editor text from another tab is written at once; the older guest text does not replace it', async () => {
+    const vm = fakeVm();
+    const first = setup({ vm, text: 'int old;\n' });
+    await writeFolder(vm, first.sync, 'int old;\n');
+    first.sync.dispose();
+    // Another tab saved newer code; this tab's Linux still has the old.
+    const again = setup({ vm, text: 'int newer;\n' });
+    assert.deepEqual(vm.puts.at(-1), { dir: 'copy-file', files: { 'copy_file.c': 'int newer;\n' } });
+    again.guest('int old;\n'); // the report on WATCH, before that write
+    assert.equal(again.editor.text, 'int newer;\n');
+    await settle();
+    again.guest('int newer;\n'); // the write's own report
+    assert.deepEqual(again.editor.sets, []);
+    assert.deepEqual(again.notes, []);
+    assert.deepEqual(again.announced, []);
+    assert.equal(vm.puts.length, 2);
+  });
+
+  test('the first visit after a boot writes nothing extra and says nothing', async () => {
+    const vm = fakeVm();
+    const old = setup({ vm, text: 'int a;\n' });
+    await writeFolder(vm, old.sync, 'int a;\n');
+    old.sync.dispose();
+    vm.generation += 1; // Linux restarted: the folder is gone
+    const visit = setup({ vm, text: 'int b;\n' });
+    mock.timers.tick(5000);
+    assert.equal(vm.puts.length, 1);
+    await writeFolder(vm, visit.sync, 'int b;\n');
+    visit.guest('int b;\n'); // the report on WATCH
+    mock.timers.tick(5000);
+    assert.equal(vm.puts.length, 2);
+    assert.deepEqual(visit.editor.sets, []);
+    assert.deepEqual(visit.notes, []);
+    assert.deepEqual(visit.announced, []);
+    assert.deepEqual(visit.guestChanges, []);
+  });
+});
+
+describe('preparing the terminal for an exercise page', () => {
+  /** prepare() of a page whose sync is `sync`; dispose() closes the page. */
+  function page(vm, sync, text = 'int x;\n') {
+    let disposed = false;
+    const notes = [];
+    const prepare = folderPreparer({
+      getVm: () => vm,
+      ex,
+      getText: () => text,
+      track: (t, put) => sync.track(t, put),
+      isDisposed: () => disposed,
+      printNote: (t) => notes.push(t),
+      loadFiles,
+    });
+    return { prepare, notes, dispose: () => { disposed = true; } };
+  }
+
+  test('writes the folder, then watches the solution; after a restart it says so', async () => {
+    const { vm, sync } = setup();
+    const p = page(vm, sync);
+    await p.prepare();
+    assert.equal(vm.puts.length, 1);
+    assert.deepEqual(vm.watches, ['copy-file/copy_file.c']);
+    await p.prepare();
+    assert.equal(vm.puts.length, 1);
+    assert.deepEqual(p.notes, []);
+    vm.generation += 1;
+    await p.prepare();
+    assert.equal(vm.puts.length, 2);
+    assert.deepEqual(p.notes, [RESTARTED_NOTE]);
+    assert.equal(vm.watches.length, 3);
+  });
+
+  test('a failed write says so and still watches', async () => {
+    const { vm, sync } = setup();
+    vm.status = 254;
+    const warn = mock.method(console, 'warn', () => {});
+    const p = page(vm, sync);
+    await p.prepare();
+    warn.mock.restore();
+    assert.deepEqual(p.notes, [FOLDER_FAILED_NOTE]);
+    assert.deepEqual(vm.watches, ['copy-file/copy_file.c']);
+  });
+
+  test('a page closed while its folder is written sends no WATCH', async () => {
+    const { vm, sync } = setup();
+    let finish;
+    vm.putResult = () => new Promise((resolve) => { finish = resolve; });
+    const a = page(vm, sync);
+    const prepared = a.prepare();
+    await settle();
+    // The learner went on to another exercise, which watches its file.
+    a.dispose();
+    vm.watchFile('other', 'other.c');
+    finish(0);
+    await prepared;
+    assert.deepEqual(vm.watches, ['other/other.c']);
+    assert.deepEqual(a.notes, []);
+  });
+
+  test('a page closed while its folder write fails sends no WATCH and no note', async () => {
+    const { vm, sync } = setup();
+    let fail;
+    vm.putResult = () => new Promise((resolve) => { fail = () => resolve(-1); });
+    const warn = mock.method(console, 'warn', () => {});
+    const a = page(vm, sync);
+    const prepared = a.prepare();
+    await settle();
+    a.dispose();
+    fail();
+    await prepared;
+    warn.mock.restore();
+    assert.deepEqual(vm.watches, []);
+    assert.deepEqual(a.notes, []);
   });
 });

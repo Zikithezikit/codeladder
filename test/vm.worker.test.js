@@ -71,10 +71,15 @@ function runWorker({ version = null, stale = false }, until) {
 const reports = (messages) =>
   messages.filter((m) => m.type === 'log' && m.text.startsWith('{')).map((m) => JSON.parse(m.text));
 
-test('the kernel command line gets noirqdebug; files are untagged without a Linux version', async () => {
+test('the kernel command line gets noirqdebug and the time; files are untagged without a Linux version', async () => {
+  const before = Math.floor(Date.now() / 1000);
   const messages = await runWorker({}, (m) => m.type === 'log' && m.text.includes('fetched'));
+  const after = Math.floor(Date.now() / 1000);
   const [start, fetched] = reports(messages);
-  assert.equal(start.cmdline, 'noirqdebug');
+  // The guest sets its clock from codeladder.epoch (image/guest/rc).
+  const m = /^noirqdebug codeladder\.epoch=(\d+)$/.exec(start.cmdline);
+  assert.ok(m, start.cmdline);
+  assert.ok(Number(m[1]) >= before && Number(m[1]) <= after, start.cmdline);
   assert.equal(start.memoryMB, 64);
   assert.equal(start.cfg, 'http://site.test/linux/vm.cfg');
   assert.equal(start.file, 'http://site.test/linux/rootfs/files/0000000000000034');

@@ -12,7 +12,12 @@ export const RESTART_CONFIRM = 'Running programs stop and files made in the term
 /** After a reboot, once the exercise folder is written again (src/ui/exercise.js). */
 export const RESTARTED_NOTE = 'Linux was restarted: programs stopped and files made in the terminal are gone. '
   + 'Your solution was written back.';
+/** When the exercise folder could not be written (src/ui/sync.js, folderPreparer). */
+export const FOLDER_FAILED_NOTE = 'The exercise files could not be written into Linux; '
+  + 'they are written again when the next shell starts.';
 export const SHELL_ENDED = '[shell ended: press Enter for a new one]';
+/** Linux did not answer the request for a shell (src/vm/client.js, openShell). */
+export const SHELL_NO_ANSWER = '[the shell did not start: press Enter to try again]';
 
 /** Under the terminal: the way out for keyboard users (see createFocusEscape). */
 export const KEYS_NOTE = 'In the terminal, Tab completes. To move focus out of the terminal, press Esc and then Tab.';
@@ -39,6 +44,15 @@ export function runButtonState({ vmStatus, busy, name }) {
   if (vmStatus === 'unavailable') return { disabled: true, title: '' };
   if (busy) return { disabled: true, title: `${name || 'A program'} is running in the terminal: quit it to use this button` };
   return { disabled: false, title: '' };
+}
+
+/**
+ * The keys click-to-run types for a command: Ctrl-E (end of line) and
+ * Ctrl-U (delete to the start of the line) clear whatever is half-typed at
+ * the prompt, then the command and Enter.
+ */
+export function commandKeys(cmd) {
+  return `\x05\x15${cmd}\r`;
 }
 
 /** Whether leaving the page should ask first: once the terminal has been used. */

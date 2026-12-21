@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { LinuxVM } from '../src/vm/client.js';
 
 const RS = '\x1e';
+// What clmux prints when it starts.
+const READY = `${RS}CLVERSION 1\n${RS}CLREADY\n`;
 const enc = new TextEncoder();
 
 // A stand-in for src/vm/worker.js plus the guest agent.
@@ -37,7 +39,7 @@ class FakeWorker {
       this.emit({ type: 'phase', phase: 'loading' });
       this.emit({ type: 'progress', loadedBytes: 1000 });
       this.emit({ type: 'phase', phase: 'booting' });
-      this.out(`Linux booting\n${RS}CLREADY\n`);
+      this.out(`Linux booting\n${READY}`);
     } else if (msg.type === 'import') {
       this.imports.push(msg);
     } else if (msg.type === 'input') {
@@ -311,7 +313,7 @@ test('a silent guest is rebooted by the watchdog and the job reported as crashed
 test('an agent restart (CLREADY) during a job reports it as crashed', async () => {
   const vm = makeVM((w, line) => {
     const id = line.split(' ')[1];
-    w.out(`${RS}CLBEGIN ${id}\nabout to die\n${RS}CLREADY\n`);
+    w.out(`${RS}CLBEGIN ${id}\nabout to die\n${READY}`);
   });
   const out = await vm.runJob({ files: { a: 'x' } });
   assert.equal(out.crashed, true);
@@ -507,11 +509,11 @@ test('a clmux restart ends the shell but is not a reboot', async () => {
   vm.onRebooted = () => rebooted++;
   await vm.boot();
   const w = FakeWorker.instances[0];
-  w.out(`${RS}CLREADY\n`);
+  w.out(READY);
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(exits, 0, 'no shell was open');
   await vm.openShell('x', { cols: 80, rows: 24 });
-  w.out(`${RS}CLREADY\n`);
+  w.out(READY);
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(exits, 1);
   assert.equal(rebooted, 0);
@@ -529,5 +531,128 @@ test('a fatal emulator error ends a PUT and a pending openShell at once', async 
   w.emit({ type: 'fatal', message: 'abort: out of memory' });
   await assert.rejects(open, /out of memory/);
   assert.equal(await put, -1);
+  vm.terminate();
+});
+
+test('a guest without the protocol version (another build) restarts Linux, then asks for a reload', async () => {
+  const vm = new LinuxVM({
+    base: 'http://example.test/linux/',
+    createWorker: () => {
+      const w = new FakeWorker(echoJob);
+      // An older Linux, for example from a service worker's cache: its
+      // agent says CLREADY but no CLVERSION.
+      w.out = function (text) {
+        FakeWorker.prototype.out.call(this, text.replace(`${RS}CLVERSION 1\n`, ''));
+      };
+      return w;
+    },
+  });
+  FakeWorker.instances = [];
+  await assert.rejects(vm.boot(), /site was updated.*reload the page/);
+  assert.equal(FakeWorker.instances.length, 2);
+  assert.equal(vm.status, 'crashed');
+  vm.terminate();
+});
+
+test('a guest of another protocol version is restarted with the current build', async () => {
+  let starts = 0;
+  const vm = new LinuxVM({
+    base: 'http://example.test/linux/',
+    createWorker: () => {
+      const w = new FakeWorker(echoJob);
+      if (++starts === 1) {
+        w.out = function (text) {
+          FakeWorker.prototype.out.call(this, text.replace('CLVERSION 1', 'CLVERSION 7'));
+        };
+      }
+      return w;
+    },
+  });
+  await vm.boot();
+  assert.equal(starts, 2);
+  assert.equal(vm.status, 'ready');
+  const out = await vm.runJob({ files: { a: 'x' } });
+  assert.equal(out.status, 0);
+  vm.terminate();
+});
+
+test('an openShell the guest never answers rejects after the shell timeout', async () => {
+  const vm = makeVM(echoJob, { shellTimeoutSeconds: 0.05 });
+  await vm.boot();
+  FakeWorker.instances[0].guest = (w, line) => line.startsWith('TOPEN');
+  await assert.rejects(vm.openShell('x', { cols: 80, rows: 24 }), (err) => err.timedOut && /did not start/.test(err.message));
+  vm.terminate();
+});
+
+test('the shell timeout does not run while a job holds the guest', async () => {
+  // clmux runs TOPEN only after the job in flight.
+  let pending = null;
+  const vm = makeVM((w, line) => {
+    pending = () => echoJob(w, line);
+  }, { shellTimeoutSeconds: 0.05 });
+  await vm.boot();
+  const w = FakeWorker.instances[0];
+  const job = vm.runJob({ files: { a: 'x' } });
+  await new Promise((r) => setTimeout(r, 10));
+  w.guest = (w, line) => line.startsWith('TOPEN');
+  const open = vm.openShell('x', { cols: 80, rows: 24 });
+  let settled = false;
+  open.then(() => { settled = true; }, () => { settled = true; });
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(settled, false);
+  pending();
+  await job;
+  w.out(`${RS}CLTOPEN t1\n`);
+  await open;
+  vm.terminate();
+});
+
+test('until the new shell runs, the old one is not heard and typing waits for the new one', async () => {
+  const vm = makeVM(echoJob);
+  const output = [];
+  vm.onShellOutput = (bytes) => output.push(String.fromCharCode(...bytes));
+  await vm.openShell('a', { cols: 80, rows: 24 });
+  const w = FakeWorker.instances[0];
+  w.out(`${RS}CLTOUT ${b64('old shell\n')}\n`);
+  await new Promise((r) => setTimeout(r, 10));
+  let topen = null;
+  w.guest = (w, line) => {
+    if (!line.startsWith('TOPEN')) return false;
+    topen = line.split(' ')[1];
+    return true;
+  };
+  const open = vm.openShell('b', { cols: 80, rows: 24 });
+  await new Promise((r) => setTimeout(r, 10));
+  // The previous session still prints until clmux runs TOPEN.
+  w.out(`${RS}CLTOUT ${b64('y\ny\n')}\n`);
+  vm.shellInput('ls');
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(w.lines.filter((l) => l.startsWith('TIN')), []);
+  // CLTOPEN and the new shell's first prompt in one chunk.
+  w.emit({ type: 'output', data: enc.encode(`${RS}CLTOPEN ${topen}\r\n${RS}CLTOUT ${b64('$ ')}\r\n`) });
+  await open;
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(output, ['old shell\n', '$ ']);
+  assert.deepEqual(w.lines.filter((l) => l.startsWith('TIN')).map((l) => atob(l.slice(4))), ['ls']);
+  vm.shellInput('x');
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(w.lines.filter((l) => l.startsWith('TIN')).map((l) => atob(l.slice(4))), ['ls', 'x']);
+  vm.terminate();
+});
+
+test('typing held for a shell that did not start is dropped', async () => {
+  const vm = makeVM(echoJob);
+  await vm.boot();
+  const w = FakeWorker.instances[0];
+  w.guest = (w, line) => line.startsWith('TOPEN');
+  const open = vm.openShell('x', { cols: 80, rows: 24 });
+  await new Promise((r) => setTimeout(r, 10));
+  vm.shellInput('lost');
+  w.out(`${RS}CLTEXIT\n`);
+  await assert.rejects(open, /shell/);
+  w.guest = null;
+  await vm.openShell('x', { cols: 80, rows: 24 });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(w.lines.filter((l) => l.startsWith('TIN')), []);
   vm.terminate();
 });

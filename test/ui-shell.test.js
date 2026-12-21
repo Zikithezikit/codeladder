@@ -7,6 +7,7 @@ import {
   RESTART_CONFIRM,
   KEYS_NOTE,
   beforeUnloadNeeded,
+  commandKeys,
   createFocusEscape,
   dimLines,
   formatPauseNote,
@@ -16,6 +17,10 @@ import {
 } from '../src/ui/shell-text.js';
 
 describe('terminal panel helpers', () => {
+  test('click-to-run clears a half-typed line first (busybox line editing: Ctrl-E, Ctrl-U)', () => {
+    assert.equal(commandKeys('make test'), '\x05\x15make test\r');
+  });
+
   test('beforeUnloadNeeded is false until the terminal is used', () => {
     assert.equal(beforeUnloadNeeded({ used: false }), false);
     assert.equal(beforeUnloadNeeded({}), false);
