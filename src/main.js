@@ -157,5 +157,21 @@ if ('serviceWorker' in navigator) {
         console.warn('service worker registration failed', err);
       });
     });
+    // A page shell cached by an older service worker may lack the headers
+    // that make the page cross-origin isolated (the C assistant needs them).
+    // When the new worker takes over, reload once to get the current shell.
+    if (globalThis.crossOriginIsolated === false && navigator.serviceWorker.controller) {
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        const key = 'codeladder:isolation-reload';
+        try {
+          if (sessionStorage.getItem(key)) return;
+          sessionStorage.setItem(key, '1');
+        } catch {
+          return; // no way to make sure this happens only once
+        }
+        ctx.progress.flush();
+        location.reload();
+      });
+    }
   }
 }

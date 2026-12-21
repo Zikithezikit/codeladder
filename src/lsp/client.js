@@ -28,7 +28,7 @@ export function unsupportedReason(env = globalThis) {
   if (VERSION === 'none') return 'this build of the site does not include the C language server';
   if (typeof env.WebAssembly !== 'object') return 'this browser has no WebAssembly';
   if (typeof env.SharedArrayBuffer !== 'function' || env.crossOriginIsolated === false) {
-    return 'this page is not cross-origin isolated, so the browser does not allow the shared memory clangd needs';
+    return 'this page is not cross-origin isolated, so the browser does not allow the shared memory clangd needs (reloading the page may fix this)';
   }
   if (typeof env.DecompressionStream !== 'function') return 'this browser has no DecompressionStream';
   if (typeof env.Worker !== 'function') return 'this browser has no Web Workers';

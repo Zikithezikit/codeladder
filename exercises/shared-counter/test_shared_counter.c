@@ -292,16 +292,49 @@ static void use_some_stack(void) {
     space[sizeof space - 1] = 0;
 }
 
-/* What happened to a child that called counter_create() with no memory
- * left for new mappings, when it never got to send back the result. */
+/* The child in the test below ends with this status when the test itself
+ * could not be set up (not the code under test's fault). */
+#define SETUP_FAILED 125
+
+/* What counter_create() did when no new memory mapping could be made. */
+struct create_result {
+    struct counter *returned;
+    int saved_errno;
+    char fd_leak[200];  /* "<fd> -> <target>" of a descriptor it left open, or "" */
+    int memory_leaked;  /* LeakSanitizer found leaked heap memory (make sanitize) */
+};
+
+/* In the child: note the first descriptor open now that was not in before. */
+static void find_fd_leak(const unsigned char *before, char *out, size_t size) {
+    unsigned char after[128];
+    int fd;
+    ladder_open_fds(after);
+    for (fd = 0; fd < 1024; ++fd) {
+        if ((after[fd / 8] & (1u << (fd % 8))) && !(before[fd / 8] & (1u << (fd % 8)))) {
+            char link[64], target[150];
+            ssize_t n;
+            snprintf(link, sizeof link, "/proc/self/fd/%d", fd);
+            n = readlink(link, target, sizeof target - 1);
+            target[n > 0 ? n : 0] = '\0';
+            snprintf(out, size, "%d -> %s", fd, target);
+            return;
+        }
+    }
+}
+
+/* What happened to the child when it never sent back the result. */
 static void describe_unreturned(int status, char *out, size_t size) {
     if (WIFSIGNALED(status)) {
         snprintf(out, size, "killed by %s (is mmap's result compared with MAP_FAILED?)",
                  ladder_signal_name(WTERMSIG(status)));
+    } else if (WIFEXITED(status) && WEXITSTATUS(status) == SETUP_FAILED) {
+        snprintf(out, size, "the test could not lower RLIMIT_AS (status %d)", SETUP_FAILED);
     } else {
+        /* A sanitizer that finds a problem while mmap fails cannot map
+         * memory for its report either, so it ends the process early. */
         snprintf(out, size,
-                 "ended with status %d before returning (exit() called? sanitizers "
-                 "cannot report while mmap fails: try make test)",
+                 "ended with status %d before returning: exit() called, or a sanitizer stopped "
+                 "it (is mmap's result compared with MAP_FAILED?)",
                  WEXITSTATUS(status));
     }
 }
@@ -309,30 +342,40 @@ static void describe_unreturned(int status, char *out, size_t size) {
 static void test_counter_create_returns_null_when_mmap_fails(void) {
     /* The child lowers the limit and calls counter_create(), so that if the
      * call crashes, this process still has the memory to report it. */
-    struct {
-        struct counter *returned;
-        int saved_errno;
-    } result = {NULL, 0};
+    struct create_result result;
     char what_happened[160] = "returned";
     int fds[2], status;
     ssize_t got;
     pid_t pid;
+    memset(&result, 0, sizeof result);
     ASSERT_SYSCALL(pipe(fds));
+    fflush(NULL); /* or the child would print this process's pending output again */
     ASSERT_SYSCALL(pid = fork());
     if (pid == 0) {
-        struct rlimit none;
+        struct rlimit old, none;
+        unsigned char before[128];
         close(fds[0]);
         use_some_stack(); /* so the stack need not grow while the limit is low */
-        getrlimit(RLIMIT_AS, &none);
+        ladder_open_fds(before);
+        if (getrlimit(RLIMIT_AS, &old) == -1) {
+            _exit(SETUP_FAILED);
+        }
+        none = old;
         none.rlim_cur = 0; /* no new memory mapping can be made */
         if (setrlimit(RLIMIT_AS, &none) == -1) {
-            _exit(1);
+            _exit(SETUP_FAILED);
         }
         errno = 0;
         result.returned = counter_create();
         result.saved_errno = errno;
+        setrlimit(RLIMIT_AS, &old);
+        find_fd_leak(before, result.fd_leak, sizeof result.fd_leak);
+#ifdef LADDER_ASAN
+        result.memory_leaked = __lsan_do_recoverable_leak_check();
+#endif
+        fflush(NULL); /* keep anything counter_create() printed */
         if (write(fds[1], &result, sizeof result) != (ssize_t)sizeof result) {
-            _exit(1);
+            _exit(SETUP_FAILED);
         }
         _exit(0);
     }
@@ -347,6 +390,13 @@ static void test_counter_create_returns_null_when_mmap_fails(void) {
     ASSERT_EQ_STR("returned", what_happened);
     ASSERT_NULL(result.returned);
     ASSERT_EQ_ERRNO(ENOMEM, result.saved_errno);
+    /* The harness checks for leaks in this process only: pass on the child's. */
+    if (result.fd_leak[0] != '\0') {
+        ladder_warn("fd-leak", result.fd_leak);
+    }
+    if (result.memory_leaked) {
+        ladder_warn("memory-leak", "see the LeakSanitizer report");
+    }
 }
 
 static void test_counter_destroy_unmaps_the_counter(void) {

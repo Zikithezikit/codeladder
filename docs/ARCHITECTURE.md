@@ -271,6 +271,9 @@ signature help, live diagnostics, go to definition (F12), references
   `Cross-Origin-Embedder-Policy: require-corp`. Without isolation (or
   without WebAssembly, workers or `DecompressionStream`) the editor works
   as before and the status line says why the assistant is unavailable.
+  A page shell cached by an older service worker can lack these headers;
+  `src/main.js` then reloads once (per tab session) when the new service
+  worker takes over.
 - Transport: clangd reads stdin, which in a worker cannot block. The patch
   `image/clangd/0001-wait-for-stdin.patch` makes clangd await
   `Module.stdinReady()` before each read (Asyncify suspends it), and the
@@ -314,8 +317,17 @@ in the background once Linux is in use; see "Deploys" above),
 cache-first for `/clangd/*` (one cache per hash of `vendor/clangd`),
 stale-while-revalidate for the app shell and `/exercises/*` (every
 exercise is precached at install, so the site works offline after the
-first visit). A new deploy is picked up on the next page load after the
-new service worker installs.
+first visit). Cloudflare Pages redirects `/x.html` to `/x`, which it would
+do to every exercise's `README.html`; the worker stores such a redirected
+response as a plain copy under the name the page asks for (navigations
+are never answered from a redirected response). A new deploy is picked
+up on the next page load after the new service worker installs.
+
+`public/404.html` makes Pages answer missing paths with a real 404.
+Without it Pages treats the site as a single-page app and answers every
+missing path with `index.html` and status 200, which the cache-first
+rules above could store in place of a guest or clangd file. The app uses
+hash routes, so it does not need that fallback.
 
 ## Build and licenses
 

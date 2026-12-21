@@ -64,11 +64,24 @@ async function eachLimited(items, limit, fn) {
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, lane));
 }
 
+/**
+ * The response to store for an app file, or null. Cloudflare Pages
+ * redirects /x.html to /x (the exercise READMEs), so a redirected response
+ * is stored as a plain copy under the name the page asks for. A navigation
+ * must never be answered with a redirected response, so those are skipped.
+ */
+function forAppCache(res, navigation = false) {
+  if (res.status !== 200) return null;
+  if (!res.redirected) return res;
+  if (navigation) return null;
+  return new Response(res.body, { status: 200, statusText: res.statusText, headers: res.headers });
+}
+
 async function precache(cache, paths, mode) {
   await eachLimited(paths, 6, async (p) => {
     const url = scoped(p);
-    const res = await fetch(url, { cache: mode });
-    if (res.status === 200 && !res.redirected) await cache.put(url, res);
+    const res = forAppCache(await fetch(url, { cache: mode }), url === SCOPE);
+    if (res) await cache.put(url, res);
   });
 }
 
@@ -178,7 +191,8 @@ async function staleWhileRevalidate(event, request, cacheName, key = request) {
   const hit = await cache.match(key);
   const network = fetch(request)
     .then(async (res) => {
-      if (res.status === 200 && !res.redirected) await cache.put(key, res.clone());
+      const copy = forAppCache(res.clone(), request.mode === 'navigate');
+      if (copy) await cache.put(key, copy);
       return res;
     })
     .catch(() => null);
