@@ -5,10 +5,17 @@ pipes, signals, threads and sockets, in 30 short exercises.
 
 **https://codeladder.pages.dev**
 
-Each exercise is a small C function you implement against real tests. The
-site runs a real 64-bit Linux (RISC-V, Linux 4.15, musl, TinyCC) inside your
-browser tab, compiles your code there and runs the tests against the real
-kernel. No install, no account; your code and progress stay in your browser.
+Each exercise is a small C function you implement against real tests, and
+a page in three steps: Learn (the lesson), Example (a demo program to
+compile and run) and Exercise (the editor and the tests). The site runs a
+real 64-bit Linux (RISC-V, Linux 4.15, musl, TinyCC) inside your browser
+tab, compiles your code there and runs the tests against the real kernel.
+On the Example and Exercise steps you also get a terminal in that Linux
+(`sh`, `vi`, `gcc`, `make`, `strace`): click a command in the lesson to run
+it, edit your solution in `vi` or in the editor (they share the exercise
+folder), and run `make test` yourself. No install, no account; your code
+and progress stay in your browser. Files you make in the terminal live only
+in that tab; your solution in the editor is saved.
 When a test fails, the mentor explains what went wrong: errno and signal
 names in plain English, compiler messages, leaked file descriptors, zombie
 processes, and common Linux API mistakes in your code.
@@ -54,6 +61,8 @@ npm run dev                # build into dist/ and serve it on http://127.0.0.1:8
 npm test                   # JavaScript unit tests
 npm run check              # every exercise: reference passes, stub fails cleanly (gcc + sanitizers)
 npm run vm:smoke -- --all  # every exercise in the browser's wasm Linux, headless in Node
+npm run vm:smoke -- --shell   # the terminal: folder, shell, make test, vi, a reboot
+python3 tools/test_clmux.py   # the guest's console multiplexer, on the host
 python3 tools/check_exercises.py --guest   # also in the native RISC-V guest (needs image/out, Docker)
 python3 tools/try_solution.py copy-file my.c [--host]   # run your own solution like the site does
 sh image/build.sh          # rebuild the Linux guest (Docker; versions pinned in image/packages.lock)

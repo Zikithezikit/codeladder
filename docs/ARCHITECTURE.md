@@ -20,7 +20,8 @@ image/                      how the Linux guest is built (Docker, pinned version
   assemble_rootfs.sh          riscv64 Alpine rootfs from packages (no emulation needed)
   fetch_sources.sh            the packages' recipes, sources and exact .apk files
   guest/                      init (rc, inittab, profile), clmux (the console
-                              multiplexer, C) and run-job (runs a test job)
+                              multiplexer, C), run-job (runs a test job) and
+                              the gcc wrapper for TinyCC
   licenses/                   license texts of the guest's components
   packages.lock               the Alpine package versions in the guest
   build.sh                    builds everything below into image/out/; its
@@ -359,15 +360,23 @@ programming:
   header shows the status, the line "Files you make in the terminal live
   only in this tab: ...", and Restart Linux (asks in a page dialog, then
   reboots). After `exit` the panel offers a new shell on Enter; after any
-  reboot it opens a new one. Notes and
-  transcripts go above the prompt only while no program owns the screen
-  (the shell redraws its line on a size change, so the panel sends one).
-  While a test job pauses the learner's programs a dim line says so. Tab
-  goes to the shell; Esc and then Tab moves focus out (a note under the
-  terminal says so). Esc itself reaches the shell only while a program
-  (vi, less) runs: at busybox's prompt a lone ESC would make it throw away
-  the next burst of input as an unknown key sequence. Once the terminal was used (typed into, or a file
-  changed in the guest), leaving the tab asks the browser to confirm: the
+  reboot it opens a new one. Notes and transcripts (`src/ui/shell-text.js`,
+  `src/ui/transcript.js`) go above the prompt only while no program owns
+  the screen (the shell redraws its line on a size change, so the panel
+  sends one). While a test job pauses the learner's programs a dim line
+  says so. Tab goes to the shell; Esc and then Tab moves focus out (a note
+  under the terminal says so). Esc itself reaches the shell only while a
+  program (vi, less) runs: at busybox's prompt a lone ESC would make it
+  throw away the next burst of input as an unknown key sequence.
+- Run tests in the exercise step prints a `make test`-style transcript in
+  the terminal (`src/ui/transcript.js`): the lines `make test` would have
+  printed for the same run (compiler messages, each test's `RUN`/`OK`/
+  `FAILED` lines with the failure reports, the summary), built from the
+  job's result. The job is the same one
+  as before (see "Running a job"), so the progress record and the results
+  panel are unchanged, and the learner's programs are paused while it runs.
+- Leaving: once the terminal was used (typed into, or a file changed in
+  the guest), leaving the tab asks the browser to confirm: the
   controller's `markUsed()` adds the `beforeunload` listener for the
   tab's life, since the guest's files outlive any one exercise page. The
   controller (`src/ui/vm.js`, `on(event, fn)`) passes the VM's shell and
@@ -489,6 +498,14 @@ hash routes, so it does not need that fallback.
 
 ## Build and licenses
 
+For each exercise `tools/build.mjs` splits README.md at its `## Demo` and
+`## Your turn` headings (`splitLesson`; headings inside code fences do not
+count) into the title and hook, Learn, Example and Exercise, and renders
+README.html as one `<section data-step>` per part. Every ```` ```c name.c ````
+block becomes `dist/exercises/<slug>/demo/<name>`, and the download's
+Makefile is written next to the files, so the page can put the whole
+folder into the guest (see "Exercise folder and file sync").
+
 `tools/build.mjs` is strict by default (Cloudflare Pages runs
 `npm run build`): a missing exercise, mentor module, `src/vm/worker.js`,
 `vendor/linux/` or `vendor/clangd/`, or a bundled npm package without a license file,
@@ -510,6 +527,9 @@ esbuild's metafile). The guest's licenses are `dist/linux/licenses/` and
   with the host's cc and driven on a pseudo-terminal in test mode.
 - `npm test`: JS unit tests (`node --test`).
 - `node tools/vm_smoke.mjs [--all]`: exercises in the browser's wasm
-  Linux, headless in Node.
+  Linux, headless in Node. `--shell` checks the terminal instead: the
+  exercise folder, a shell in it, a demo compiled and run, `make test`,
+  an edit in `vi` reported as a file change, test jobs while a program
+  runs and while the shell floods the console, and a reboot.
 - `.github/workflows/ci.yml` runs `npm test`, `npm run build` (strict),
   the host checks and `node tools/vm_smoke.mjs --all`.

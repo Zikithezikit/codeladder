@@ -411,7 +411,7 @@ async function main() {
         const bad = await vm.runJob({ files: { 'run.sh': 'echo "@@COMPILE"\ntcc -o x nope.c 2>&1\necho rc=$?\nid -u\n' }, timeoutSeconds: 10 });
         check(bad.status === 0 && /rc=1/.test(bad.output) && /\n1000\n$/.test(bad.output),
           'errors are reported and jobs run as uid 1000', bad.output);
-        check(await vm.ping(5000), 'agent answers PING');
+        check(await vm.ping(5000), 'clmux answers PING');
 
         // Thousands of lines a second (an endless printf loop) used to make
         // the guest kernel turn the console interrupt off ("Disabling IRQ
@@ -430,7 +430,7 @@ async function main() {
           flood.output.slice(-500));
 
         // A fork loop outside any test, killed by the job's time limit, used
-        // to outrun the agent's cleanup and leave every later job unable to fork.
+        // to outrun run-job's cleanup and leave every later job unable to fork.
         const forker = '#include <unistd.h>\nint main(void){for(;;)if(fork()<0)usleep(1000);}\n';
         const forks = await vm.runJob({
           files: { 'f.c': forker, 'run.sh': 'tcc -o f f.c && ./f\n' }, timeoutSeconds: 4,
