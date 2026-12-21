@@ -28,6 +28,11 @@ For each exercise (exercises/<slug>/ with .meta/config.json):
      program a lesson's commands (the `$ ` lines of its ```console blocks)
      run must exist in the guest (`command -v`), and each option they give
      a busybox applet must appear in its --help text, which names them all.
+     The option check is rough: an option is a word that starts with - or
+     -- and a letter; the words after it (its arguments) are not checked,
+     and combined short options (-la) are split into letters, each of
+     which must appear in the help text. Program names must be plain
+     (letters, digits, _ . + -): they go into the guest's job script.
 """
 
 from __future__ import annotations
@@ -447,7 +452,7 @@ for p in {programs}; do
   if path=$(command -v "$p"); then
     echo "@@CMD $p 0"
     case $path in
-      /*) echo "@@HELP $p"; timeout 5 "$p" --help </dev/null 2>&1 | head -60; echo "@@HELPEND $p" ;;
+      /*) echo "@@HELP $p"; timeout 5 "$p" --help </dev/null 2>&1 | head -200; echo "@@HELPEND $p" ;;
     esac
   else
     echo "@@CMD $p 1"
@@ -456,8 +461,16 @@ done
 """
 
 
+PROGRAM_NAME = re.compile(r"[\w.+-]+")
+
+
 def option_problems(name: str, options: list[str], help_text: str) -> list[str]:
-    """The options that a busybox applet's --help text does not name."""
+    """The options that a busybox applet's --help text does not name.
+
+    A long option counts without its =value; a short option word (-la) is
+    split into its letters, each of which the help text must name. Option
+    arguments (the 5 of -n 5) are not options and are not checked.
+    """
     if not help_text.startswith("BusyBox"):
         return []
     letters = set("".join(re.findall(r"(?<![\w-])-([A-Za-z0-9]+)", help_text)))
@@ -476,12 +489,17 @@ def check_guest_demos(guest: Guest, slug: str) -> list[str]:
     readme = (EXERCISES / slug / "README.md").read_text()
     programs = demo_programs(readme)
     commands = [(command, command_programs(command)) for command in lesson_commands(readme)]
+    errors = []
+    odd = sorted({name for _, found in commands for name, _ in found
+                  if not PROGRAM_NAME.fullmatch(name)})
+    for name in odd:
+        errors.append(f"{slug}: a lesson command runs {name!r}, which is not a plain program name")
+    commands = [(command, [(n, o) for n, o in found if n not in odd]) for command, found in commands]
     used = sorted({name for _, found in commands for name, _ in found})
     job = {name: source.encode() for name, source in programs}
-    job["run.sh"] = DEMO_RUN_SH.format(names=" ".join(name for name, _ in programs),
-                                       programs=" ".join(used)).encode()
+    job["run.sh"] = DEMO_RUN_SH.format(names=" ".join(shlex.quote(name) for name, _ in programs),
+                                       programs=" ".join(shlex.quote(p) for p in used)).encode()
     out = guest.run(job, 60 + 30 * len(programs) + 5 * len(used))
-    errors = []
     missing = set(re.findall(r"^@@CMD (\S+) 1$", out, re.M))
     helps = dict(re.findall(r"^@@HELP (\S+)\n(.*?)^@@HELPEND \1$", out, re.M | re.S))
     for command, found in commands:

@@ -112,10 +112,19 @@ function serve(rootDir) {
 const BOOTSTRAP = `
 const { parentPort, workerData } = require('node:worker_threads');
 globalThis.self = globalThis;
-// worker.js reschedules itself through a MessageChannel while the guest is
-// busy. Node drains up to 1000 of those messages before it looks at
-// parentPort again, so the page's input (a PING, a key) would wait ~20 s
-// behind a busy guest; browsers interleave the two. setImmediate does too.
+// Why this shim: worker.js runs the emulator in slices and schedules the
+// next slice with a MessageChannel message (a zero-delay timer without the
+// 4 ms clamp). In a browser, the page's messages to the worker interleave
+// with those. Node drains up to 1000 MessageChannel messages before it
+// looks at parentPort again, so the page's input (a PING, a key, a TOPEN)
+// would wait ~20 s behind a busy guest, and the checks that time it (PING
+// during a shell flood, the job watchdog) would fail for a reason no
+// browser has. setImmediate yields to parentPort after each slice, as
+// browsers do. It stays installed for every mode, not only --shell: the
+// job modes also send while the guest may still be busy (the next job's
+// tar and RUN right after a flooding job, PING after it), and the shim
+// changes nothing but how soon such a message is handled, so leaving it
+// out of a mode could only add waits no browser has.
 globalThis.MessageChannel = class {
   constructor() {
     const port1 = { onmessage: null };
@@ -462,7 +471,10 @@ async function main() {
           files: { 'loop.c': loop, 'run.sh': 'tcc -o loop loop.c && ./loop\n' }, timeoutSeconds: 10,
         });
         console.log(`job flooding the console: ${fmt(flood.durationMs)}`);
-        // (SIGKILL may cut the last line short.)
+        // The time limit ends the loop with SIGKILL, which can land in the
+        // middle of a printf, so the output may end in a cut number (or a
+        // bare newline): the check asks for long numbers on whole lines
+        // and allows a partial last one (\d*$).
         check(flood.status === 137 && !flood.crashed && flood.durationMs < 16000 && vm.status === 'ready' &&
           /\n\d{5,}\n\d*$/.test(flood.output) && !flood.output.includes('Disabling IRQ'),
           `console flood ends at the time limit (status ${flood.status}, crashed ${flood.crashed})`,
