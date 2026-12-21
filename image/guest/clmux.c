@@ -33,7 +33,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define PROTOCOL_VERSION 1     /* CLVERSION: the page checks it */
+#define PROTOCOL_VERSION 2     /* CLVERSION: the page checks it */
 #define LEARNER_UID 1001
 #define LEARNER_GID 1001
 #define OUT_LIMIT (256 * 1024) /* stop reading the shell and the job above this */
@@ -50,6 +50,7 @@
                                       * the job's terminal can hold */
 #define LEASE_RETRY_MS 250     /* a watched file open for writing: try again */
 #define LEASE_WAIT_MS 5000     /* then send it anyway (see "watching") */
+#define PUT_RECORDS 128        /* files whose last PUT is remembered */
 
 static int test_mode;
 static const char *home = "/home/learner";
@@ -511,6 +512,162 @@ static void check_foreground(void)
     }
 }
 
+/* ------------------------------------------------------ what PUTs wrote */
+
+/*
+ * Every CLFILE says whether its content is exactly what the last PUT wrote
+ * to that file (p) or not (t: a change made in the guest, or a file no PUT
+ * wrote). The page cannot tell from the text alone: the terminal may put
+ * back a text the page wrote earlier, and the page does not know in which
+ * order its writes and the learner's ran. clmux does.
+ *
+ * So a PUT's archive is read before tar runs: each regular file it puts at
+ * the top of the folder is fingerprinted (64-bit FNV-1a of its content,
+ * and its size). If tar ends with status 0, the fingerprints replace those
+ * of earlier PUTs for the same files (put_records, the oldest dropped past
+ * PUT_RECORDS); a failed PUT records nothing. The archive, not the folder:
+ * a write made in the guest between tar's close and clmux seeing tar end
+ * is then not taken for the page's. While a PUT runs, the watch waits (as
+ * during a job), so its report comes after CLPUT and is tagged against the
+ * fingerprints of that PUT.
+ */
+struct put_record {
+    char dir[130], name[130];
+    unsigned long long hash;
+    long long size;           /* -1: over MAX_FILE (the record is dropped) */
+    unsigned long long seq;   /* 0: unused; the oldest has the lowest */
+};
+static struct put_record put_records[PUT_RECORDS];
+static struct put_record put_pending[PUT_RECORDS]; /* the running PUT's files */
+static int put_pending_n, put_pending_all; /* all: forget the whole folder */
+static unsigned long long put_seq;
+
+static unsigned long long fnv1a(const unsigned char *p, size_t n)
+{
+    unsigned long long h = 0xcbf29ce484222325ULL;
+    for (size_t i = 0; i < n; i++) {
+        h ^= p[i];
+        h *= 0x100000001b3ULL;
+    }
+    return h;
+}
+
+static struct put_record *put_record_of(const char *dir, const char *name)
+{
+    for (int i = 0; i < PUT_RECORDS; i++)
+        if (put_records[i].seq && !strcmp(put_records[i].dir, dir) &&
+            !strcmp(put_records[i].name, name))
+            return &put_records[i];
+    return NULL;
+}
+
+/* The PUT ended with status 0: its files are what it wrote. */
+static void put_commit(const char *dir)
+{
+    if (put_pending_all)
+        for (int i = 0; i < PUT_RECORDS; i++)
+            if (put_records[i].seq && !strcmp(put_records[i].dir, dir))
+                put_records[i].seq = 0;
+    for (int k = 0; k < put_pending_n; k++) {
+        struct put_record *in = &put_pending[k], *r = put_record_of(in->dir, in->name);
+        if (in->size < 0) {
+            if (r)
+                r->seq = 0;
+            continue;
+        }
+        if (!r) {
+            r = &put_records[0];
+            for (int i = 1; i < PUT_RECORDS && r->seq; i++)
+                if (!put_records[i].seq || put_records[i].seq < r->seq)
+                    r = &put_records[i];
+        }
+        *r = *in;
+        r->seq = ++put_seq;
+    }
+    put_pending_n = put_pending_all = 0;
+}
+
+/* 'p' if dir/name holds exactly what the last PUT wrote there, else 't'. */
+static char put_tag(const char *dir, const char *name, const unsigned char *p, size_t n)
+{
+    struct put_record *r = put_record_of(dir, name);
+    return r && r->size == (long long)n && r->hash == fnv1a(p, n) ? 'p' : 't';
+}
+
+static unsigned char file_buf[MAX_FILE + 1]; /* a file's content, read whole */
+
+/* Octal field of a tar header; -1 if it is not one. */
+static long long tar_octal(const unsigned char *f, int len)
+{
+    long long v = 0;
+    int i = 0, digits = 0;
+    while (i < len && f[i] == ' ')
+        i++;
+    for (; i < len && f[i] >= '0' && f[i] <= '7'; i++, digits++)
+        v = v * 8 + (f[i] - '0');
+    return digits && v >= 0 ? v : -1;
+}
+
+/*
+ * Fingerprint the regular files at the top of the archive in fd (ustar,
+ * as the page writes it: src/vm/tar.js) into put_pending. An archive this
+ * cannot read whole (pax or GNU long names, a bad header) forgets every
+ * record of the folder instead, so that nothing it wrote is taken for an
+ * older write.
+ */
+static void put_fingerprint(int fd, const char *dir)
+{
+    unsigned char h[512];
+    off_t off = 0;
+    put_pending_n = put_pending_all = 0;
+    for (;;) {
+        ssize_t r = pread(fd, h, sizeof h, off);
+        if (r != (ssize_t)sizeof h) {
+            if (r) /* not a file (a pipe), or cut: what it writes is unknown */
+                put_pending_all = 1;
+            break;
+        }
+        int zero = 1;
+        for (size_t i = 0; i < sizeof h && zero; i++)
+            zero = !h[i];
+        if (zero)
+            break;
+        long long size = tar_octal(h + 124, 12);
+        char type = h[156];
+        if (size < 0 || (type && strchr("xgLK", type))) {
+            put_pending_all = 1;
+            break;
+        }
+        off_t data = off + 512;
+        off = data + (size + 511) / 512 * 512;
+        if (type != '0' && type != 0 && type != '7')
+            continue;
+        char name[101];
+        memcpy(name, h, 100);
+        name[100] = 0;
+        if (h[345] || !safe_name(name))
+            continue; /* in a subfolder (or a name never watched) */
+        struct put_record *in = NULL;
+        for (int k = 0; k < put_pending_n && !in; k++)
+            if (!strcmp(put_pending[k].name, name))
+                in = &put_pending[k]; /* a later copy: tar keeps the last */
+        if (!in) {
+            if (put_pending_n == PUT_RECORDS) {
+                put_pending_all = 1;
+                continue;
+            }
+            in = &put_pending[put_pending_n++];
+        }
+        snprintf(in->dir, sizeof in->dir, "%s", dir);
+        snprintf(in->name, sizeof in->name, "%s", name);
+        in->size = -1;
+        if (size <= MAX_FILE && pread(fd, file_buf, size, data) == size) {
+            in->size = size;
+            in->hash = fnv1a(file_buf, size);
+        }
+    }
+}
+
 /* ------------------------------------------------------------ watching */
 
 /*
@@ -536,10 +693,10 @@ static void check_foreground(void)
  * the page (it takes the text, or writes the editor's over it), and the
  * writer's close sends it whole later; never sending it would let the
  * page's next edit replace it unseen. A file sent for any other reason, or
- * a new watch, ends the wait; the retries pause while a job runs, as the
- * watch does. If the lease cannot be had for another reason, nothing is
- * sent: a file of the page's own PUT then only misses its echo, which the
- * page does not need. WATCH sends the file as it is.
+ * a new watch, ends the wait; the retries pause while a job or PUT runs,
+ * as the watch does. If the lease cannot be had for another reason,
+ * nothing is sent: a file of the page's own PUT then only misses its
+ * echo, which the page does not need. WATCH sends the file as it is.
  */
 static int watch_wd = -1, watch_dir_fd = -1, home_wd = -1;
 static char watch_dir[130], watch_name[130];
@@ -577,7 +734,7 @@ static void watch(const char *dir, const char *name, int how)
 
 static void send_watched_file(int how)
 {
-    static unsigned char b[MAX_FILE + 1];
+    unsigned char *b = file_buf;
     char head[300];
     struct stat st;
     int waiting = lease_retry_at != 0;
@@ -599,20 +756,23 @@ static void send_watched_file(int how)
         close(fd);
         return;
     }
-    size_t n = sizeof b; /* more than MAX_FILE: sent as "-" */
+    size_t n = sizeof file_buf; /* more than MAX_FILE: sent as "-" */
     if (st.st_size <= MAX_FILE) {
         ssize_t r;
         n = 0;
-        while (n < sizeof b && ((r = read(fd, b + n, sizeof b - n)) > 0 || (r < 0 && errno == EINTR)))
+        while (n < sizeof file_buf &&
+               ((r = read(fd, b + n, sizeof file_buf - n)) > 0 || (r < 0 && errno == EINTR)))
             if (r > 0)
                 n += r;
     }
     close(fd); /* and with it the lease */
-    snprintf(head, sizeof head, "CLFILE %s %s ", watch_dir, watch_name);
-    if (n > MAX_FILE)
-        frame("%s-", head);
-    else
-        frame_b64(head, b, n);
+    if (n > MAX_FILE) {
+        frame("CLFILE %s %s t -", watch_dir, watch_name);
+        return;
+    }
+    snprintf(head, sizeof head, "CLFILE %s %s %c ", watch_dir, watch_name,
+             put_tag(watch_dir, watch_name, b, n));
+    frame_b64(head, b, n);
 }
 
 static void read_inotify(void)
@@ -663,7 +823,10 @@ static long long job_end_at; /* CLEND at the latest (once run-job exited) */
 static size_t job_bytes, job_exit_bytes; /* read in all, read when run-job exited */
 static char job_id[80];
 static pid_t put_pid = -1;
-static char put_id[80];
+static char put_id[80], put_dir[130];
+
+/* A job or PUT runs: commands wait, and so does the watch. */
+static int busy(void) { return job_on || put_pid > 0; }
 
 static void finish_job(void)
 {
@@ -735,6 +898,8 @@ static void start_put(const char *id, const char *dir)
         return;
     }
     unlink(path);
+    snprintf(put_dir, sizeof put_dir, "%s", dir);
+    put_fingerprint(fd, dir);
     snprintf(path, sizeof path, "%s/%s", home, dir);
     put_pid = fork();
     if (put_pid == 0) {
@@ -773,6 +938,9 @@ static void reap_children(void)
             job_exit_bytes = job_bytes;
         } else if (pid == put_pid) {
             put_pid = -1;
+            if (code == 0)
+                put_commit(put_dir);
+            put_pending_n = put_pending_all = 0;
             frame("CLPUT %s %d", put_id, code);
         } else if (pid == shell_pid) {
             sh_exited = 1;
@@ -811,8 +979,6 @@ static void command(char *line)
         watch(a1, a2, SEND_NOW);
     }
 }
-
-static int busy(void) { return job_on || put_pid > 0; }
 
 /* TIN and TSIZE act at once; the rest waits, in order, for a job or PUT. */
 static void console_line(char *line)
@@ -947,7 +1113,7 @@ int main(int argc, char **argv)
         if (out_queued())
             p[i_out = np++] = (struct pollfd){.fd = 1, .events = POLLOUT};
         p[i_sig = np++] = (struct pollfd){.fd = sig_pipe[0], .events = POLLIN};
-        if (!job_on && inotify_fd >= 0)
+        if (!busy() && inotify_fd >= 0)
             p[i_ino = np++] = (struct pollfd){.fd = inotify_fd, .events = POLLIN};
         if (!job_on && sh_master >= 0 && !sh_master_dead && room)
             p[i_sh = np++] = (struct pollfd){.fd = sh_master,
@@ -962,7 +1128,7 @@ int main(int argc, char **argv)
         for (unsigned i = 0; i < sizeof reaps / sizeof *reaps; i++)
             if (reaps[i].sid)
                 timeout = until(reaps[i].at, now, timeout);
-        if (!job_on && lease_retry_at)
+        if (!busy() && lease_retry_at)
             timeout = until(lease_retry_at, now, timeout);
 
         if (poll(p, np, timeout) < 0 && errno != EINTR)
@@ -982,10 +1148,12 @@ int main(int argc, char **argv)
         if (p[i_con].revents)
             console_read();
         /* A RUN just read started a job: from CLBEGIN on, nothing of the
-         * shell or the watch until CLEND, though poll reported them. */
-        if (i_ino >= 0 && !job_on && p[i_ino].revents)
+         * shell or the watch until CLEND, though poll reported them. A PUT
+         * just started: the watch waits for its CLPUT (see "what PUTs
+         * wrote"). */
+        if (i_ino >= 0 && !busy() && p[i_ino].revents)
             read_inotify();
-        if (!job_on && lease_retry_at && now >= lease_retry_at)
+        if (!busy() && lease_retry_at && now >= lease_retry_at)
             retry_watched_file(now);
         if (i_sh >= 0 && sh_master >= 0) {
             if (p[i_sh].revents & POLLOUT)

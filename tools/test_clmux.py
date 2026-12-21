@@ -273,7 +273,7 @@ class TestBasics(ClmuxTest):
     def test_version_comes_just_before_ready(self):
         # The page checks the protocol version clmux speaks (a page newer
         # or older than the guest restarts Linux, see src/vm/client.js).
-        self.assertTrue(self.mux.raw.startswith(b"\x1eCLVERSION 1\r\n\x1eCLREADY\r\n"), self.mux.raw[:80])
+        self.assertTrue(self.mux.raw.startswith(b"\x1eCLVERSION 2\r\n\x1eCLREADY\r\n"), self.mux.raw[:80])
 
     def test_ready_and_ping(self):
         self.mux.send("PING 7")
@@ -331,13 +331,14 @@ class TestFiles(ClmuxTest):
         self.assertFalse(tar.exists())
         self.assertEqual((self.mux.home / "ex" / "a.c").read_bytes(), b"int x;\n")
         self.assertEqual((self.mux.home / "ex" / "b.h").read_bytes(), b"/* b */\n")
-        # WATCH reports the file as it is now, then its changes.
+        # WATCH reports the file as it is now (p: what the PUT wrote), then
+        # its changes (t: made in the guest).
         self.mux.send("WATCH ex a.c")
-        self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(b"int x;\n")])
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", "p", b64(b"int x;\n")])
         self.mux.open_shell("2", "ex")
         self.mux.type("echo x >> a.c\n")
         self.mux.wait(lambda: len(self.mux.frames("CLFILE")) == 2, 5, "second CLFILE")
-        self.assertEqual(self.mux.frames("CLFILE")[1][2], ["ex", "a.c", b64(b"int x;\nx\n")])
+        self.assertEqual(self.mux.frames("CLFILE")[1][2], ["ex", "a.c", "t", b64(b"int x;\nx\n")])
         # Other files in the folder are not reported.
         self.mux.type("echo y >> b.h; echo done$((5*5))\n")
         self.mux.wait_shell(rb"done25")
@@ -346,7 +347,7 @@ class TestFiles(ClmuxTest):
         # A file moved in counts as a change too.
         self.mux.type("printf 'new\\n' > t && mv t a.c\n")
         self.mux.wait(lambda: len(self.mux.frames("CLFILE")) == 3, 5, "third CLFILE")
-        self.assertEqual(self.mux.frames("CLFILE")[2][2], ["ex", "a.c", b64(b"new\n")])
+        self.assertEqual(self.mux.frames("CLFILE")[2][2], ["ex", "a.c", "t", b64(b"new\n")])
 
     def test_watch_sends_the_file_as_it_is_now(self):
         # A change made while another file was watched (vi ../ex/a.c from
@@ -355,7 +356,7 @@ class TestFiles(ClmuxTest):
         (self.mux.home / "ex").mkdir()
         (self.mux.home / "ex" / "a.c").write_bytes(b"edited elsewhere\n")
         self.mux.send("WATCH ex a.c")
-        self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(b"edited elsewhere\n")])
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", "t", b64(b"edited elsewhere\n")])
         # A file that is not there is not reported.
         self.mux.send("WATCH ex missing.c")
         self.mux.send("PING 1")
@@ -375,14 +376,14 @@ class TestFiles(ClmuxTest):
         (self.mux.home / "ex").mkdir()
         (self.mux.home / "ex" / "a.c").write_bytes(b"one\n")
         self.mux.send("WATCH ex a.c")
-        self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(b"one\n")])
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", "t", b64(b"one\n")])
         self.mux.open_shell("1", "ex")
         self.mux.type("cd ..; mv ex old; cp -r old ex; echo two > ex/a.c\n")
-        self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(b"two\n")])
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", "t", b64(b"two\n")])
         self.mux.type("rm -r ex; sleep 0.3; mkdir ex; echo three > ex/a.c\n")
-        self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(b"three\n")])
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", "t", b64(b"three\n")])
         self.mux.type("echo four > ex/a.c\n")
-        self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(b"four\n")])
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", "t", b64(b"four\n")])
 
     def test_watch_of_a_folder_made_later(self):
         self.mux.send("WATCH ex a.c")
@@ -390,7 +391,7 @@ class TestFiles(ClmuxTest):
         self.mux.wait_frame("CLPONG", ["1"])
         (self.mux.home / "ex").mkdir()
         (self.mux.home / "ex" / "a.c").write_bytes(b"late\n")
-        self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(b"late\n")])
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", "t", b64(b"late\n")])
 
     def test_a_file_half_written_in_a_new_folder_waits_for_its_close(self):
         # The folder is made and its file opened and partly written before
@@ -415,7 +416,7 @@ class TestFiles(ClmuxTest):
         self.assertEqual(self.mux.frames("CLFILE"), [])
         f.write(b" and the rest\n")
         f.close()
-        self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(b"half and the rest\n")])
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", "t", b64(b"half and the rest\n")])
         self.mux.settle(0.3)
         self.assertEqual(len(self.mux.frames("CLFILE")), 1)
 
@@ -432,7 +433,7 @@ class TestFiles(ClmuxTest):
             (folder / "a.c").write_bytes(b"whole\n")
         finally:
             os.kill(self.mux.proc.pid, signal.SIGCONT)
-        self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(b"whole\n")])
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", "t", b64(b"whole\n")])
 
     def test_a_folder_moved_in_is_sent_at_once(self):
         self.mux.send("WATCH ex a.c")
@@ -442,7 +443,7 @@ class TestFiles(ClmuxTest):
         made.mkdir()
         (made / "a.c").write_bytes(b"moved\n")
         made.rename(self.mux.home / "ex")
-        self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(b"moved\n")])
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", "t", b64(b"moved\n")])
 
     def assert_sent_only_once_closed(self, f, before: int, rest: bytes, whole: bytes) -> None:
         """No CLFILE past the first `before`; once f gets the rest and is
@@ -454,7 +455,7 @@ class TestFiles(ClmuxTest):
         count = before
         f.write(rest)
         f.close()
-        self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(whole)])
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", "t", b64(whole)])
         self.mux.settle(0.3)
         self.assertEqual(len(self.mux.frames("CLFILE")), count + 1)
 
@@ -486,7 +487,7 @@ class TestFiles(ClmuxTest):
         try:
             start = time.time()
             made.rename(self.mux.home / "ex")
-            self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(b"whole\n")], timeout=10)
+            self.mux.wait_frame("CLFILE", ["ex", "a.c", "t", b64(b"whole\n")], timeout=10)
             self.assertGreater(time.time() - start, 2, "sent before the writer had time to finish")
             self.mux.settle(0.6)
             self.assertEqual(len(self.mux.frames("CLFILE")), 1)
@@ -505,10 +506,10 @@ class TestFiles(ClmuxTest):
         self.mux.settle(1)
         self.assertEqual(self.mux.frames("CLFILE"), [])
         os.close(holder)
-        self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(b"whole\n")])
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", "t", b64(b"whole\n")])
         self.mux.settle(6)
         self.assertLessEqual(len(self.mux.frames("CLFILE")), 2)  # the close and a retry may meet
-        self.assertEqual({f[2][2] for f in self.mux.frames("CLFILE")}, {b64(b"whole\n")})
+        self.assertEqual({f[2][3] for f in self.mux.frames("CLFILE")}, {b64(b"whole\n")})
 
     def test_watch_ends_the_wait_for_a_writer(self):
         # WATCH sends the file as it is; the wait for the writer is over.
@@ -523,7 +524,7 @@ class TestFiles(ClmuxTest):
             made.rename(self.mux.home / "ex")
             self.mux.settle(0.5)
             self.mux.send("WATCH ex a.c")
-            self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(b"whole\n")])
+            self.mux.wait_frame("CLFILE", ["ex", "a.c", "t", b64(b"whole\n")])
             self.mux.settle(6)
             self.assertEqual(len(self.mux.frames("CLFILE")), 1)
         finally:
@@ -538,7 +539,7 @@ class TestFiles(ClmuxTest):
         folder.mkdir()
         (folder / "a.c").write_bytes(b"one\n")
         self.mux.send("WATCH ex a.c")
-        self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(b"one\n")])
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", "t", b64(b"one\n")])
         made = self.mux.home / "made"
         made.mkdir()
         os.kill(self.mux.proc.pid, signal.SIGSTOP)
@@ -562,7 +563,7 @@ class TestFiles(ClmuxTest):
         folder.mkdir()
         (folder / "a.c").write_bytes(b"one\n")
         self.mux.send("WATCH ex a.c")
-        self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(b"one\n")])
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", "t", b64(b"one\n")])
         shutil.rmtree(folder)
         content = b"int v;\n" * 20000  # 140 000 bytes: many tar records
         archive = io.BytesIO()
@@ -585,12 +586,14 @@ class TestFiles(ClmuxTest):
             folder.rename(self.mux.home / "ex.tmp")
             (self.mux.home / "ex.tmp").rename(folder)
             self.mux.settle(0.5)
-            self.assertEqual(self.mux.frames("CLFILE"), [("F", "CLFILE", ["ex", "a.c", b64(b"one\n")])])
+            self.assertEqual(self.mux.frames("CLFILE"), [("F", "CLFILE", ["ex", "a.c", "t", b64(b"one\n")])])
             os.write(pipe, archive[first:])
         finally:
             os.close(pipe)
         self.mux.wait_frame("CLPUT", ["q", "0"])
-        self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(content)])
+        # t: an archive that is not a file (a pipe) cannot be read ahead,
+        # so clmux does not know what it wrote. The page's are files.
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", "t", b64(content)])
         self.mux.settle(0.3)
         self.assertEqual(len(self.mux.frames("CLFILE")), 2)
 
@@ -605,18 +608,18 @@ class TestFiles(ClmuxTest):
         folder.mkdir()
         (folder / "a.c").write_bytes(b"one\n")
         self.mux.send("WATCH ex a.c")
-        self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(b"one\n")])
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", "t", b64(b"one\n")])
         contents = [f"int v{i};\n".encode() * (4000 * (i + 1)) for i in range(4)]
         for i, content in enumerate(contents):
             shutil.rmtree(folder)
             put_tar(self.mux.inbox, f"p{i}", {"b.h": b"x" * 100000, "a.c": content})
             self.mux.send(f"PUT p{i} ex")
             self.mux.wait_frame("CLPUT", [f"p{i}", "0"])
-            self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(content)])
+            self.mux.wait_frame("CLFILE", ["ex", "a.c", "p", b64(content)])
         self.mux.settle(0.3)
-        allowed = {b64(b"one\n")} | {b64(c) for c in contents}
+        allowed = {("t", b64(b"one\n"))} | {("p", b64(c)) for c in contents}
         for frame in self.mux.frames("CLFILE"):
-            self.assertIn(frame[2][2], allowed, base64.b64decode(frame[2][2])[:40])
+            self.assertIn((frame[2][2], frame[2][3]), allowed, base64.b64decode(frame[2][3])[:40])
 
     def test_a_lost_change_is_sent_after_an_overflow(self):
         # More inotify events than the kernel queues (fs.inotify.
@@ -629,7 +632,7 @@ class TestFiles(ClmuxTest):
         folder.mkdir()
         (folder / "a.c").write_bytes(b"before\n")
         self.mux.send("WATCH ex a.c")
-        self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(b"before\n")])
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", "t", b64(b"before\n")])
         os.kill(self.mux.proc.pid, signal.SIGSTOP)
         try:
             for i in range(limit + 100):
@@ -637,19 +640,19 @@ class TestFiles(ClmuxTest):
             (folder / "a.c").write_bytes(b"after\n")
         finally:
             os.kill(self.mux.proc.pid, signal.SIGCONT)
-        self.mux.wait_frame("CLFILE", ["ex", "a.c", b64(b"after\n")], timeout=10)
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", "t", b64(b"after\n")], timeout=10)
 
     def test_watch_reports_big_and_empty_files(self):
         (self.mux.home / "ex").mkdir()
         self.mux.send("WATCH ex s.c")
         self.mux.open_shell("1", "ex")
         self.mux.type("head -c 200001 /dev/zero > s.c\n")
-        self.mux.wait_frame("CLFILE", ["ex", "s.c", "-"])
+        self.mux.wait_frame("CLFILE", ["ex", "s.c", "t", "-"])
         self.mux.type(": > s.c\n")
-        self.mux.wait_frame("CLFILE", ["ex", "s.c", ""])
+        self.mux.wait_frame("CLFILE", ["ex", "s.c", "t", ""])
         self.mux.type("head -c 200000 /dev/zero > s.c\n")
         self.mux.wait(lambda: len(self.mux.frames("CLFILE")) == 3, 5, "third CLFILE")
-        self.assertEqual(base64.b64decode(self.mux.frames("CLFILE")[2][2][2]), bytes(200000))
+        self.assertEqual(base64.b64decode(self.mux.frames("CLFILE")[2][2][3]), bytes(200000))
 
     def test_put_of_a_missing_archive_fails(self):
         self.mux.send("PUT 9 ex")
@@ -663,6 +666,103 @@ class TestFiles(ClmuxTest):
         frame = self.mux.wait_frame("CLPUT")
         self.assertNotEqual(frame[2][1], "0")
         self.assertFalse((self.tmp / "escape").exists())
+
+
+class TestTags(ClmuxTest):
+    """Every CLFILE says whether its content is what the last PUT wrote to
+    that file (p) or not (t). See "what PUTs wrote" in clmux.c."""
+
+    def put(self, pid: str, files: dict[str, bytes], folder: str = "ex", status: str = "0") -> None:
+        put_tar(self.mux.inbox, pid, files)
+        self.mux.send(f"PUT {pid} {folder}")
+        self.mux.wait_frame("CLPUT", [pid, status])
+
+    def write(self, content: bytes, name: str = "a.c") -> None:
+        (self.mux.home / "ex" / name).write_bytes(content)
+
+    def next_file(self, tag: str, content: bytes, name: str = "a.c") -> None:
+        count = len(self.mux.frames("CLFILE"))
+        self.mux.wait(lambda: len(self.mux.frames("CLFILE")) > count, 5, f"CLFILE {tag} {content!r}")
+        self.assertEqual(self.mux.frames("CLFILE")[count][2], ["ex", name, tag, b64(content)])
+
+    def test_a_put_is_p_a_change_t_and_the_put_s_text_made_again_p(self):
+        self.put("1", {"a.c": b"one\n"})
+        self.mux.send("WATCH ex a.c")
+        self.next_file("p", b"one\n")
+        self.write(b"two\n")
+        self.next_file("t", b"two\n")
+        # The guest holds exactly the page's write again: p.
+        self.write(b"one\n")
+        self.next_file("p", b"one\n")
+
+    def test_an_earlier_put_s_text_made_again_is_t(self):
+        # vi puts back e1 while the page's last write was e2.
+        self.put("1", {"a.c": b"e1\n"})
+        self.put("2", {"a.c": b"e2\n"})
+        self.mux.send("WATCH ex a.c")
+        self.next_file("p", b"e2\n")
+        self.write(b"e1\n")
+        self.next_file("t", b"e1\n")
+
+    def test_the_report_of_a_put_comes_after_its_clput(self):
+        self.put("1", {"a.c": b"one\n"})
+        self.mux.send("WATCH ex a.c")
+        self.next_file("p", b"one\n")
+        for i in range(5):
+            content = f"int v{i};\n".encode() * 20000
+            put_tar(self.mux.inbox, f"q{i}", {"a.c": content})
+            self.mux.send(f"PUT q{i} ex")
+            done = self.mux.wait_frame("CLPUT", [f"q{i}", "0"])
+            changed = self.mux.wait_frame("CLFILE", ["ex", "a.c", "p", b64(content)])
+            self.assertLess(self.mux.items.index(done), self.mux.items.index(changed))
+        self.mux.settle(0.3)
+        self.assertEqual({f[2][2] for f in self.mux.frames("CLFILE")}, {"p"})
+
+    def test_a_failed_put_records_nothing(self):
+        self.put("1", {"a.c": b"one\n"})
+        self.write(b"x", "sub")  # a file where the archive wants a folder
+        put_tar(self.mux.inbox, "2", {"a.c": b"two\n", "sub/b": b"x"})
+        self.mux.send("PUT 2 ex")
+        frame = self.mux.wait(lambda: [f for f in self.mux.frames("CLPUT") if f[2][0] == "2"], 5, "CLPUT 2")[0]
+        self.assertNotEqual(frame[2][1], "0")
+        self.assertEqual((self.mux.home / "ex" / "a.c").read_bytes(), b"two\n")
+        self.mux.send("WATCH ex a.c")
+        self.next_file("t", b"two\n")
+        self.write(b"one\n")  # the last PUT that ended well
+        self.next_file("p", b"one\n")
+
+    def test_a_file_over_the_limit_drops_the_record(self):
+        self.put("1", {"a.c": b"one\n"})
+        self.put("2", {"a.c": bytes(200001)})
+        self.mux.send("WATCH ex a.c")
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", "t", "-"])
+        self.write(b"one\n")
+        self.next_file("t", b"one\n")
+
+    def test_files_in_subfolders_and_other_folders_are_their_own(self):
+        self.put("1", {"a.c": b"one\n", "sub/a.c": b"deep\n"})
+        self.put("2", {"a.c": b"other\n"}, folder="other")
+        self.mux.send("WATCH ex a.c")
+        self.next_file("p", b"one\n")
+        self.write(b"other\n")
+        self.next_file("t", b"other\n")
+        self.write(b"deep\n")
+        self.next_file("t", b"deep\n")
+
+    def test_the_oldest_record_goes_first(self):
+        self.put("1", {"a.c": b"one\n"})
+        self.put("2", {f"f{i}.c": f"{i}\n".encode() for i in range(127)}, folder="other")
+        self.mux.send("WATCH ex a.c")
+        self.next_file("p", b"one\n")  # 128 records: all kept
+        self.put("3", {"g.c": b"g\n"}, folder="other")  # the 129th
+        self.write(b"x\n")
+        self.next_file("t", b"x\n")
+        self.write(b"one\n")
+        self.next_file("t", b"one\n")  # a.c's record was the oldest
+        # The newest are kept.
+        (self.mux.home / "other" / "f126.c").write_bytes(b"126\n")
+        self.mux.send("WATCH other f126.c")
+        self.mux.wait_frame("CLFILE", ["other", "f126.c", "p", b64(b"126\n")])
 
 
 class TestSessions(ClmuxTest):
@@ -765,7 +865,7 @@ class TestJobOrdering(ClmuxTest):
         after = self.mux.items[self.mux.items.index(last) + 1:]
         names = [i[1] for i in after if i[0] == "F" and i[1] in ("CLPONG", "CLTOPEN")]
         self.assertEqual(names[:3], ["CLPONG", "CLTOPEN", "CLPONG"])
-        self.mux.wait_frame("CLFILE", ["ex", "w.c", b64(b"w\n")])
+        self.mux.wait_frame("CLFILE", ["ex", "w.c", "t", b64(b"w\n")])
         self.mux.type("echo fresh$((7*6))\n")
         self.mux.wait_shell(rb"fresh42")
 
@@ -789,7 +889,7 @@ class TestJobAndPendingShellOutput(ClmuxTest):
             os.kill(self.mux.proc.pid, signal.SIGCONT)
         end = self.mux.wait_frame("CLEND", ["12", "0"])
         self.mux.wait_shell(rb"LATE2")
-        changed = self.mux.wait_frame("CLFILE", ["ex", "w.c", b64(b"w\n")])
+        changed = self.mux.wait_frame("CLFILE", ["ex", "w.c", "t", b64(b"w\n")])
         begin = self.mux.frames("CLBEGIN")[0]
         inside = self.between(begin, end)
         self.assertEqual([i for i in inside if i[0] == "F"], [])
