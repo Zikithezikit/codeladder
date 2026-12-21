@@ -18,12 +18,12 @@ You can watch a zombie from the shell. Here a subshell starts `sleep 1` in the b
 
 ```console
 $ (sleep 1 & exec sleep 3) &
-$ sleep 2; ps -o pid,ppid,s,cmd --ppid $!
-    PID    PPID S CMD
-  24515   24513 Z [sleep] <defunct>
+$ sleep 2; ps -o pid,ppid,stat,args | awk -v p=$! 'NR == 1 || $2 == p'
+PID   PPID  STAT COMMAND
+   64    62 Z    [sleep]
 ```
 
-State `Z` and `<defunct>` mark the zombie. When `sleep 3` ends, its orphaned child is adopted by `init` (pid 1), or on some systems by a nearer process set up to adopt orphans, and that process reaps it. You cannot count on that in a program that keeps running, though: a parent that is still alive has to reap its own children.
+`awk` keeps the header and the children of `sleep 3` (`$!`). State `Z` marks the zombie, and its name is in brackets because it has no command line left. When `sleep 3` ends, its orphaned child is adopted by `init` (pid 1), or on some systems by a nearer process set up to adopt orphans, and that process reaps it. You cannot count on that in a program that keeps running, though: a parent that is still alive has to reap its own children.
 
 ## Start them all, then wait
 

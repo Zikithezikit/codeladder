@@ -24,7 +24,10 @@ For each exercise (exercises/<slug>/ with .meta/config.json):
      image/out/native.
      The guest also has to compile every README program with its gcc
      (a wrapper for TinyCC), so the lesson's Example step can run it, and
-     must provide make and the terminal user learner (uid 1001).
+     must provide make and the terminal user learner (uid 1001). Every
+     program a lesson's commands (the `$ ` lines of its ```console blocks)
+     run must exist in the guest (`command -v`), and each option they give
+     a busybox applet must appear in its --help text, which names them all.
 """
 
 from __future__ import annotations
@@ -35,6 +38,7 @@ import json
 import os
 import re
 import select
+import shlex
 import shutil
 import subprocess
 import sys
@@ -187,6 +191,62 @@ GCC_DEMO = ["-std=gnu11", "-Wall", "-Wextra", "-Werror", "-pthread"]
 def demo_programs(readme: str) -> list[tuple[str, str]]:
     """The README's whole programs: (name, source) of every ```c name.c block."""
     return re.findall(r"^```c ([\w.-]+\.c)\n(.*?)^```$", readme, re.M | re.S)
+
+
+def lesson_commands(readme: str) -> list[str]:
+    """The README's commands: every `$ ` line of its ```console blocks."""
+    blocks = re.findall(r"^```console\n(.*?)^```$", readme, re.M | re.S)
+    return [line[2:] for block in blocks for line in block.splitlines() if line.startswith("$ ")]
+
+
+SEPARATORS = {"|", "||", "&&", ";", "&", "(", ")"}
+REDIRECTS = {"<", ">", ">>", "<<", ">&", "<&", ">|", "<>"}
+
+
+def command_programs(command: str) -> list[tuple[str, list[str]]]:
+    """(program, options) for every program a shell command line runs.
+
+    Programs the lesson builds (./name) are left out. The program a
+    wrapper runs (time, exec, nohup, timeout) counts too.
+    """
+    lex = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lex.whitespace_split = True
+    simple: list[list[str]] = [[]]
+    skip = False
+    for token in lex:
+        if skip:
+            skip = False
+        elif token in SEPARATORS:
+            simple.append([])
+        elif token in REDIRECTS:
+            skip = True
+        else:
+            simple[-1].append(token)
+    found: list[tuple[str, list[str]]] = []
+
+    def add(words: list[str]) -> None:
+        while words and re.match(r"^[A-Za-z_]\w*=", words[0]):
+            words = words[1:]
+        if not words or "/" in words[0]:
+            return
+        name, args = words[0], words[1:]
+        if name in ("time", "exec", "nohup"):
+            found.append((name, []))
+            add(args)
+            return
+        if name == "timeout":
+            options, i = [], 0
+            while i < len(args) and args[i].startswith("-"):
+                options.append(args[i])
+                i += 2 if args[i] in ("-s", "-k") else 1
+            found.append((name, options))
+            add(args[i + 1:])
+            return
+        found.append((name, [a for a in args if re.match(r"^--?[A-Za-z]", a)]))
+
+    for words in simple:
+        add(words)
+    return found
 
 
 def check_lesson(slug: str, config: dict) -> list[str]:
@@ -383,16 +443,59 @@ for f in {names}; do
   gcc -std=gnu11 -Wall -Wextra -o demo "$f" -lpthread 2>&1
   echo "@@DEMOEND $f $?"
 done
+for p in {programs}; do
+  if path=$(command -v "$p"); then
+    echo "@@CMD $p 0"
+    case $path in
+      /*) echo "@@HELP $p"; timeout 5 "$p" --help </dev/null 2>&1 | head -60; echo "@@HELPEND $p" ;;
+    esac
+  else
+    echo "@@CMD $p 1"
+  fi
+done
 """
+
+
+def option_problems(name: str, options: list[str], help_text: str) -> list[str]:
+    """The options that a busybox applet's --help text does not name."""
+    if not help_text.startswith("BusyBox"):
+        return []
+    letters = set("".join(re.findall(r"(?<![\w-])-([A-Za-z0-9]+)", help_text)))
+    longs = set(re.findall(r"--[A-Za-z][\w-]*", help_text))
+    bad = []
+    for option in options:
+        if option.startswith("--"):
+            if option.split("=")[0] not in longs:
+                bad.append(option)
+        elif not set(option[1:]) <= letters:
+            bad.append(option)
+    return bad
 
 
 def check_guest_demos(guest: Guest, slug: str) -> list[str]:
     readme = (EXERCISES / slug / "README.md").read_text()
     programs = demo_programs(readme)
+    commands = [(command, command_programs(command)) for command in lesson_commands(readme)]
+    used = sorted({name for _, found in commands for name, _ in found})
     job = {name: source.encode() for name, source in programs}
-    job["run.sh"] = DEMO_RUN_SH.format(names=" ".join(name for name, _ in programs)).encode()
-    out = guest.run(job, 60 + 30 * len(programs))
+    job["run.sh"] = DEMO_RUN_SH.format(names=" ".join(name for name, _ in programs),
+                                       programs=" ".join(used)).encode()
+    out = guest.run(job, 60 + 30 * len(programs) + 5 * len(used))
     errors = []
+    missing = set(re.findall(r"^@@CMD (\S+) 1$", out, re.M))
+    helps = dict(re.findall(r"^@@HELP (\S+)\n(.*?)^@@HELPEND \1$", out, re.M | re.S))
+    for command, found in commands:
+        for name, options in found:
+            if name in missing:
+                errors.append(f"{slug}: lesson command `{command}` runs {name}, "
+                              f"which the guest does not have")
+            elif not re.search(rf"^@@CMD {re.escape(name)} 0$", out, re.M):
+                errors.append(f"{slug}: lesson command `{command}`: no result for {name} "
+                              f"from the guest:\n{out[-2000:]}")
+            else:
+                for option in option_problems(name, options, helps.get(name, "")):
+                    errors.append(f"{slug}: lesson command `{command}` gives {name} {option}, "
+                                  f"which the guest's {name} does not take")
     if "@@MAKE 0" not in out:
         errors.append(f"{slug}: make --version fails in the guest:\n{out[-2000:]}")
     if not re.search(r"^@@ID uid=1001\(learner\)", out, re.M):

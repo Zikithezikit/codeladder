@@ -162,12 +162,13 @@ $ sleep 2 | timeout -s USR1 1 ./nap -r
 handler: signal arrived
 read returned 0
 got_signal = 10
-$ sleep 2 | timeout --preserve-status -s USR2 1 ./nap
+$ sleep 2 | timeout -s USR2 1 ./nap
+User defined signal 2
 $ echo $?
 140
 ```
 
-Without `-r`, the handler ran and then `read` failed with `EINTR` after one second. With `-r`, the handler ran just the same, but `read` went back to sleep and returned `0` a second later, when `sleep` ended and closed the pipe. The last run sends `SIGUSR2`, which has no handler: its default action ended the program before it could print anything, and `140` is `128 + 12`. (`--preserve-status` makes `timeout` pass that status on.) Signal numbers can differ between architectures, so use the names in code.
+Without `-r`, the handler ran and then `read` failed with `EINTR` after one second. With `-r`, the handler ran just the same, but `read` went back to sleep and returned `0` a second later, when `sleep` ended and closed the pipe. The last run sends `SIGUSR2`, which has no handler: its default action ended the program before it could print anything (the shell printed the signal's name), and `140` is `128 + 12`. (This `timeout` passes that status on; GNU `timeout` reports `124` instead unless you add `--preserve-status`.) Signal numbers can differ between architectures, so use the names in code.
 
 ## Blocked and pending signals
 

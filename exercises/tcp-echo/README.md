@@ -184,8 +184,8 @@ client got: hello, port 59898
 $ ./greet 41235
 listening on port 41235
 client got: hello, port 44184
-$ ss -tan | grep 41235
-TIME-WAIT  0      0                                     127.0.0.1:41235                 127.0.0.1:44184
+$ netstat -tan 2>/dev/null | grep 41235
+tcp        0      0 127.0.0.1:41235         127.0.0.1:44184         TIME_WAIT
 $ ./greet 41235
 greet: bind: Address already in use
 $ ./greet 80
