@@ -14,6 +14,8 @@ class FakeWorker {
     this.imports = [];
     this.terminated = false;
     this.inputs = '';
+    this.lines = [];        // every command line the page sent
+    this.guest = null;      // (worker, line) => true if it handled the line
     FakeWorker.instances.push(this);
   }
   emit(msg) {
@@ -44,9 +46,13 @@ class FakeWorker {
       while ((nl = this.inputs.indexOf('\n')) >= 0) {
         const line = this.inputs.slice(0, nl);
         this.inputs = this.inputs.slice(nl + 1);
-        const [cmd, id] = line.split(' ');
+        this.lines.push(line);
+        const [cmd, id, arg] = line.split(' ');
+        if (this.guest?.(this, line)) continue;
         if (cmd === 'PING') this.out(`${RS}CLPONG ${id}\n`);
         else if (cmd === 'RUN') this.script(this, line);
+        else if (cmd === 'TOPEN') this.out(`${RS}CLTOPEN ${id}\n`);
+        else if (cmd === 'PUT') this.out(`${RS}CLPUT ${id} ${arg === 'bad' ? 254 : 0}\n`);
       }
     }
   }
@@ -353,4 +359,175 @@ test('a boot that never finishes rejects', async () => {
   });
   await assert.rejects(vm.boot(), /did not finish booting/);
   assert.equal(vm.status, 'crashed');
+});
+
+// ------------------------------------------------ the shell and the files
+
+const b64 = (s) => btoa(s);
+
+test('openShell sends TOPEN and resolves on CLTOPEN', async () => {
+  const vm = makeVM(echoJob);
+  const output = [];
+  vm.onShellOutput = (bytes) => output.push(...bytes);
+  await vm.openShell('copy-file', { cols: 100, rows: 30 });
+  const w = FakeWorker.instances[0];
+  assert.deepEqual(w.lines.filter((l) => !l.startsWith('PING')), ['TSIZE 100 30', 'TOPEN t1 copy-file']);
+  // Typed input goes out base64-encoded, at most 3072 bytes per line.
+  w.guest = (w, line) => {
+    if (!line.startsWith('TIN ')) return false;
+    w.out(`${RS}CLTOUT ${line.slice(4)}\n`);
+    return true;
+  };
+  vm.shellInput('ls\r');
+  vm.shellInput(new Uint8Array([0x03, 0x1e, 0x0a]));
+  const big = 'x'.repeat(7000);
+  vm.shellInput(big);
+  vm.resizeShell(120, 40);
+  await new Promise((r) => setTimeout(r, 20));
+  const tins = w.lines.filter((l) => l.startsWith('TIN '));
+  assert.deepEqual(tins.map((l) => atob(l.slice(4)).length), [3, 3, 3072, 3072, 856]);
+  assert.equal(String.fromCharCode(...output), `ls\r\x03\x1e\n${big}`);
+  assert.equal(w.lines.at(-1), 'TSIZE 120 40');
+  vm.terminate();
+});
+
+test('openShell rejects when the shell cannot start', async () => {
+  const vm = makeVM(echoJob);
+  await vm.boot();
+  FakeWorker.instances[0].guest = (w, line) => {
+    if (!line.startsWith('TOPEN')) return false;
+    w.out(`${RS}CLTEXIT\n`);
+    return true;
+  };
+  let exits = 0;
+  vm.onShellExit = () => exits++;
+  await assert.rejects(vm.openShell('x', { cols: 80, rows: 24 }), /shell/);
+  assert.equal(exits, 1);
+  vm.terminate();
+});
+
+test('putFiles imports a tar and resolves with the status', async () => {
+  const vm = makeVM(echoJob);
+  assert.equal(await vm.putFiles('copy-file', { 'copy.c': 'int x;\n', 'data.bin': new Uint8Array([0, 1]) }), 0);
+  assert.equal(await vm.putFiles('bad', { 'a.c': '' }), 254);
+  const w = FakeWorker.instances[0];
+  assert.deepEqual(w.imports.map((i) => i.name), ['put-1.tar', 'put-2.tar']);
+  assert.equal(w.imports[0].data.length % 512, 0);
+  assert.match(new TextDecoder('latin1').decode(w.imports[0].data), /copy\.c[^]*int x;/);
+  assert.deepEqual(w.lines.filter((l) => l.startsWith('PUT')), ['PUT 1 copy-file', 'PUT 2 bad']);
+  vm.terminate();
+});
+
+test('putFiles waits for the job in flight', async () => {
+  const vm = makeVM((w, line) => setTimeout(() => echoJob(w, line), 30));
+  const job = vm.runJob({ files: { a: 'x' } });
+  const put = vm.putFiles('d', { a: 'y' });
+  await Promise.all([job, put]);
+  const w = FakeWorker.instances[0];
+  const sent = w.lines.filter((l) => /^(RUN|PUT)/.test(l)).map((l) => l.split(' ')[0]);
+  assert.deepEqual(sent, ['RUN', 'PUT']);
+  vm.terminate();
+});
+
+test('a PUT the guest never answers resolves with -1', async () => {
+  const vm = makeVM(echoJob, { putTimeoutSeconds: 0.05 });
+  await vm.boot();
+  FakeWorker.instances[0].guest = (w, line) => line.startsWith('PUT');
+  assert.equal(await vm.putFiles('d', { a: 'x' }), -1);
+  // The queue goes on.
+  const out = await vm.runJob({ files: { a: 'x' } });
+  assert.equal(out.status, 0);
+  vm.terminate();
+});
+
+test('guest events reach the callbacks', async () => {
+  const vm = makeVM(echoJob);
+  const seen = [];
+  vm.onFileChanged = (f) => seen.push(['file', f.dir, f.name, f.data && new TextDecoder().decode(f.data)]);
+  vm.onForeground = (f) => seen.push(['fg', f.busy, f.name]);
+  vm.onPause = (p) => seen.push(['pause', p]);
+  vm.onShellExit = () => seen.push(['exit']);
+  await vm.boot();
+  const w = FakeWorker.instances[0];
+  vm.watchFile('copy-file', 'copy.c');
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(w.lines.at(-1), 'WATCH copy-file copy.c');
+  w.out(`${RS}CLFILE copy-file copy.c ${b64('int y;\n')}\n${RS}CLFILE copy-file copy.c -\n` +
+        `${RS}CLFG 1 vi\n${RS}CLFG 0\n${RS}CLPAUSE 1\n${RS}CLPAUSE 0\n${RS}CLTEXIT\n`);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(seen, [
+    ['file', 'copy-file', 'copy.c', 'int y;\n'],
+    ['file', 'copy-file', 'copy.c', null],
+    ['fg', true, 'vi'],
+    ['fg', false, ''],
+    ['pause', true],
+    ['pause', false],
+    ['exit'],
+  ]);
+  vm.terminate();
+});
+
+test('onRebooted fires after a watchdog reboot', async () => {
+  let runs = 0;
+  const vm = makeVM((w, line) => {
+    if (++runs > 1) echoJob(w, line);
+  }, { watchdogGraceSeconds: 0.05 });
+  let rebooted = 0;
+  vm.onRebooted = () => rebooted++;
+  await vm.boot();
+  assert.equal(rebooted, 0, 'not after the first boot');
+  const generation = vm.generation;
+  const out = await vm.runJob({ files: { a: 'x' }, timeoutSeconds: 0.05 });
+  assert.equal(out.crashed, true);
+  await vm.runJob({ files: { a: 'x' } });
+  assert.equal(rebooted, 1);
+  assert.ok(vm.generation > generation);
+  assert.throws(() => { vm.generation = 0; });
+  await vm.reboot();
+  assert.equal(rebooted, 2);
+  vm.terminate();
+});
+
+test('a reboot rejects a pending openShell', async () => {
+  const vm = makeVM(echoJob);
+  await vm.boot();
+  FakeWorker.instances[0].guest = (w, line) => line.startsWith('TOPEN');
+  const open = vm.openShell('x', { cols: 80, rows: 24 });
+  await new Promise((r) => setTimeout(r, 10));
+  vm.reboot();
+  await assert.rejects(open, /rebooted/);
+  vm.terminate();
+});
+
+test('a clmux restart ends the shell but is not a reboot', async () => {
+  const vm = makeVM(echoJob);
+  let exits = 0;
+  let rebooted = 0;
+  vm.onShellExit = () => exits++;
+  vm.onRebooted = () => rebooted++;
+  await vm.boot();
+  const w = FakeWorker.instances[0];
+  w.out(`${RS}CLREADY\n`);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(exits, 0, 'no shell was open');
+  await vm.openShell('x', { cols: 80, rows: 24 });
+  w.out(`${RS}CLREADY\n`);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(exits, 1);
+  assert.equal(rebooted, 0);
+  vm.terminate();
+});
+
+test('a fatal emulator error ends a PUT and a pending openShell at once', async () => {
+  const vm = makeVM(echoJob);
+  await vm.boot();
+  const w = FakeWorker.instances[0];
+  w.guest = (w, line) => line.startsWith('PUT') || line.startsWith('TOPEN');
+  const open = vm.openShell('x', { cols: 80, rows: 24 });
+  const put = vm.putFiles('d', { a: 'x' });
+  await new Promise((r) => setTimeout(r, 10));
+  w.emit({ type: 'fatal', message: 'abort: out of memory' });
+  await assert.rejects(open, /out of memory/);
+  assert.equal(await put, -1);
+  vm.terminate();
 });

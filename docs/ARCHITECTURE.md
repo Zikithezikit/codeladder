@@ -220,7 +220,24 @@ const out = await vm.runJob({ files: {'name': Uint8Array|string, ...}, timeoutSe
 // after 4 Mi characters (truncated: true). runJob rejects only if Linux
 // cannot boot at all.
 await vm.reboot();             // fresh machine (after a crash or a hung guest)
-vm.terminal(onData) / vm.sendInput(text)   // raw console, for an optional terminal view
+vm.terminal(onData)            // raw console text, for a debugging view
+vm.generation                  // bumped by every boot and reboot (read-only)
+
+// The learner's terminal and files (clmux; see "The console protocol"):
+vm.onShellOutput = (bytes) => {};          // CLTOUT, decoded (Uint8Array)
+vm.onShellExit = () => {};                 // CLTEXIT, or clmux restarted under the shell
+vm.onFileChanged = ({dir, name, data}) => {};  // CLFILE; data null: over 200 000 bytes
+vm.onForeground = ({busy, name}) => {};    // CLFG (name '' when not busy)
+vm.onPause = (paused) => {};               // CLPAUSE around every job
+vm.onRebooted = () => {};                  // after the CLREADY of every boot but the first
+await vm.openShell(dir, {cols, rows});     // TSIZE + TOPEN; resolves on CLTOPEN
+vm.shellInput(data);                       // TIN lines of at most 3072 raw bytes
+vm.resizeShell(cols, rows);                // TSIZE
+vm.watchFile(dir, name);                   // WATCH
+const status = await vm.putFiles(dir, {'name': Uint8Array|string});
+// tar imported as /tmp/put-<id>.tar, then PUT <id> <dir>; resolves with
+// the CLPUT status (-1: no answer in 30 s, or the machine went away).
+// Queued with runJob, so a PUT never overlaps a job.
 ```
 
 `runJob` imports the tar with `fs_import_file`, sends `RUN`, and collects

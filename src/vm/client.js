@@ -8,6 +8,17 @@
 //   await vm.boot();
 //   const out = await vm.runJob({ files: { 'run.sh': '...' }, timeoutSeconds: 10 });
 //   // out = { status, output, timedOut, crashed, truncated, durationMs }
+//
+// The terminal and the files (clmux, docs/ARCHITECTURE.md, "The console
+// protocol"):
+//
+//   vm.onShellOutput = (bytes) => {};  vm.onShellExit = () => {};
+//   vm.onFileChanged = ({dir, name, data}) => {};  // data null: too large
+//   vm.onForeground = ({busy, name}) => {};  vm.onPause = (paused) => {};
+//   vm.onRebooted = () => {};  // after every boot but the first
+//   await vm.openShell(dir, {cols, rows});
+//   vm.shellInput(data); vm.resizeShell(cols, rows); vm.watchFile(dir, name);
+//   const status = await vm.putFiles(dir, { 'name': '...' });  // 0: written
 
 import { ConsoleParser } from './protocol.js';
 import { createTar } from './tar.js';
@@ -21,6 +32,11 @@ const UPDATE_RESTART_INTERVAL = 60000; // ms: at most one restart per site updat
 const PROBE_OK = 'codeladder-probe-ok';
 const PROBE_SCRIPT = `/bin/true && echo ${PROBE_OK}\n`;
 const PROBE_TIMEOUT = 5; // seconds
+
+const PUT_TIMEOUT = 30;   // seconds the guest may take to answer a PUT
+const TIN_CHUNK = 3072;   // raw bytes per TIN line (clmux reads lines up to 64 KiB)
+
+const encoder = new TextEncoder();
 
 /**
  * A result that can also mean the guest is broken: the archive could not
@@ -49,6 +65,8 @@ export class LinuxVM {
    * @param {number} [options.watchdogGraceSeconds=20]  how long past a job's
    *   time limit the guest may stay silent before it is rebooted
    * @param {number} [options.maxJobOutput]  characters of job output kept
+   * @param {number} [options.putTimeoutSeconds=30]  how long a PUT may go
+   *   unanswered before putFiles gives up with -1
    */
   constructor(options = {}) {
     this.options = options;
@@ -59,6 +77,12 @@ export class LinuxVM {
 
     this.onStatus = null;
     this.onProgress = null;
+    this.onShellOutput = null;
+    this.onShellExit = null;
+    this.onFileChanged = null;
+    this.onForeground = null;
+    this.onPause = null;
+    this.onRebooted = null;
     this.status = 'idle';
 
     this._worker = null;
@@ -69,14 +93,25 @@ export class LinuxVM {
     this._nextPingId = 1;
     this._job = null;         // the job in flight
     this._pings = new Map();  // ping id -> resolve
+    this._nextShellId = 1;
+    this._shellOpens = new Map(); // TOPEN id -> {resolve, reject}
+    this._shellRunning = false;
+    this._nextPutId = 1;
+    this._put = null;         // the PUT in flight
+    this._readyGeneration = 0; // the generation that last said CLREADY
     this._downloading = false;
-    this._generation = 0;     // bumped by every reboot
+    this._generation = 0;     // bumped by every reboot (see get generation)
     this._loadedBytes = 0;
     this._phase = 'loading';
     this.log = [];            // recent console text outside of jobs (boot log)
   }
 
-  /** Boot the machine. Resolves when the guest agent says CLREADY. */
+  /** Bumped by every boot and reboot: a new machine, with empty folders. */
+  get generation() {
+    return this._generation;
+  }
+
+  /** Boot the machine. Resolves when clmux says CLREADY. */
   boot() {
     if (this._bootPromise) return this._bootPromise;
     this._bootPromise = new Promise((resolve, reject) => {
@@ -106,6 +141,24 @@ export class LinuxVM {
       },
       onEnd: (id, status, output, truncated) =>
         this._onJobEnd(generation, id, status, output, truncated),
+      onShellOutput: (bytes) => this.onShellOutput?.(bytes),
+      onShellOpen: (id) => {
+        const open = this._shellOpens.get(id);
+        this._shellOpens.delete(id);
+        this._shellRunning = true;
+        open?.resolve();
+      },
+      onShellExit: () => {
+        this._shellRunning = false;
+        this._rejectShellOpens('the shell could not start');
+        this.onShellExit?.();
+      },
+      onPut: (id, status) => {
+        if (this._put?.id === id) this._finishPut(status);
+      },
+      onFile: (dir, name, data) => this.onFileChanged?.({ dir, name, data }),
+      onForeground: (busy, name) => this.onForeground?.({ busy, name }),
+      onPause: (paused) => this.onPause?.(paused),
       onText: (text) => {
         this.log.push(text);
         if (this.log.length > 200) this.log.splice(0, this.log.length - 200);
@@ -246,9 +299,52 @@ export class LinuxVM {
     return () => this._terminalListeners.delete(onData);
   }
 
-  /** Type into the console (raw; the agent reads commands from it). */
-  sendInput(text) {
-    this._worker?.postMessage({ type: 'input', data: text });
+  /**
+   * End the terminal's shell session, if any, and start a new one in
+   * /home/learner/<dir> (boots the machine if needed). Resolves when the
+   * shell runs; rejects if it cannot start or the machine reboots first.
+   */
+  async openShell(dir, { cols, rows } = {}) {
+    await this._ensureBooted();
+    const id = `t${this._nextShellId++}`;
+    const opened = new Promise((resolve, reject) => this._shellOpens.set(id, { resolve, reject }));
+    if (cols > 0 && rows > 0) this.resizeShell(cols, rows);
+    this._send(`TOPEN ${id} ${dir}\n`);
+    return opened;
+  }
+
+  /** Bytes for the shell's terminal (keys typed, pasted text). */
+  shellInput(data) {
+    const bytes = typeof data === 'string' ? encoder.encode(data) : data;
+    for (let i = 0; i < bytes.length; i += TIN_CHUNK) {
+      this._send(`TIN ${toBase64(bytes.subarray(i, i + TIN_CHUNK))}\n`);
+    }
+  }
+
+  /** The terminal's size; clmux keeps it for later shells too. */
+  resizeShell(cols, rows) {
+    this._send(`TSIZE ${cols} ${rows}\n`);
+  }
+
+  /** Report changes of /home/learner/<dir>/<name> (onFileChanged); one watch at a time. */
+  watchFile(dir, name) {
+    this._send(`WATCH ${dir} ${name}\n`);
+  }
+
+  /**
+   * Write files into /home/learner/<dir> (created if needed), as the
+   * learner. Queued with jobs, so it never runs during one. Resolves with
+   * clmux's status: 0 written, 254 bad name or archive, else tar's status;
+   * -1 if the guest did not answer or the machine went away.
+   *
+   * @param {string} dir
+   * @param {Object<string, Uint8Array|string>} files
+   * @returns {Promise<number>}
+   */
+  putFiles(dir, files) {
+    const put = this._queue.then(() => this._putFiles(dir, files));
+    this._queue = put.catch(() => {});
+    return put;
   }
 
   /** Ask the agent for a sign of life. Resolves true, or false after timeoutMs. */
@@ -264,11 +360,67 @@ export class LinuxVM {
         clearTimeout(timer);
         resolve(v);
       });
-      this.sendInput(`PING ${id}\n`);
+      this._send(`PING ${id}\n`);
     });
   }
 
   // ------------------------------------------------------------ internals
+
+  /** Send a command line to clmux. */
+  _send(text) {
+    this._worker?.postMessage({ type: 'input', data: text });
+  }
+
+  /** Boot (or reboot after a crash) unless the machine is up or booting. */
+  async _ensureBooted() {
+    if (this.status === 'crashed' || this.status === 'idle' || !this._bootPromise) {
+      if (this.status === 'crashed') this._teardown('restarting after a crash');
+      await this.boot();
+    } else {
+      await this._bootPromise;
+    }
+  }
+
+  async _putFiles(dir, files) {
+    await this._ensureBooted();
+    const id = String(this._nextPutId++);
+    const tar = createTar(files);
+    return new Promise((resolve) => {
+      const put = { id, resolve };
+      this._put = put;
+      const limit = (this.options.putTimeoutSeconds ?? PUT_TIMEOUT) * 1000;
+      let extra = 0;
+      const arm = (ms) => {
+        put.timer = setTimeout(() => {
+          if (this._put !== put) return;
+          if (this._downloading && extra < DOWNLOAD_GRACE * 1000) {
+            extra += 10000;
+            arm(10000);
+            return;
+          }
+          // A guest this stuck also holds the next job, whose watchdog
+          // reboots it.
+          this._finishPut(-1);
+        }, ms);
+      };
+      arm(limit);
+      this._worker.postMessage({ type: 'import', name: `put-${id}.tar`, data: tar }, [tar.buffer]);
+      this._send(`PUT ${id} ${dir}\n`);
+    });
+  }
+
+  _finishPut(status) {
+    const put = this._put;
+    if (!put) return;
+    clearTimeout(put.timer);
+    this._put = null;
+    put.resolve(status);
+  }
+
+  _rejectShellOpens(reason) {
+    for (const { reject } of this._shellOpens.values()) reject(new Error(reason));
+    this._shellOpens.clear();
+  }
 
   _createWorker() {
     const opts = { type: this.options.workerType ?? 'module', name: 'linux-vm' };
@@ -312,12 +464,7 @@ export class LinuxVM {
 
   /** One job on the machine as it is (boots it if needed). */
   async _exec(files, timeoutSeconds) {
-    if (this.status === 'crashed' || this.status === 'idle' || !this._bootPromise) {
-      if (this.status === 'crashed') this._teardown('restarting after a crash');
-      await this.boot();
-    } else {
-      await this._bootPromise;
-    }
+    await this._ensureBooted();
     const generation = this._generation;
     const id = this._nextJobId++;
     const tar = createTar(files);
@@ -351,7 +498,7 @@ export class LinuxVM {
       arm(limit);
 
       this._worker.postMessage({ type: 'import', name: `job-${id}.tar`, data: tar }, [tar.buffer]);
-      this.sendInput(`RUN ${id} ${Math.max(1, Math.ceil(timeoutSeconds))}\n`);
+      this._send(`RUN ${id} ${Math.max(1, Math.ceil(timeoutSeconds))}\n`);
     });
   }
 
@@ -381,9 +528,18 @@ export class LinuxVM {
   _onReady(generation) {
     if (generation !== this._generation) return;
     if (this._job) {
-      // The agent restarted under a running job: the job is lost.
+      // clmux restarted under a running job: the job is lost.
       this._finishJob(this._job, { status: -1, crashed: true });
     }
+    this._finishPut(-1);
+    const rebooted = this._readyGeneration !== 0 && this._readyGeneration !== generation;
+    if (this._readyGeneration === generation && (this._shellRunning || this._shellOpens.size)) {
+      // clmux itself restarted: its shell session is gone.
+      this._shellRunning = false;
+      this._rejectShellOpens('the shell was lost');
+      this.onShellExit?.();
+    }
+    this._readyGeneration = generation;
     if (this.status === 'loading' || this.status === 'booting') {
       clearTimeout(this._bootTimer);
       this.bootTimeMs = Math.round(now() - this._startedAt);
@@ -393,6 +549,7 @@ export class LinuxVM {
     this._setStatus('ready');
     this._bootResolve?.();
     this._bootResolve = this._bootReject = null;
+    if (rebooted) this.onRebooted?.();
   }
 
   _onJobEnd(generation, id, status, output, truncated) {
@@ -406,6 +563,9 @@ export class LinuxVM {
     this.lastError = message;
     clearTimeout(this._bootTimer);
     if (this._job) this._finishJob(this._job, { status: -1, crashed: true });
+    this._finishPut(-1);
+    this._shellRunning = false;
+    this._rejectShellOpens(message);
     this._setStatus('crashed');
     if (this._bootReject) {
       this._bootReject(new Error(message));
@@ -428,6 +588,9 @@ export class LinuxVM {
     }
     for (const resolve of this._pings.values()) resolve(false);
     this._pings.clear();
+    this._finishPut(-1);
+    this._shellRunning = false;
+    this._rejectShellOpens(reason);
     this._worker?.terminate();
     this._worker = null;
     this._bootPromise = null;
@@ -447,4 +610,13 @@ export class LinuxVM {
 
 function now() {
   return globalThis.performance?.now() ?? Date.now();
+}
+
+/** Bytes to base64 (btoa takes a string of byte-sized characters). */
+function toBase64(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x2000) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + 0x2000));
+  }
+  return btoa(bin);
 }

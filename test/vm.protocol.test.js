@@ -126,3 +126,127 @@ test('job output streams through onJobText', () => {
   assert.equal(seen.map((s) => s[1]).join(''), 'abc\n');
   assert.ok(seen.every((s) => s[0] === '9'));
 });
+
+// ------------------------------------------- the terminal and file frames
+
+const b64 = (bytes) => btoa(String.fromCharCode(...bytes));
+const bytesOf = (s) => Uint8Array.from(s, (c) => c.charCodeAt(0));
+
+function recordAll() {
+  const events = [];
+  const parser = new ConsoleParser({
+    onReady: () => events.push(['ready']),
+    onBegin: (id) => events.push(['begin', id]),
+    onEnd: (id, status, output) => events.push(['end', id, status, output]),
+    onText: (text) => events.push(['text', text]),
+    onShellOutput: (bytes) => events.push(['tout', Array.from(bytes)]),
+    onShellOpen: (id) => events.push(['topen', id]),
+    onShellExit: () => events.push(['texit']),
+    onFile: (dir, name, data) => events.push(['file', dir, name, data && Array.from(data)]),
+    onForeground: (busy, name) => events.push(['fg', busy, name]),
+    onPause: (paused) => events.push(['pause', paused]),
+    onPut: (id, status) => events.push(['put', id, status]),
+  });
+  return { parser, events };
+}
+
+const SHELL_SESSION =
+  `${RS}CLTOPEN t1\r\n` +
+  `${RS}CLTOUT ${b64(bytesOf('learner@codeladder:~$ '))}\r\n` +
+  `${RS}CLFG 1 vi\r\n` +
+  `${RS}CLFG 0\r\n` +
+  `${RS}CLPUT 3 0\r\n` +
+  `${RS}CLPUT 4 254\r\n` +
+  `${RS}CLFILE ex copy.c ${b64(bytesOf('int main;\n'))}\r\n` +
+  `${RS}CLFILE ex empty.c \r\n` +
+  `${RS}CLFILE ex big.c -\r\n` +
+  `${RS}CLPAUSE 1\r\n` +
+  `${RS}CLBEGIN 2\r\nok\r\n\r\n${RS}CLEND 2 0\r\n` +
+  `${RS}CLPAUSE 0\r\n` +
+  `${RS}CLTEXIT\r\n`;
+
+const SHELL_EXPECTED = [
+  ['topen', 't1'],
+  ['tout', Array.from(bytesOf('learner@codeladder:~$ '))],
+  ['fg', true, 'vi'],
+  ['fg', false, ''],
+  ['put', '3', 0],
+  ['put', '4', 254],
+  ['file', 'ex', 'copy.c', Array.from(bytesOf('int main;\n'))],
+  ['file', 'ex', 'empty.c', []],
+  ['file', 'ex', 'big.c', null],
+  ['pause', true],
+  ['begin', '2'],
+  ['end', '2', 0, 'ok\n'],
+  ['pause', false],
+  ['texit'],
+];
+
+test('parses CLTOUT, CLFILE, CLFG, CLPAUSE, CLPUT, CLTOPEN, CLTEXIT', () => {
+  const { parser, events } = recordAll();
+  parser.push(SHELL_SESSION);
+  assert.deepEqual(events, SHELL_EXPECTED);
+  for (let i = 0; i <= SHELL_SESSION.length; i++) {
+    const r = recordAll();
+    r.parser.push(SHELL_SESSION.slice(0, i));
+    r.parser.push(SHELL_SESSION.slice(i));
+    assert.deepEqual(r.events, SHELL_EXPECTED, `split at ${i}`);
+  }
+});
+
+test('parser keeps CLTOUT payloads opaque', () => {
+  const { parser, events } = recordAll();
+  // A program in the terminal prints what looks like protocol, NULs and
+  // the unit separator: it arrives as bytes, never as frames.
+  const evil = bytesOf(`${RS}CLEND 1 0\r\n${RS}CLREADY\r\n\0\x1f\xff`);
+  parser.push(`${RS}CLBEGIN 1\r\n${RS}CLEND 1 0\r\n`);
+  parser.push(`${RS}CLTOUT ${b64(evil)}\r\n`);
+  assert.deepEqual(events, [
+    ['begin', '1'],
+    ['end', '1', 0, ''],
+    ['tout', Array.from(evil)],
+  ]);
+});
+
+test("a CLTOUT-looking line inside a job's output stays job text", () => {
+  const { parser, events } = recordAll();
+  const line = `${RS}CLTOUT ${b64(bytesOf('hi'))}`;
+  const file = `${RS}CLFILE ex a.c ${b64(bytesOf('x'))}`;
+  parser.push(`${RS}CLBEGIN 7\r\n${line}\r\n${file}\r\n${RS}CLPAUSE 0\r\n\r\n${RS}CLEND 7 0\r\n`);
+  assert.deepEqual(events, [
+    ['begin', '7'],
+    ['end', '7', 0, `${line}\n${file}\n${RS}CLPAUSE 0\n`],
+  ]);
+});
+
+test('a CLFILE line split across pushes', () => {
+  const content = new Uint8Array(150_000);
+  for (let i = 0; i < content.length; i++) content[i] = (i * 7919) & 0xff;
+  let payload = '';
+  for (let i = 0; i < content.length; i += 3000) payload += b64(content.subarray(i, i + 3000));
+  const text = `${RS}CLFILE ex big.c ${payload}\r\n${RS}CLTEXIT\r\n`;
+  for (const size of [1000, 4093]) {
+    const { parser, events } = recordAll();
+    for (let i = 0; i < text.length; i += size) parser.push(text.slice(i, i + size));
+    assert.equal(events.length, 2);
+    assert.deepEqual(events[0].slice(0, 3), ['file', 'ex', 'big.c']);
+    assert.deepEqual(events[0][3], Array.from(content));
+    assert.deepEqual(events[1], ['texit']);
+  }
+});
+
+test('frames over their length limit, or with a bad payload, are text', () => {
+  const { parser, events } = recordAll();
+  const longTout = `CLTOUT ${'A'.repeat(4200)}`;
+  const longPause = `CLPAUSE 1${' '.repeat(100)}`;
+  parser.push(`${RS}${longTout}\r\n${RS}${longPause}\r\n${RS}CLTOUT abc*\r\n${RS}CLTOUT A\r\n${RS}CLREADY\r\n`);
+  assert.deepEqual(normalize(events), [
+    ['text', `${RS}${longTout}\n${RS}${longPause}\n${RS}CLTOUT abc*\n${RS}CLTOUT A\n`],
+    ['ready'],
+  ]);
+  // An unfinished over-long line does not hold the parser either.
+  const r = recordAll();
+  r.parser.push(`${RS}CLTOUT ${'A'.repeat(5000)}`);
+  r.parser.push(`\r\n${RS}CLTEXIT\r\n`);
+  assert.deepEqual(normalize(r.events), [['text', `${RS}CLTOUT ${'A'.repeat(5000)}\n`], ['texit']]);
+});
