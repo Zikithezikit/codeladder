@@ -928,7 +928,8 @@ static char job_id[80];
 static pid_t put_pid = -1;
 static char put_id[80], put_dir[130];
 
-/* A job or PUT runs: commands wait, and so does the watch. */
+/* A job or PUT runs: commands wait, and so do the watch and the end of a
+ * shell session that exited. */
 static int busy(void) { return job_on || put_pid > 0; }
 
 static void finish_job(void)
@@ -1235,7 +1236,7 @@ int main(int argc, char **argv)
         if (job_on && job_master >= 0 && !job_eof && room)
             p[i_job = np++] = (struct pollfd){.fd = job_master, .events = POLLIN};
 
-        if (!job_on && sh_master >= 0)
+        if (!busy() && sh_master >= 0)
             timeout = until(sh_exited ? sh_exit_at + EXIT_DRAIN_MS : fg_next, now, timeout);
         if (job_on && job_exited && room)
             timeout = until(job_end_at, now, timeout);
@@ -1285,7 +1286,10 @@ int main(int argc, char **argv)
         if (job_on && job_exited &&
             (job_eof || now >= job_end_at || job_bytes - job_exit_bytes >= JOB_DRAIN_BYTES))
             finish_job();
-        if (!job_on && sh_master >= 0) {
+        /* Not during a PUT either: ending the session continues the
+         * programs the PUT stopped (SIGCONT), and one that ignores SIGHUP
+         * would then save under tar. */
+        if (!busy() && sh_master >= 0) {
             if (sh_exited && (sh_master_dead || now >= sh_exit_at + EXIT_DRAIN_MS)) {
                 end_session(1);
             } else if (!sh_exited && now >= fg_next) {

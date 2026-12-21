@@ -866,6 +866,49 @@ class TestTerminalWritesAndPuts(TagTest):
         self.mux.type("kill %1; echo back$((4+4))\n")
         self.mux.wait_shell(rb"back8")
 
+    def test_a_shell_that_ended_just_before_a_put_is_hung_up_after_it(self):
+        # The shell exits, leaving a writer that ignores SIGHUP, and a PUT
+        # comes while clmux still reads what the shell left (EXIT_DRAIN_MS).
+        # Ending the session (SIGHUP, SIGCONT) must wait for the PUT, or it
+        # continues the writer the PUT stopped, under tar.
+        self.put("1", {"a.c": b"orig\n"})
+        self.mux.open_shell()
+        self.mux.send("WATCH ex a.c")
+        self.next_file("p", b"orig\n")
+        shell = self.mux.shell_pid()
+        os.mkfifo(self.mux.home / "leave")
+        go, done = self.mux.home / "go", self.mux.home / "bgdone"
+        start = len(self.mux.shell)
+        self.mux.type("(trap '' HUP; until [ -e ../go ]; do sleep 0.05; done; "
+                      "printf 'bg save\\n' > a.c; : > ../bgdone) & "
+                      "echo BG=$!; read x < ../leave; exit\n")
+        writer = int(self.mux.wait_shell(rb"BG=(\d+)", start=start).group(1))
+        # The shell's exit and the PUT reach clmux in the same poll.
+        os.kill(self.mux.proc.pid, signal.SIGSTOP)
+        try:
+            with open(self.mux.home / "leave", "w") as leave:
+                leave.write("\n")
+            self.mux.wait(lambda: proc_state(shell) == "Z", 5, "the shell to exit")
+            put_tar(self.mux.inbox, "2", {"a.c": b"editor\n"})
+            self.mux.send("PUT 2 ex")
+            time.sleep(0.1)
+            mark = len(self.mux.items)
+        finally:
+            os.kill(self.mux.proc.pid, signal.SIGCONT)
+        # The PUT stopped the writer; it saves as soon as it runs again.
+        self.mux.wait(lambda: proc_state(writer) == "T", 5, "the PUT to stop the writer")
+        go.touch()
+        first = self.mux.wait(lambda: [f for f in self.mux.items[mark:]
+                                       if f[0] == "F" and f[1] in ("CLTEXIT", "CLPUT")], 5,
+                              "CLTEXIT or CLPUT")[0]
+        self.assertEqual(first, ("F", "CLPUT", ["2", "0"]), "the session ended while tar ran")
+        self.mux.wait(done.exists, 5, "the writer")
+        saved = self.mux.wait_frame("CLFILE", ["ex", "a.c", "t", b64(b"bg save\n")])
+        ended = self.mux.wait_frame("CLTEXIT", [])
+        self.assertLess(self.mux.items.index(first), self.mux.items.index(saved))
+        self.assertLess(self.mux.items.index(first), self.mux.items.index(ended))
+        self.assertEqual((self.mux.home / "ex" / "a.c").read_bytes(), b"bg save\n")
+
 
 class TestWritersKeepingTheFileOpen(TagTest):
     """A writer that has not closed the file yet brings no event. What it
