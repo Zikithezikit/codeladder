@@ -22,6 +22,9 @@ For each exercise (exercises/<slug>/ with .meta/config.json):
      Docker container. The VM directory (temu, vm.cfg, bbl64.bin,
      kernel-riscv64.bin, rootfs/) comes from $CODELADDER_VM_DIR, default
      image/out/native.
+     The guest also has to compile every README program with its gcc
+     (a wrapper for TinyCC), so the lesson's Example step can run it, and
+     must provide make and the terminal user learner (uid 1001).
 """
 
 from __future__ import annotations
@@ -181,6 +184,11 @@ LESSON_SECTIONS = ["## In this lesson", "## Demo", "## Your turn", "## Things to
 GCC_DEMO = ["-std=gnu11", "-Wall", "-Wextra", "-Werror", "-pthread"]
 
 
+def demo_programs(readme: str) -> list[tuple[str, str]]:
+    """The README's whole programs: (name, source) of every ```c name.c block."""
+    return re.findall(r"^```c ([\w.-]+\.c)\n(.*?)^```$", readme, re.M | re.S)
+
+
 def check_lesson(slug: str, config: dict) -> list[str]:
     errors = []
     ex = EXERCISES / slug
@@ -203,7 +211,7 @@ def check_lesson(slug: str, config: dict) -> list[str]:
 
     header = (ex / config["files"]["header"]).read_text()
     own = set(re.findall(r"^[A-Za-z_][\w\s\*]*?\b([a-z_][a-z0-9_]*)\s*\([^;{]*\)\s*;", header, re.M))
-    programs = re.findall(r"^```c ([\w.-]+\.c)\n(.*?)^```$", readme, re.M | re.S)
+    programs = demo_programs(readme)
     with tempfile.TemporaryDirectory() as t:
         for name, source in programs:
             used = sorted(f for f in own if re.search(rf"\b{re.escape(f)}\s*\(", source))
@@ -365,6 +373,42 @@ def check_guest(guest: Guest, slug: str, config: dict) -> list[str]:
     return []
 
 
+# Compiles the README programs the way the lesson tells the learner to,
+# with the guest's gcc, and checks the terminal's tools and user.
+DEMO_RUN_SH = """\
+if make --version >/dev/null 2>&1; then echo "@@MAKE 0"; else echo "@@MAKE 1"; fi
+echo "@@ID $(id learner 2>&1)"
+for f in {names}; do
+  echo "@@DEMO $f"
+  gcc -std=gnu11 -Wall -Wextra -o demo "$f" -lpthread 2>&1
+  echo "@@DEMOEND $f $?"
+done
+"""
+
+
+def check_guest_demos(guest: Guest, slug: str) -> list[str]:
+    readme = (EXERCISES / slug / "README.md").read_text()
+    programs = demo_programs(readme)
+    job = {name: source.encode() for name, source in programs}
+    job["run.sh"] = DEMO_RUN_SH.format(names=" ".join(name for name, _ in programs)).encode()
+    out = guest.run(job, 60 + 30 * len(programs))
+    errors = []
+    if "@@MAKE 0" not in out:
+        errors.append(f"{slug}: make --version fails in the guest:\n{out[-2000:]}")
+    if not re.search(r"^@@ID uid=1001\(learner\)", out, re.M):
+        errors.append(f"{slug}: the guest has no user learner with uid 1001:\n{out[-2000:]}")
+    for name, _ in programs:
+        m = re.search(rf"^@@DEMO {re.escape(name)}\n(.*?)^@@DEMOEND {re.escape(name)} (\d+)$",
+                      out, re.M | re.S)
+        if m is None:
+            errors.append(f"{slug}: README program {name}: no result from the guest:\n"
+                          f"{out[-2000:]}")
+        elif m.group(2) != "0":
+            errors.append(f"{slug}: README program {name} does not compile with gcc (TinyCC) "
+                          f"in the guest:\n{m.group(1)}")
+    return errors
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--guest", action="store_true",
@@ -385,7 +429,7 @@ def main() -> int:
             if not errs:
                 errs = check_lesson(slug, config) + check_host(slug, config)
             if not errs and guest is not None:
-                errs = check_guest(guest, slug, config)
+                errs = check_guest(guest, slug, config) + check_guest_demos(guest, slug)
             print(f"{'ok' if not errs else 'FAIL':4} {slug}", flush=True)
             all_errors += errs
     finally:

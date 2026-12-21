@@ -1,1 +1,2 @@
-#include <bits/soundcard.h>
+#warning redirecting incorrect #include <sys/signal.h> to <signal.h>
+#include <signal.h>

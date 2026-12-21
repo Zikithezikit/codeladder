@@ -360,6 +360,7 @@ into \`licenses/\` here). Update them when \`image/packages.lock\` changes.
 | [\`LGPL-2.1.txt\`](licenses/LGPL-2.1.txt) | tcc, tcc-libs, strace; the LGPL-2.1-or-later parts of xz-libs |
 | [\`strace-COPYING.txt\`](licenses/strace-COPYING.txt) | strace's copyright notice |
 | [\`GPL-3.0.txt\`](licenses/GPL-3.0.txt), [\`LGPL-3.0.txt\`](licenses/LGPL-3.0.txt) | libdw, libelf (elfutils) |
+| [\`GPL-3.0.txt\`](licenses/GPL-3.0.txt) | make: GPL-3.0-or-later |
 | [\`musl-COPYRIGHT.txt\`](licenses/musl-COPYRIGHT.txt) | musl, musl-dev: MIT |
 | [\`musl-fts-COPYING.txt\`](licenses/musl-fts-COPYING.txt) | musl-fts: BSD-3-Clause |
 | [\`bzip2-LICENSE.txt\`](licenses/bzip2-LICENSE.txt) | libbz2 |
@@ -372,8 +373,8 @@ into \`licenses/\` here). Update them when \`image/packages.lock\` changes.
 ## Corresponding source
 
 The kernel, busybox, alpine-baselayout, TinyCC (tcc, tcc-libs), strace,
-elfutils (libdw, libelf) and parts of xz-libs and zstd-libs are under the
-GNU GPL or LGPL. Their complete corresponding source is:
+elfutils (libdw, libelf), GNU make and parts of xz-libs and zstd-libs are
+under the GNU GPL or LGPL. Their complete corresponding source is:
 
 - the kernel: the riscv-linux tree at $LINUX_COMMIT
   (<$LINUX_URL>, sha256 \`$LINUX_SHA256\`) with

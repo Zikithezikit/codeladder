@@ -52,10 +52,20 @@ dist/                       build output (git-ignored), deployed by Cloudflare P
   No SMP, no SysV IPC, no POSIX message queues. Has futex, epoll,
   signalfd, timerfd, eventfd, Unix and INET sockets (loopback), tmpfs,
   /dev/shm, /proc.
-- Userland: Alpine edge riscv64: musl, busybox, TinyCC (`tcc`, also as
-  `cc`), musl-dev headers, strace.
+- Userland: Alpine edge riscv64: musl, busybox (`sh`, `vi`), TinyCC
+  (`tcc`), musl-dev headers, GNU make, strace.
+- `/usr/bin/gcc` (`image/guest/gcc`, also as `cc`) is a sh wrapper that
+  runs `tcc` with gcc's usual flags, so lesson commands and the exercise
+  Makefile work as written: it drops `-O*` and `-std=` values other than
+  `c11`/`gnu11` (tcc then compiles C99), passes everything else to `tcc`,
+  and stops on `-fsanitize=*` with `gcc: -fsanitize needs gcc or clang on
+  a real Linux machine (this is TinyCC)` (exit 1).
 - `/etc/codeladder/rc` mounts proc/sys/dev/devpts, tmpfs on /dev/shm,
-  /run, /work and /home, brings up `lo`.
+  /run, /work and /home, makes `/home/student` and `/home/learner`, brings
+  up `lo`.
+- The terminal's shell runs as `learner` (uid 1001, home
+  `/home/learner`). `/etc/profile` gives its login shell the prompt
+  `learner@codeladder:<cwd>$ ` and the same three `ulimit` values as jobs.
 - `/etc/codeladder/agent` runs on the console as root (see "Running a
   job"). Jobs run as the unprivileged user `student` (uid 1000) with
   `ulimit -u 64 -v 262144 -f 16384` and a wall-clock limit (busybox
@@ -345,7 +355,9 @@ esbuild's metafile). The guest's licenses are `dist/linux/licenses/` and
 
 - `python3 tools/check_exercises.py [--guest]`: reference solutions pass
   under host gcc with ASan/UBSan and without harness warnings, stubs
-  build, and (with `--guest`) solutions pass in the real guest with tcc.
+  build, and (with `--guest`) solutions pass in the real guest with tcc,
+  every lesson's demo program compiles there with the guest's `gcc`, and
+  the guest has `make` and the `learner` user.
 - `npm test`: JS unit tests (`node --test`).
 - `node tools/vm_smoke.mjs [--all]`: exercises in the browser's wasm
   Linux, headless in Node.

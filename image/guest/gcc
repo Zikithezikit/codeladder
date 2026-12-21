@@ -1,0 +1,23 @@
+#!/bin/sh
+# gcc for the CodeLadder guest: runs TinyCC (tcc) with the flags the
+# lessons and the exercise Makefile use. TinyCC has no optimizer and no
+# sanitizers, and knows only C99 and C11: -O* and -std= values other than
+# c11/gnu11 are dropped (tcc then compiles C99), and -fsanitize=* stops
+# with a message. Every other flag goes to tcc as it is.
+n=$#
+while [ "$n" -gt 0 ]; do
+  arg=$1
+  shift
+  n=$((n - 1))
+  case "$arg" in
+    -fsanitize=*)
+      echo "gcc: -fsanitize needs gcc or clang on a real Linux machine (this is TinyCC)" >&2
+      exit 1
+      ;;
+    -O*) continue ;;
+    -std=c11|-std=gnu11) ;;
+    -std=*) continue ;;
+  esac
+  set -- "$@" "$arg"
+done
+exec tcc "$@"

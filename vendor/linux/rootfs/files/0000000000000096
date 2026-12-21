@@ -1,18 +1,20 @@
-#ifndef _STDC_PREDEF_H
-#define _STDC_PREDEF_H
+#ifndef _STDALIGN_H
+#define _STDALIGN_H
 
-#define __STDC_ISO_10646__ 201206L
+#ifndef __cplusplus
 
-#if !defined(__GCC_IEC_559) || __GCC_IEC_559 > 0
-#define __STDC_IEC_559__ 1
+/* this whole header only works in C11 or with compiler extensions */
+#if __STDC_VERSION__ < 201112L && defined( __GNUC__)
+#define _Alignas(t) __attribute__((__aligned__(t)))
+#define _Alignof(t) __alignof__(t)
 #endif
 
-#if !defined(__STDC_UTF_16__)
-#define __STDC_UTF_16__ 1
+#define alignas _Alignas
+#define alignof _Alignof
+
 #endif
 
-#if !defined(__STDC_UTF_32__)
-#define __STDC_UTF_32__ 1
-#endif
+#define __alignas_is_defined 1
+#define __alignof_is_defined 1
 
 #endif

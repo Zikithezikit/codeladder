@@ -139,7 +139,11 @@ program, 15-45 lines, lines at most 60 characters. It shows this lesson's
 calls at work on a different task than the exercise, so it never solves
 it. Then a numbered walk through the lines that matter. Then a ```console
 block: compile it, run it, check the result, including one failure. The
-output must be real: run the program on Linux and paste what it printed.>
+output must be real: run the program on Linux and paste what it printed.
+The program must also compile in the browser's guest with its `gcc` (a
+wrapper for TinyCC, musl; `--guest` checks it), where the learner runs it
+on the Example step; console output in lessons is from a normal Linux and
+may differ slightly there (error wording, PIDs).>
 
 ## <One more idea>       (optional: what the demo leads to, e.g. error paths)
 

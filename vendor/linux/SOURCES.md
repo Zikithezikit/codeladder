@@ -32,6 +32,7 @@ one in the package's metadata, except where noted.
 | libbz2 | 1.0.8-r6 | bzip2-1.0.6 | [main/bzip2 @ 33283848034c](https://gitlab.alpinelinux.org/alpine/aports/-/tree/33283848034c9885d984c8e8697c645c57324938/main/bzip2) |
 | libdw | 0.195-r0 | GPL-3.0-or-later AND ( GPL-2.0-or-later OR LGPL-3.0-or-later ) | [main/elfutils @ 8f1329420688](https://gitlab.alpinelinux.org/alpine/aports/-/tree/8f13294206888f3dd44ed74a8eb3dd9934499e81/main/elfutils) |
 | libelf | 0.195-r0 | GPL-3.0-or-later AND ( GPL-2.0-or-later OR LGPL-3.0-or-later ) | [main/elfutils @ 8f1329420688](https://gitlab.alpinelinux.org/alpine/aports/-/tree/8f13294206888f3dd44ed74a8eb3dd9934499e81/main/elfutils) |
+| make | 4.4.1-r4 | GPL-3.0-or-later | [main/make @ 9368161bd37f](https://gitlab.alpinelinux.org/alpine/aports/-/tree/9368161bd37f74fb11747ba79197f8480aaca7dc/main/make) |
 | musl | 1.2.6-r7 | MIT | [main/musl @ 68e3a21a1aa6](https://gitlab.alpinelinux.org/alpine/aports/-/tree/68e3a21a1aa6cc7d2b493f6dcf2e3489d85bccac/main/musl) |
 | musl-dev | 1.2.6-r7 | MIT | [main/musl @ 68e3a21a1aa6](https://gitlab.alpinelinux.org/alpine/aports/-/tree/68e3a21a1aa6cc7d2b493f6dcf2e3489d85bccac/main/musl) |
 | musl-fts | 1.2.7-r7 | BSD-3-Clause | [main/musl-fts @ 4e8cdf57b4b8](https://gitlab.alpinelinux.org/alpine/aports/-/tree/4e8cdf57b4b8e4d2ce691447ea0dc2fcf7c4e281/main/musl-fts) |
@@ -55,6 +56,7 @@ into `licenses/` here). Update them when `image/packages.lock` changes.
 | [`LGPL-2.1.txt`](licenses/LGPL-2.1.txt) | tcc, tcc-libs, strace; the LGPL-2.1-or-later parts of xz-libs |
 | [`strace-COPYING.txt`](licenses/strace-COPYING.txt) | strace's copyright notice |
 | [`GPL-3.0.txt`](licenses/GPL-3.0.txt), [`LGPL-3.0.txt`](licenses/LGPL-3.0.txt) | libdw, libelf (elfutils) |
+| [`GPL-3.0.txt`](licenses/GPL-3.0.txt) | make: GPL-3.0-or-later |
 | [`musl-COPYRIGHT.txt`](licenses/musl-COPYRIGHT.txt) | musl, musl-dev: MIT |
 | [`musl-fts-COPYING.txt`](licenses/musl-fts-COPYING.txt) | musl-fts: BSD-3-Clause |
 | [`bzip2-LICENSE.txt`](licenses/bzip2-LICENSE.txt) | libbz2 |
@@ -67,8 +69,8 @@ into `licenses/` here). Update them when `image/packages.lock` changes.
 ## Corresponding source
 
 The kernel, busybox, alpine-baselayout, TinyCC (tcc, tcc-libs), strace,
-elfutils (libdw, libelf) and parts of xz-libs and zstd-libs are under the
-GNU GPL or LGPL. Their complete corresponding source is:
+elfutils (libdw, libelf), GNU make and parts of xz-libs and zstd-libs are
+under the GNU GPL or LGPL. Their complete corresponding source is:
 
 - the kernel: the riscv-linux tree at a3b1e7acc6a181e04e9a943942084395df4498dd
   (<https://github.com/riscvarchive/riscv-linux/archive/a3b1e7acc6a181e04e9a943942084395df4498dd.tar.gz>, sha256 `cd7d190fcd20ee3a326329374a67c9e2839393669aa283def2a2ee0daeee9020`) with

@@ -16,3 +16,4 @@ ntp:x:123:123:NTP:/var/empty:/sbin/nologin
 guest:x:405:100:guest:/dev/null:/sbin/nologin
 nobody:x:65534:65534:nobody:/:/sbin/nologin
 student:x:1000:1000:student:/home/student:/bin/sh
+learner:x:1001:1001:learner:/home/learner:/bin/sh

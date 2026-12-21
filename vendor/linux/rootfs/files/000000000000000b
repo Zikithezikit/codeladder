@@ -35,3 +35,4 @@ ping:x:999:
 nogroup:x:65533:
 nobody:x:65534:
 student:x:1000:
+learner:x:1001:

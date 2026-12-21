@@ -1,1 +1,1 @@
-typedef uint32_t Elf_Symndx;
+#define IPC_STAT 2

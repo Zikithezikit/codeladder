@@ -21,7 +21,7 @@ repos_out="${3:-}"
 here="$(cd "$(dirname "$0")" && pwd)"
 mirror="https://dl-cdn.alpinelinux.org/alpine/edge"
 repos="-X $mirror/main -X $mirror/community"
-packages="alpine-baselayout busybox musl musl-dev tcc tcc-libs strace"
+packages="alpine-baselayout busybox musl musl-dev tcc tcc-libs strace make"
 
 apk add --no-cache alpine-keys >/dev/null
 if [ -n "$lock" ] && [ -s "$lock" ]; then
@@ -62,13 +62,19 @@ while read -r path; do
   [ -e "$root/$path" ] || [ -L "$root/$path" ] || ln -s /bin/busybox "$root/$path"
 done < "$root/etc/busybox-paths.d/busybox"
 
-# cc is TinyCC.
-ln -sf tcc "$root/usr/bin/cc"
+# gcc is a wrapper that runs TinyCC with gcc's usual flags; cc is the
+# same, so the exercise Makefile (CC ?= cc) gets it too.
+install -m 0755 "$here/guest/gcc" "$root/usr/bin/gcc"
+ln -sf gcc "$root/usr/bin/cc"
 
-# Users: root runs the agent, student runs the exercises.
+# Users: root runs the agent, student runs the exercises, learner runs the
+# terminal's shell. /home is a tmpfs: rc makes their home directories.
 echo 'student:x:1000:1000:student:/home/student:/bin/sh' >> "$root/etc/passwd"
 echo 'student:x:1000:' >> "$root/etc/group"
 echo 'student:!::0:::::' >> "$root/etc/shadow"
+echo 'learner:x:1001:1001:learner:/home/learner:/bin/sh' >> "$root/etc/passwd"
+echo 'learner:x:1001:' >> "$root/etc/group"
+echo 'learner:!::0:::::' >> "$root/etc/shadow"
 
 install -d "$root/etc/codeladder" "$root/work" "$root/home"
 install -m 0755 "$here/guest/rc" "$here/guest/agent" "$root/etc/codeladder/"

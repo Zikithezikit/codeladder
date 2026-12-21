@@ -309,6 +309,33 @@ R:libelf.so.1
 a:0:0:777
 Z:Q1vzu5hGWG+kLkNqk0pBP6kFUzSzo=
 
+C:Q1lZtAlTfDqQGvaDjzvp+AyGIOUjg=
+P:make
+V:4.4.1-r4
+A:riscv64
+S:119434
+I:219409
+T:GNU make utility to maintain groups of programs
+U:https://www.gnu.org/software/make
+L:GPL-3.0-or-later
+o:make
+m:Runxi Yu <me@runxiyu.org>
+t:1769151900
+c:9368161bd37f74fb11747ba79197f8480aaca7dc
+D:so:libc.musl-riscv64.so.1
+p:cmd:gmake=4.4.1-r4 cmd:make=4.4.1-r4
+F:usr
+F:usr/bin
+R:gmake
+a:0:0:777
+Z:Q1WCHrJ9e3HJB4AA2jGlplTJfkAbk=
+R:make
+a:0:0:755
+Z:Q1+gUJcOYksBS0REMg19bFTlrq7LE=
+F:usr/include
+R:gnumake.h
+Z:Q1E4wxfCLEpE+TGvM4mMR0DpffCGs=
+
 C:Q1c9I6Tehj37rVgJ8UKvAE0IFX9kA=
 P:musl
 V:1.2.6-r7

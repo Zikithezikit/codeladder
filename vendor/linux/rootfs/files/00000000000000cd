@@ -1,18 +1,29 @@
-#ifndef _SYS_SWAP_H
-#define _SYS_SWAP_H
+#ifndef	_SYS_STATFS_H
+#define	_SYS_STATFS_H
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
+#include <features.h>
 
-#define	SWAP_FLAG_PREFER        0x8000
-#define	SWAP_FLAG_PRIO_MASK     0x7fff
-#define	SWAP_FLAG_PRIO_SHIFT    0
-#define SWAP_FLAG_DISCARD       0x10000
+#include <sys/statvfs.h>
 
-int swapon (const char *, int);
-int swapoff (const char *);
+typedef struct __fsid_t {
+	int __val[2];
+} fsid_t;
+
+#include <bits/statfs.h>
+
+int statfs (const char *, struct statfs *);
+int fstatfs (int, struct statfs *);
+
+#if defined(_LARGEFILE64_SOURCE)
+#define statfs64 statfs
+#define fstatfs64 fstatfs
+#define fsblkcnt64_t fsblkcnt_t
+#define fsfilcnt64_t fsfilcnt_t
+#endif
 
 #ifdef __cplusplus
 }

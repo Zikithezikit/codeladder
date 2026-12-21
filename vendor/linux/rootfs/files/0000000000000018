@@ -1,2 +1,10 @@
 export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 export PS1='$ '
+# The terminal's login shell runs as learner: a prompt that shows where it
+# is, and the limits test jobs run under (see /etc/codeladder/agent).
+if [ "$(id -u)" = 1001 ]; then
+  PS1='\u@\h:\w\$ '
+  ulimit -u 64
+  ulimit -v 262144
+  ulimit -f 16384
+fi

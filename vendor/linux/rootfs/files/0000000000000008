@@ -13,5 +13,6 @@ mount -t tmpfs -o mode=0755,size=8m tmpfs /run
 mount -t tmpfs -o mode=0755,size=48m tmpfs /work
 mount -t tmpfs -o mode=0755,size=8m tmpfs /home
 mkdir -p /home/student && chown student:student /home/student
+mkdir -p /home/learner && chown learner:learner /home/learner
 hostname codeladder
 ip link set lo up 2>/dev/null || ifconfig lo 127.0.0.1 up
