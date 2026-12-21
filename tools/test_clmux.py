@@ -752,6 +752,15 @@ class TestTags(ClmuxTest):
         self.next_file("t", b"two\n")
 
     def test_a_file_over_the_limit_drops_the_record(self):
+        # Not watched while the big PUT runs, so no "t -" report drops the
+        # record: the PUT itself must.
+        self.put("1", {"a.c": b"one\n"})
+        self.put("2", {"a.c": bytes(200001)})
+        self.write(b"one\n")
+        self.mux.send("WATCH ex a.c")
+        self.next_file("t", b"one\n")
+
+    def test_a_file_over_the_limit_watched_is_t_dash(self):
         self.put("1", {"a.c": b"one\n"})
         self.put("2", {"a.c": bytes(200001)})
         self.mux.send("WATCH ex a.c")
@@ -775,14 +784,22 @@ class TestTags(ClmuxTest):
         self.mux.send("WATCH ex a.c")
         self.next_file("p", b"one\n")  # 128 records: all kept
         self.put("3", {"g.c": b"g\n"}, folder="other")  # the 129th
-        self.write(b"x\n")
-        self.next_file("t", b"x\n")
+        # a.c's record was the oldest: its text made again is no longer
+        # the page's write (with the record kept, it would be p).
         self.write(b"one\n")
-        self.next_file("t", b"one\n")  # a.c's record was the oldest
-        # The newest are kept.
+        self.next_file("t", b"one\n")
+        # The next oldest, and the newest, are kept.
+        self.mux.send("WATCH other f0.c")
+        self.mux.wait_frame("CLFILE", ["other", "f0.c", "p", b64(b"0\n")])
         (self.mux.home / "other" / "f126.c").write_bytes(b"126\n")
         self.mux.send("WATCH other f126.c")
         self.mux.wait_frame("CLFILE", ["other", "f126.c", "p", b64(b"126\n")])
+
+
+SLOW_TAR = """#!/bin/sh
+sleep 1
+exec {tar} "$@"
+"""
 
 
 class TestSessions(ClmuxTest):
