@@ -184,6 +184,8 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
       getText: () => mainEditor.getValue(),
       // The sync then knows the guest has the editor's text.
       track: (text, start) => sync.track(text, start),
+      // A revisit's wait for the watch's report starts when clmux runs it.
+      watching: (handled) => sync.watching(handled),
       isDisposed: () => disposed,
       printNote: (text) => shell.printNote(text),
     }),

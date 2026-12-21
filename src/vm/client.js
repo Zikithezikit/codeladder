@@ -19,7 +19,8 @@
 //   vm.onRebooted = () => {};  // after every boot but the first
 //   await vm.openShell(dir, {cols, rows});  // rejects after 30 s without an answer
 //   vm.shellInput(data); vm.resizeShell(cols, rows);
-//   vm.watchFile(dir, name);  // onFileChanged: the file as it is, then its changes
+//   await vm.watchFile(dir, name);  // onFileChanged: the file as it is, then its changes;
+//                                   // resolves when clmux runs the WATCH
 //   const status = await vm.putFiles(dir, { 'name': '...' });  // 0: written
 //   vm.putFiles(dir, files, { onEnd: (status) => {} });  // onEnd: at CLPUT, in order
 
@@ -107,6 +108,7 @@ export class LinuxVM {
     this._shellRunning = false;
     this._nextPutId = 1;
     this._put = null;         // the PUT in flight
+    this._afterInFlight = []; // resolved when the job or PUT in flight ends
     this._readyGeneration = 0; // the generation that last said CLREADY
     this._downloading = false;
     this._generation = 0;     // bumped by every reboot (see get generation)
@@ -394,9 +396,16 @@ export class LinuxVM {
     this._send(`TSIZE ${cols} ${rows}\n`);
   }
 
-  /** Report changes of /home/learner/<dir>/<name> (onFileChanged); one watch at a time. */
+  /**
+   * Report changes of /home/learner/<dir>/<name> (onFileChanged); one
+   * watch at a time. Resolves when clmux runs the WATCH, so its first
+   * report may come: at once, or when the job or PUT in flight ends (clmux
+   * runs commands after it; jobs and PUTs queued here go out later).
+   */
   watchFile(dir, name) {
     this._send(`WATCH ${dir} ${name}\n`);
+    if (!this._job && !this._put) return Promise.resolve();
+    return new Promise((resolve) => this._afterInFlight.push(resolve));
   }
 
   /**
@@ -494,6 +503,11 @@ export class LinuxVM {
       console.error(err);
     }
     put.resolve(status);
+    this._inFlightEnded();
+  }
+
+  _inFlightEnded() {
+    for (const resolve of this._afterInFlight.splice(0)) resolve();
   }
 
   _rejectShellOpens(reason) {
@@ -589,6 +603,7 @@ export class LinuxVM {
     if (this._job !== job) return;
     clearTimeout(job.timer);
     this._job = null;
+    this._inFlightEnded();
     if (output === undefined) {
       // Crashed: keep what the job printed before the guest went silent.
       output = job.generation === this._generation && this._parser?.jobId === job.id

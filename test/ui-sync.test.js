@@ -20,15 +20,19 @@ function fakeVm({ status = 0 } = {}) {
     status,
     puts: [],
     watches: [],
-    // An array: PUTs wait there (a job holds the guest) until finish().
+    // An array: PUTs wait there (a job holds the guest) until finish(), in
+    // order, as the client queues them; the first is in flight.
     held: null,
     putFiles(dir, files, { onEnd } = {}) {
       vm.puts.push({ dir, files });
       if (vm.held) {
         return new Promise((resolve) => {
-          vm.held.push((s) => {
-            onEnd?.(s);
-            resolve(s);
+          vm.held.push({
+            end: (s) => {
+              onEnd?.(s);
+              resolve(s);
+            },
+            watches: [],
           });
         });
       }
@@ -38,12 +42,25 @@ function fakeVm({ status = 0 } = {}) {
         return s;
       });
     },
-    /** The oldest held PUT ends (CLPUT): its onEnd at once, as the client does. */
-    finish(s = 0) {
-      vm.held.shift()(s);
+    /** Run: a job holds the guest; PUTs queue behind it. */
+    runJob() {
+      vm.held ??= [];
+      vm.held.push({ end: () => {}, watches: [], job: true });
     },
+    /**
+     * The oldest held job or PUT ends (CLEND, CLPUT): a PUT's onEnd at
+     * once, as the client does. clmux runs a WATCH sent meanwhile now.
+     */
+    finish(s = 0) {
+      const op = vm.held.shift();
+      op.end(s);
+      for (const resolve of op.watches) resolve();
+    },
+    /** As the client: resolves when clmux runs it, after the job or PUT in flight. */
     watchFile(dir, name) {
       vm.watches.push(`${dir}/${name}`);
+      const op = vm.held?.[0];
+      return op ? new Promise((resolve) => op.watches.push(resolve)) : Promise.resolve();
     },
     on(event, fn) {
       if (!listeners.has(event)) listeners.set(event, new Set());
@@ -87,6 +104,8 @@ function setup({ text = 'int x;\n', delayMs, vm = fakeVm(), undoKey } = {}) {
     editor.text = t;
     sync.edited();
   };
+  /** The page sends its WATCH (folderPreparer does, after the folder write). */
+  const watch = () => sync.watching(vm.watchFile('copy-file', 'copy_file.c'));
   const report = (data, tag) => vm.fileChanged({
     dir: 'copy-file', name: 'copy_file.c', data: typeof data === 'string' ? encode(data) : data, fromPage: tag === 'p',
   });
@@ -102,7 +121,7 @@ function setup({ text = 'int x;\n', delayMs, vm = fakeVm(), undoKey } = {}) {
     assert.deepEqual(guestChanges, []);
     assert.deepEqual(editor.sets, []);
   };
-  return { vm, editor, notes, quiet, announced, guestChanges, sync, type, guest, echo, quietPage };
+  return { vm, editor, notes, quiet, announced, guestChanges, sync, type, watch, guest, echo, quietPage };
 }
 
 const ex = {
@@ -876,18 +895,24 @@ describe('revisiting an exercise', () => {
     again.quietPage();
   });
 
-  test('S8: the same with a job longer than the wait: the editor\'s text is written again, quietly', async () => {
+  test('S8: the same with a job longer than the wait: the WATCH runs after the job; the editor\'s text is written again, quietly', async () => {
     const vm = fakeVm();
     const first = setup({ vm, text: 'int t;\n' });
     await writeFolder(vm, first.sync, 'int t;\n');
     first.echo('int t;\n');
-    vm.held = [];
+    vm.runJob();
     first.type('int e2;\n');
-    first.sync.dispose();
+    first.sync.dispose(); // e2's PUT waits behind the job
     const again = setup({ vm, text: 'int e2;\n' });
-    mock.timers.tick(2000); // no report: the editor's text is written
+    again.watch();
+    mock.timers.tick(5000); // clmux runs the WATCH after the job
+    assert.deepEqual(written(vm), ['int t;\n', 'int e2;\n']);
+    vm.finish(); // the job ends: the WATCH's report, then e2's PUT
+    await settle();
+    again.echo('int t;\n'); // what the guest has before e2's PUT
     assert.deepEqual(written(vm), ['int t;\n', 'int e2;\n', 'int e2;\n']);
     vm.finish(0);
+    again.echo('int e2;\n');
     vm.finish(0);
     again.echo('int e2;\n');
     mock.timers.tick(5000);
@@ -900,6 +925,8 @@ describe('revisiting an exercise', () => {
     await firstVisit(vm, 'int t;\n');
     vm.held = [];
     const first = setup({ vm, text: 'int t;\n' });
+    first.watch();
+    await settle();
     mock.timers.tick(2000);
     first.type('int e1;\n');
     first.sync.dispose(); // its PUT waits
@@ -920,6 +947,8 @@ describe('revisiting an exercise', () => {
     await firstVisit(vm, 'int t;\n');
     vm.held = [];
     const first = setup({ vm, text: 'int t;\n' });
+    first.watch();
+    await settle();
     mock.timers.tick(2000);
     first.type('int e1;\n');
     first.sync.dispose();
@@ -958,6 +987,10 @@ describe('revisiting an exercise', () => {
     const vm = fakeVm();
     await firstVisit(vm, 'int old;\n');
     const again = setup({ vm, text: 'int newer;\n' });
+    mock.timers.tick(5000);
+    assert.equal(vm.puts.length, 1, 'the wait starts at the WATCH');
+    again.watch();
+    await settle();
     mock.timers.tick(1999);
     assert.equal(vm.puts.length, 1);
     mock.timers.tick(1);
@@ -1009,6 +1042,8 @@ describe('revisiting an exercise', () => {
     await failedFirstVisit(vm, 'int v1;\n', 2);
     const again = setup({ vm, text: 'int v1;\n' });
     await writeFolder(vm, again.sync, 'int v1;\n');
+    again.watch();
+    await settle();
     mock.timers.tick(1999);
     assert.equal(vm.puts.length, 2);
     mock.timers.tick(1); // no report: no file
@@ -1065,6 +1100,7 @@ describe('preparing the terminal for an exercise page', () => {
       ex,
       getText: () => text,
       track: (t, start) => sync.track(t, start),
+      watching: (handled) => sync.watching(handled),
       isDisposed: () => disposed,
       printNote: (t) => notes.push(t),
       loadFiles,
@@ -1126,6 +1162,87 @@ describe('preparing the terminal for an exercise page', () => {
     assert.deepEqual(written(vm), ['int x;\n', undefined]);
     await b.prepare();
     assert.equal(vm.puts.length, 2);
+  });
+
+  test('R5: a revisit after a failed folder write waits for its WATCH, which follows the folder write behind a job: a change made meanwhile is taken', async () => {
+    const vm = fakeVm();
+    const warn = mock.method(console, 'warn', () => {});
+    // The first visit's folder write ends 2 (tar failed after it may have written).
+    const first = setup({ vm, text: 'int v1;\n' });
+    vm.status = 2;
+    await page(vm, first.sync, 'int v1;\n').prepare();
+    vm.status = 0;
+    vm.runJob(); // Run on that page; the learner leaves while it runs
+    first.sync.dispose();
+    // From another exercise's terminal: sed -i ../copy-file/copy_file.c.
+    const again = setup({ vm, text: 'int v1;\n' });
+    const prepared = page(vm, again.sync, 'int v1;\n').prepare();
+    await settle();
+    assert.equal(vm.puts.length, 2, 'the folder write waits behind the job');
+    mock.timers.tick(5000); // a long job
+    assert.equal(vm.puts.length, 2, 'nothing written before the WATCH has run');
+    vm.finish(); // the job ends: the folder write runs
+    vm.finish(0); // its CLPUT: then the WATCH goes out
+    await prepared;
+    assert.equal(vm.watches.length, 2);
+    assert.equal('copy_file.c' in vm.puts[1].files, false);
+    again.guest('int v1; /* sed */\n'); // the report on WATCH
+    assert.equal(again.editor.text, 'int v1; /* sed */\n');
+    assert.deepEqual(again.notes, []);
+    assert.deepEqual(again.quiet, [takenNotice('copy_file.c')]);
+    mock.timers.tick(5000);
+    assert.equal(vm.puts.length, 2, 'the change taken is not written over');
+    warn.mock.restore();
+  });
+
+  test('R5: a revisit whose WATCH waits behind a job, after a write that failed: a change made meanwhile is taken', async () => {
+    const vm = fakeVm();
+    const warn = mock.method(console, 'warn', () => {});
+    const first = setup({ vm, text: 'int k;\n' });
+    await page(vm, first.sync, 'int k;\n').prepare();
+    first.echo('int k;\n');
+    vm.held = [];
+    first.type('int y;\n');
+    mock.timers.tick(500);
+    vm.finish(-1); // the page gave up on the write; the guest may run it later
+    await settle();
+    first.type('int k;\n'); // typed back: nothing to write
+    vm.runJob(); // Run; the learner leaves while it runs
+    first.sync.dispose();
+    // From another exercise's terminal: sed -i ../copy-file/copy_file.c.
+    const again = setup({ vm, text: 'int k;\n' });
+    await page(vm, again.sync, 'int k;\n').prepare(); // the folder is there: WATCH at once
+    assert.equal(vm.watches.length, 2);
+    mock.timers.tick(5000); // a long job: clmux runs the WATCH after it
+    assert.equal(vm.puts.length, 2, 'nothing written before the WATCH has run');
+    vm.finish();
+    await settle();
+    again.guest('int k; /* sed */\n');
+    assert.equal(again.editor.text, 'int k; /* sed */\n');
+    assert.deepEqual(again.notes, []);
+    assert.deepEqual(again.quiet, [takenNotice('copy_file.c')]);
+    mock.timers.tick(5000);
+    assert.equal(vm.puts.length, 2);
+    warn.mock.restore();
+  });
+
+  test('R5: no report on a revisit whose WATCH waited behind a job: the editor text is written 2 s after the job ends', async () => {
+    const vm = fakeVm();
+    const first = setup({ vm, text: 'int old;\n' });
+    await page(vm, first.sync, 'int old;\n').prepare();
+    first.echo('int old;\n');
+    vm.runJob();
+    first.sync.dispose();
+    const again = setup({ vm, text: 'int newer;\n' });
+    await page(vm, again.sync, 'int newer;\n').prepare();
+    mock.timers.tick(5000);
+    assert.equal(vm.puts.length, 1);
+    vm.finish();
+    await settle();
+    mock.timers.tick(1999);
+    assert.equal(vm.puts.length, 1);
+    mock.timers.tick(1);
+    assert.deepEqual(vm.puts.at(-1).files, { 'copy_file.c': 'int newer;\n' });
   });
 
   test('a page closed while its folder is written sends no WATCH', async () => {

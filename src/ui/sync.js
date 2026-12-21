@@ -4,7 +4,7 @@
 //   const sync = createFileSync({vm, on: vmCtrl.on, dir: slug, name: solution,
 //     getText, setText, notify, note, announce, undoKey, onGuestChange});
 //   const prepare = folderPreparer({getVm, ex, getText, track: sync.track,
-//     isDisposed, printNote});  // the terminal panel's prepare()
+//     watching: sync.watching, isDisposed, printNote});  // the terminal panel's prepare()
 //   prepare() writes the folder once per boot of Linux (ensureFolder), then
 //   watches the solution: clmux reports the file as it is, then its changes.
 //   editor change: sync.edited();  Reset: sync.reset(stub);  leaving: sync.dispose();
@@ -35,8 +35,13 @@
 // exercise's terminal comes with it and is taken; editor text that differs
 // from what the guest had (saved by another tab) is written, silently if
 // the guest still has what it had, with the conflict notice if it changed
-// too. No report within reportWaitMs (no file): the editor's text is
-// written if it differs, or if a write failed since.
+// too. No report within reportWaitMs of clmux running the page's WATCH (no
+// file): the editor's text is written if it differs, or if a write failed
+// since. The wait starts there, not when the page opens: the WATCH goes
+// out after the folder write, which may queue behind a job, and clmux runs
+// it after the job or PUT in flight. A write made before the report would
+// be pending when it comes, and a change made meanwhile would be written
+// over with the conflict notice instead of taken.
 import { loadFolderFiles } from './data.js';
 import { FOLDER_FAILED_NOTE, RESTARTED_NOTE } from './shell-text.js';
 
@@ -123,9 +128,10 @@ export function createFileSync({
   let timer = null;  // an edit waiting for its delay
   let disposed = false;
   // A revisit: wait for the watch's first report before writing (see the
-  // top of this file).
-  let awaitingReport = false;
+  // top of this file). The timer runs from when clmux runs the WATCH.
+  let awaitingReport = folders.get(vm)?.get(dir)?.generation === vm.generation;
   let reportTimer = null;
+  let watches = 0; // the page's WATCHes sent; the last one's wait counts
 
   const cancel = () => {
     clearTimeout(timer);
@@ -223,9 +229,9 @@ export function createFileSync({
     }
   }
 
-  const off = on('fileChanged', fileChanged);
-  if (folders.get(vm)?.get(dir)?.generation === vm.generation) {
-    awaitingReport = true;
+  /** No report within reportWaitMs of clmux running the WATCH. */
+  function waitForReport() {
+    clearTimeout(reportTimer);
     reportTimer = setTimeout(() => {
       // No report: the file is not there, or the guest is slow. The editor
       // is the saved copy. A write that failed since the last report or
@@ -236,6 +242,8 @@ export function createFileSync({
     }, reportWaitMs);
   }
 
+  const off = on('fileChanged', fileChanged);
+
   return {
     /** The editor's text changed: write it to the guest once typing stops. */
     edited() {
@@ -245,6 +253,19 @@ export function createFileSync({
     },
     /** The solution written by another PUT (the folder); see track(). */
     track,
+    /**
+     * The page sent its WATCH; handled (vm.watchFile's promise) resolves
+     * when clmux runs it. A revisit's wait for the report starts then.
+     */
+    watching(handled) {
+      if (disposed || !awaitingReport) return;
+      const watch = ++watches;
+      clearTimeout(reportTimer);
+      const start = () => {
+        if (awaitingReport && watch === watches) waitForReport();
+      };
+      Promise.resolve(handled).then(start, start);
+    },
     /** Reset: the guest copy gets the starting code now. */
     reset(text) {
       if (disposed) return Promise.resolve();
@@ -318,9 +339,12 @@ export function ensureFolder({
  *
  *   getVm(): the LinuxVM or null;  ex: the exercise;  getText(): the editor's solution
  *   track(text, start): the file sync's track (it sees the solution's write)
+ *   watching(handled): the file sync's watching (its WATCH went out)
  *   printNote(text): a note in the terminal
  */
-export function folderPreparer({ getVm, ex, getText, track, isDisposed, printNote, loadFiles }) {
+export function folderPreparer({
+  getVm, ex, getText, track, watching = () => {}, isDisposed, printNote, loadFiles,
+}) {
   const { solution } = ex.files;
   let folderGeneration = 0; // the boot of Linux this page last wrote the folder in
   let watchGeneration = 0; // the boot of Linux this page watches the solution in
@@ -349,7 +373,7 @@ export function folderPreparer({ getVm, ex, getText, track, isDisposed, printNot
       console.warn(err);
     }
     // Every time: a restart of clmux or Linux forgets the watch.
-    machine.watchFile(ex.slug, solution);
+    watching(machine.watchFile(ex.slug, solution));
     watchGeneration = generation;
   };
 }

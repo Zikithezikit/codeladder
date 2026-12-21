@@ -527,6 +527,43 @@ test('guest events reach the callbacks', async () => {
   vm.terminate();
 });
 
+test('watchFile resolves when clmux runs the WATCH: at once, or after the job or PUT in flight', async () => {
+  let endJob = null;
+  const vm = makeVM((w, line) => {
+    endJob = () => echoJob(w, line);
+  });
+  await vm.boot();
+  const w = FakeWorker.instances[0];
+  const seen = [];
+  await vm.watchFile('a', 'a.c');
+  const job = vm.runJob({ files: { a: 'x' } });
+  let endPut = null;
+  w.guest = (w, line) => {
+    if (!line.startsWith('PUT')) return false;
+    endPut = () => w.out(`${RS}CLPUT ${line.split(' ')[1]} 0\n`);
+    return true;
+  };
+  const put = vm.putFiles('d', { a: 'y' }); // queued behind the job
+  await new Promise((r) => setTimeout(r, 10));
+  vm.watchFile('b', 'b.c').then(() => seen.push('watch b'));
+  job.then(() => seen.push('job'));
+  await new Promise((r) => setTimeout(r, 30));
+  assert.deepEqual(seen, []);
+  endJob();
+  await job;
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(seen, ['watch b', 'job'], 'at CLEND, not held by the PUT queued after the job');
+  vm.watchFile('c', 'c.c').then(() => seen.push('watch c')); // the PUT is in flight now
+  await new Promise((r) => setTimeout(r, 30));
+  assert.deepEqual(seen, ['watch b', 'job']);
+  endPut();
+  await put;
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(seen, ['watch b', 'job', 'watch c']);
+  assert.deepEqual(w.lines.filter((l) => l.startsWith('WATCH')), ['WATCH a a.c', 'WATCH b b.c', 'WATCH c c.c']);
+  vm.terminate();
+});
+
 test('onRebooted fires after a watchdog reboot', async () => {
   let runs = 0;
   const vm = makeVM((w, line) => {
