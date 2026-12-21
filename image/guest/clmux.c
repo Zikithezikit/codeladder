@@ -878,6 +878,18 @@ static void send_unsent_file(void)
     send_watched_file(SEND_NOW);
 }
 
+/* home/<watch_dir> is the folder watched: an event in home for it is
+ * older than the watch (the folder was made just before WATCH, or by the
+ * PUT that WATCH waited for), and the watch has seen what came since. */
+static int watching_this_folder(void)
+{
+    char path[4096];
+    struct stat a, b;
+    snprintf(path, sizeof path, "%s/%s", home, watch_dir);
+    return watch_wd >= 0 && fstat(watch_dir_fd, &a) == 0 && lstat(path, &b) == 0 &&
+           a.st_dev == b.st_dev && a.st_ino == b.st_ino;
+}
+
 static void read_inotify(void)
 {
     char b[8192] __attribute__((aligned(__alignof__(struct inotify_event))));
@@ -889,7 +901,8 @@ static void read_inotify(void)
             if (e->mask & IN_Q_OVERFLOW) {
                 rearm = 1; /* events were dropped: a change may be among them */
             } else if (e->wd == home_wd && e->len && !strcmp(e->name, watch_dir)) {
-                rearm = 1; /* the folder was made or moved in */
+                if (!watching_this_folder())
+                    rearm = 1; /* the folder was made or moved in */
             } else if (watch_wd >= 0 && e->wd == watch_wd &&
                        e->mask & (IN_IGNORED | IN_MOVE_SELF | IN_DELETE_SELF)) {
                 rearm = 1; /* the folder went away or was moved */

@@ -455,6 +455,30 @@ class TestFiles(ClmuxTest):
             (folder / "a.c").write_bytes(b"whole\n")
         self.mux.wait_frame("CLFILE", ["ex", "a.c", "t", b64(b"whole\n")])
 
+    def test_a_folder_made_just_before_watch_is_sent_once(self):
+        # Its IN_CREATE in home is still unread when WATCH comes: the
+        # folder WATCH watches is that one, so nothing is sent again.
+        folder = self.mux.home / "ex"
+        with self.mux.stopped():
+            folder.mkdir()
+            (folder / "a.c").write_bytes(b"one\n")
+            self.mux.send("WATCH ex a.c")
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", "t", b64(b"one\n")])
+        self.mux.send("PING 1")
+        self.mux.wait_frame("CLPONG", ["1"])
+        self.assertEqual(len(self.mux.frames("CLFILE")), 1)
+
+    def test_a_folder_made_by_a_put_and_then_watched_is_sent_once(self):
+        # The page's first visit: PUT makes the folder, WATCH waits for it.
+        put_tar(self.mux.inbox, "1", {"a.c": b"one\n"})
+        with self.mux.stopped():
+            self.mux.send("PUT 1 ex")
+            self.mux.send("WATCH ex a.c")
+        self.mux.wait_frame("CLFILE", ["ex", "a.c", "p", b64(b"one\n")])
+        self.mux.send("PING 1")
+        self.mux.wait_frame("CLPONG", ["1"])
+        self.assertEqual(len(self.mux.frames("CLFILE")), 1)
+
     def test_a_folder_moved_in_is_sent_at_once(self):
         self.mux.send("WATCH ex a.c")
         self.mux.send("PING 1")
