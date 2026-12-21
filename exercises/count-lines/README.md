@@ -113,7 +113,7 @@ int main(int argc, char *argv[]) {
 4. A `'\n'` closes the current line: compare it with the best so far, then start again at `0`.
 5. After the loop, `n == -1` means an error. Otherwise the input has ended, and a last line with no `'\n'` has not been compared yet, so the program does that now.
 
-Compile it and try it. The third command writes its line in two pieces with a pause between them, so the pipe delivers two chunks:
+Compile it and try it. The third command writes its line in two pieces with a pause between them, so the pipe delivers two chunks. (In the Linux in this page, which is emulated, the `time ./longest 1` run takes about 20 seconds.)
 
 ```console
 $ gcc -Wall -Wextra -o longest longest.c

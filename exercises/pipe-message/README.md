@@ -140,11 +140,12 @@ tell: 0 bytes, then end of file
 $ timeout 2 ./tell -k never finished
 never
 finished
+Terminated
 $ echo $?
-124
+143
 ```
 
-Eighteen bytes is three words plus three newlines. With no arguments the parent's first `read` returns `0`: an empty message is just end of file. With `-k` every word arrives and the child exits, yet the parent never prints its last line. Its own write end keeps it stuck in `read` until `timeout` kills it, which `timeout` reports as status `124`.
+Eighteen bytes is three words plus three newlines. With no arguments the parent's first `read` returns `0`: an empty message is just end of file. With `-k` every word arrives and the child exits, yet the parent never prints its last line. Its own write end keeps it stuck in `read` until `timeout` kills it with `SIGTERM`: the shell prints `Terminated`, and the status is `143`, which is `128 + 15`. (This `timeout` passes that status on; GNU `timeout` prints nothing and reports `124` instead unless you add `--preserve-status`.)
 
 ## Your turn
 

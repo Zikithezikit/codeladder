@@ -62,10 +62,14 @@ dist/                       build output (git-ignored), deployed by Cloudflare P
   `c11`/`gnu11` (tcc then compiles C99), passes everything else to `tcc`,
   and stops on `-fsanitize=*` with `gcc: -fsanitize needs gcc or clang on
   a real Linux machine (this is TinyCC)` (exit 1).
-- `/etc/codeladder/rc` mounts proc/sys/dev/devpts, tmpfs on /dev/shm,
-  /run, /work and /home (64 MiB, the terminal's exercise folders), makes
-  `/home/student` and `/home/learner`, brings up `lo`. `/tmp` stays the
-  page's 9p file system: the page imports files there.
+- `/etc/codeladder/rc` sets the clock from `codeladder.epoch=<seconds>`
+  on the kernel command line (the page's time; the machine has no clock
+  of its own and starts in 1970 without it, as in the native build),
+  mounts proc/sys/dev/devpts, makes `/dev/fd` and `/dev/stdin`,
+  `/dev/stdout`, `/dev/stderr` (links into `/proc/self/fd`), mounts tmpfs
+  on /dev/shm, /run, /work and /home (64 MiB, the terminal's exercise
+  folders), makes `/home/student` and `/home/learner`, brings up `lo`.
+  `/tmp` stays the page's 9p file system: the page imports files there.
 - The terminal's shell runs as `learner` (uid 1001, home
   `/home/learner`). `/etc/profile` gives its login shell the prompt
   `learner@codeladder:<cwd>$ `, the same three `ulimit` values as jobs,
@@ -91,7 +95,7 @@ framed with the ASCII record separator (RS, 0x1E):
 page -> guest:  RUN <id> <timeout-seconds>\n
 guest -> page:  <RS>CLBEGIN <id>\n ... output of run.sh ... \n<RS>CLEND <id> <status>\n
 page -> guest:  PING <id>\n          guest -> page: <RS>CLPONG <id>\n
-at boot:        <RS>CLREADY\n
+at boot:        <RS>CLVERSION 1\n<RS>CLREADY\n
 ```
 
 Before `RUN`, the page imports `job-<id>.tar` into the guest's `/tmp`
@@ -161,11 +165,12 @@ names (letters, digits, `.`, `_`, `-`; not starting with `.`) under
 | `TOPEN <id> <dir>` | end the current shell session (SIGHUP and SIGCONT to every process in its session, SIGKILL to those left 1 s later) and start `sh -l` as `learner` on a new pseudo-terminal in `/home/learner/<dir>` (`/home/learner` if there is no such folder); there is no separate close command |
 | `TIN <base64>` | bytes for the shell's terminal (typed keys, Ctrl-C as 0x03); lines up to 64 KiB |
 | `TSIZE <cols> <rows>` | the terminal's size (`TIOCSWINSZ`, so programs get SIGWINCH); kept for later sessions |
-| `PUT <id> <dir>` | unpack `/tmp/put-<id>.tar` (imported by the page) into `/home/learner/<dir>`, creating it, as `learner` (so everything is learner's); the tar is deleted |
-| `WATCH <dir> <name>` | report changes of `/home/learner/<dir>/<name>` from now on; one watch at a time, a new `WATCH` replaces it |
+| `PUT <id> <dir>` | unpack `/tmp/put-<id>.tar` (imported by the page) into `/home/learner/<dir>`, creating it, as `learner` (so everything is learner's), with the guest's time as the files' time (`tar -m`: the page's clock and the guest's differ, and `make` must not see files in the future); the tar is deleted |
+| `WATCH <dir> <name>` | send `/home/learner/<dir>/<name>` as it is now (`CLFILE`, nothing if there is no such file), then report its changes; one watch at a time, a new `WATCH` replaces it. The watch follows the folder: if it is moved away, removed, or made again (`mv`, `rm -r`, `cp -r`, a `PUT` after a restart), the folder of that name is watched again once it exists and the file is sent; after an inotify queue overflow the file is sent too |
 
 | guest → page | meaning |
 |---|---|
+| `CLVERSION <n>` | the protocol version clmux speaks, sent just before every `CLREADY` (now `1`; `PROTOCOL_VERSION` in `clmux.c` and `src/vm/protocol.js`). A page that gets no `CLVERSION` or another number treats the guest as a Linux of another build (see "Deploys" under "In the browser") |
 | `CLREADY` | clmux (re)started; a job or shell session in progress is gone |
 | `CLPONG <id>` | reply to `PING` |
 | `CLBEGIN <id>` ... `CLEND <id> <status>` | a job's output, unchanged, in between (see "Running a job") |
@@ -174,7 +179,7 @@ names (letters, digits, `.`, `_`, `-`; not starting with `.`) under
 | `CLTOPEN <id>` | the session `TOPEN <id>` asked for is running (no program in the foreground) |
 | `CLTEXIT` | the shell ended by itself (`exit`, Ctrl-D) or could not start; the page offers a new one (`TOPEN`) |
 | `CLPUT <id> <status>` | `PUT <id>` is done: 0 = unpacked; 254 = no such archive or a bad name; else tar's status |
-| `CLFILE <dir> <name> <base64>` | the watched file was written and closed, or a file was moved onto it: its whole content (empty payload: an empty file); `-` instead of the content if it is over 200 000 bytes. Writes by `PUT` are reported too. |
+| `CLFILE <dir> <name> <base64>` | the watched file as `WATCH` found it, or after it was written and closed or a file was moved onto it: its whole content (empty payload: an empty file); `-` instead of the content if it is over 200 000 bytes. Writes by `PUT` are reported too. |
 | `CLFG 1 <name>`, `CLFG 0` | a program other than the shell (its process group leader's name, e.g. `vi`) is or is no longer in the terminal's foreground; polled every 500 ms, sent on change |
 
 Order and flow (clmux is one `poll` loop, commands are handled in order):
@@ -218,7 +223,7 @@ import { LinuxVM } from './vm/client.js';
 const vm = new LinuxVM({ base: '/linux/' });   // nothing loads until boot()
 vm.onStatus = (s) => {};       // 'idle' | 'loading' | 'booting' | 'ready' | 'busy' | 'crashed'
 vm.onProgress = (p) => {};     // {loadedBytes, phase} while downloading/booting
-await vm.boot();               // resolves at CLREADY
+await vm.boot();               // resolves at CLREADY (after CLVERSION 1)
 const out = await vm.runJob({ files: {'name': Uint8Array|string, ...}, timeoutSeconds });
 // out = { status: <number>, output: '<text between CLBEGIN and CLEND, \r stripped>',
 //         timedOut: status === 137, crashed: <bool>, truncated: <bool>, durationMs }
@@ -236,10 +241,13 @@ vm.onFileChanged = ({dir, name, data}) => {};  // CLFILE; data null: over 200 00
 vm.onForeground = ({busy, name}) => {};    // CLFG (name '' when not busy)
 vm.onPause = (paused) => {};               // CLPAUSE around every job
 vm.onRebooted = () => {};                  // after the CLREADY of every boot but the first
-await vm.openShell(dir, {cols, rows});     // TSIZE + TOPEN; resolves on CLTOPEN
-vm.shellInput(data);                       // TIN lines of at most 3072 raw bytes
+await vm.openShell(dir, {cols, rows});     // TSIZE + TOPEN; resolves on CLTOPEN, rejects
+                                           // (err.timedOut) after 30 s without one, not
+                                           // counting a job or PUT in flight
+vm.shellInput(data);                       // TIN lines of at most 3072 raw bytes; while
+                                           // a TOPEN is pending, kept for the new shell
 vm.resizeShell(cols, rows);                // TSIZE
-vm.watchFile(dir, name);                   // WATCH
+vm.watchFile(dir, name);                   // WATCH (the file comes at once, then changes)
 const status = await vm.putFiles(dir, {'name': Uint8Array|string});
 // tar imported as /tmp/put-<id>.tar, then PUT <id> <dir>; resolves with
 // the CLPUT status (-1: no answer in 30 s, or the machine went away).
@@ -260,13 +268,27 @@ wedged, reboots and re-runs the job once (not for time-limit kills). The
 guest's run-job itself kills every `student` process after each job and
 deletes what the job left in /tmp, /var/tmp, /dev/shm and /home/student.
 The worker boots the kernel with `noirqdebug`, so a job that prints
-without end cannot make the kernel disable the console interrupt.
+without end cannot make the kernel disable the console interrupt, and
+with `codeladder.epoch=<seconds since 1970>`, the page's time at each
+boot, from which the guest sets its clock.
+
+Between `TOPEN` and `CLTOPEN` the previous shell session lives on (clmux
+ends it when it runs `TOPEN`, which may wait behind a job): `LinuxVM`
+drops `CLTOUT` while a `TOPEN` is pending and keeps `shellInput` for the
+new shell, sending it on `CLTOPEN`. Both happen as the frames are parsed,
+so the new shell's first output, often in the same chunk as `CLTOPEN`, is
+kept.
 
 Deploys: the worker requests every guest file with `?v=<linux hash>`. If
 the service worker already serves a different Linux build, it answers 409
 with `X-CodeLadder-Stale-Linux`; `LinuxVM` then restarts the machine on
 the current build and re-runs the job, so one machine never mixes files
-of two builds (the root filesystem's file names are sequential ids).
+of two builds (the root filesystem's file names are sequential ids). A
+guest whose clmux sends no `CLVERSION 1` before `CLREADY` (an older
+Linux, from a service worker that has not taken the new build yet) is
+handled the same way: one restart, and if the guest is still the wrong
+one a minute later, the machine stops with "the site was updated while
+Linux was running: reload the page".
 
 `src/runner/` turns an exercise + the student's code into a job and the
 job's output into a result for the UI:
@@ -343,10 +365,15 @@ programming:
   panel per visit moves between Example and Exercise (same shell); it is
   opened when the page opens, so Linux and the folder get ready during
   Learn. On Example and Exercise every `$ ` line of a console block has a
-  Run button that types the command at the prompt (queued until the shell
-  runs; disabled when Linux cannot run here). Narrower than 960 px the
-  columns stack.
-  Run tests (Ctrl/Cmd+Enter), reset to the stub. A status chip shows the
+  Run button that types the command at the prompt, after Ctrl-E and
+  Ctrl-U, which clear a half-typed line (`commandKeys` in
+  `src/ui/shell-text.js`; queued until the shell runs). The buttons are
+  disabled when Linux cannot run here, and while a program other than the
+  shell is in the terminal's foreground (their title says so): the
+  command's keys would go to that program, vi's buffer for one. Narrower
+  than 960 px the columns stack.
+  The Exercise step's toolbar has Run tests (Ctrl/Cmd+Enter) and Reset
+  (back to the stub), and a status chip that shows the
   Linux VM state ("Linux: booting... 2.1 s", "Linux: ready"). Results:
   per-test status with failure details (expected/actual, errno names),
   compile diagnostics with hints (click jumps to the line), mentor lint
@@ -360,7 +387,9 @@ programming:
   header shows the status, the line "Files you make in the terminal live
   only in this tab: ...", and Restart Linux (asks in a page dialog, then
   reboots). After `exit` the panel offers a new shell on Enter; after any
-  reboot it opens a new one. Notes and transcripts (`src/ui/shell-text.js`,
+  reboot it opens a new one. If Linux does not answer the request for a
+  shell (`openShell` times out), the panel says "[the shell did not start:
+  press Enter to try again]". Notes and transcripts (`src/ui/shell-text.js`,
   `src/ui/transcript.js`) go above the prompt only while no program owns
   the screen (the shell redraws its line on a size change, so the panel
   sends one). While a test job pauses the learner's programs a dim line
@@ -371,10 +400,12 @@ programming:
 - Run tests in the exercise step prints a `make test`-style transcript in
   the terminal (`src/ui/transcript.js`): the lines `make test` would have
   printed for the same run (compiler messages, each test's `RUN`/`OK`/
-  `FAILED` lines with the failure reports, the summary), built from the
-  job's result. The job is the same one
-  as before (see "Running a job"), so the progress record and the results
-  panel are unchanged, and the learner's programs are paused while it runs.
+  `FAILED` lines with what it printed, the failure reports, the hints after
+  an early exit and the fd-leak/zombie/child/memory warnings, the
+  summary), built from the job's result. Run tests itself runs a job (see
+  "Running a job"), not `make test` in the terminal: the job's result is
+  what the progress record and the results panel show, and the learner's
+  programs are paused while it runs.
 - Leaving: once the terminal was used (typed into, or a file changed in
   the guest), leaving the tab asks the browser to confirm: the
   controller's `markUsed()` adds the `beforeunload` listener for the
@@ -382,12 +413,21 @@ programming:
   controller (`src/ui/vm.js`, `on(event, fn)`) passes the VM's shell and
   file events to every listener.
 - Exercise folder and file sync (`src/ui/sync.js`): before every new shell
-  the page writes `/home/learner/<slug>/` (the demos, the solution from the
+  the page (`folderPreparer`, the panel's `prepare()`) writes
+  `/home/learner/<slug>/` (the demos, the solution from the
   editor, header, tests, `ladder.h`, `Makefile`, extra files) with one
   `PUT`, once per boot of Linux (`vm.generation`) per exercise, so a later
   visit keeps the learner's files; a failed write prints a note and is
   tried again with the next shell. Then it sends `WATCH <slug> <solution>`
-  every time (a restart of clmux or Linux forgets it). After a reboot the
+  every time (a restart of clmux or Linux forgets it), unless the page was
+  closed while the folder was written: that late `WATCH` would take the
+  watch from the page now open. The text the guest's solution last had,
+  as far as any page knows, is kept per machine, boot and exercise past
+  the page; a later visit starts from it. If the editor's text differs
+  from it (saved by another tab), the editor's text is written at once.
+  A change made in the guest meanwhile (vi on `../<slug>/...` from another
+  exercise's terminal) comes with the `CLFILE` that `WATCH` sends first,
+  and is handled like any other change. After a reboot the
   terminal says "Linux was restarted: programs stopped and files made in
   the terminal are gone. Your solution was written back." An editor change
   is written to the guest 500 ms after typing stops. A `CLFILE` equal to a
@@ -395,7 +435,10 @@ programming:
   in the guest: the editor takes it (saved like typing) unless it has an
   edit not yet written, in which case the editor's text is written back
   with a notice; a file over 200 000 bytes or not UTF-8 text leaves the
-  editor alone, with a notice. The first change in the guest per visit
+  editor alone, with a notice. When a change in the guest replaces the
+  editor's text, the page's live region says "<solution> was updated from
+  the terminal (Ctrl+Z in the editor undoes it)." (the replacement is one
+  undoable editor change). The first change in the guest per visit
   calls `markUsed()` and prints the header's line once. Reset writes the
   stub to the guest at once.
 - Editor settings below the editor, kept in `localStorage` key
@@ -528,8 +571,12 @@ esbuild's metafile). The guest's licenses are `dist/linux/licenses/` and
 - `npm test`: JS unit tests (`node --test`).
 - `node tools/vm_smoke.mjs [--all]`: exercises in the browser's wasm
   Linux, headless in Node. `--shell` checks the terminal instead: the
-  exercise folder, a shell in it, a demo compiled and run, `make test`,
-  an edit in `vi` reported as a file change, test jobs while a program
-  runs and while the shell floods the console, and a reboot.
+  exercise folder, a shell in it, the guest's clock and `/dev/stdout`,
+  click-to-run over a half-typed line, a demo compiled and run, `make
+  test` twice (no clock skew, no second compile), the file sent on
+  `WATCH`, an edit in `vi` reported as a file change, a change made while
+  another file was watched, test jobs while a program runs and while the
+  shell floods the console, and a reboot.
 - `.github/workflows/ci.yml` runs `npm test`, `npm run build` (strict),
-  the host checks and `node tools/vm_smoke.mjs --all`.
+  the host checks, `python3 tools/test_clmux.py`, and
+  `node tools/vm_smoke.mjs --all` and `--shell`.

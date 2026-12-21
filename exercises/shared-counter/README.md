@@ -171,11 +171,12 @@ squares: mmap: Cannot allocate memory
 $ sed 's/MAP_SHARED/MAP_PRIVATE/' squares.c > private.c
 $ gcc -Wall -Wextra -o private private.c
 $ timeout 2 ./private
+Terminated
 $ echo $?
-124
+143
 ```
 
-The parent sees every square the child wrote, but `plain` is still `0`: that variable was copied. A request for 800 TB fails with `ENOMEM`. The private version hangs until `timeout` kills it (status `124`). Its child posted to its own copy of the semaphore, so nothing ever woke the parent.
+The parent sees every square the child wrote, but `plain` is still `0`: that variable was copied. A request for 800 TB fails with `ENOMEM`. The private version hangs until `timeout` kills it with `SIGTERM` (`Terminated`, status `143` = `128 + 15`; GNU `timeout` prints nothing and reports `124` instead unless you add `--preserve-status`). Its child posted to its own copy of the semaphore, so nothing ever woke the parent.
 
 ## Interrupted waits
 

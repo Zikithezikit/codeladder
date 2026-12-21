@@ -21,5 +21,9 @@ jobs:
         run: npm run build
       - name: Reference solutions and stubs (gcc + sanitizers)
         run: python3 tools/check_exercises.py
+      - name: The guest's console multiplexer (clmux, built with the host's gcc)
+        run: python3 tools/test_clmux.py
       - name: All exercises in the browser's wasm Linux (headless)
         run: node tools/vm_smoke.mjs --all
+      - name: The terminal in the browser's wasm Linux (headless)
+        run: node tools/vm_smoke.mjs --shell

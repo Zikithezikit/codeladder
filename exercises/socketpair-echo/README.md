@@ -155,13 +155,14 @@ $ ./tally sockets go both ways
 $ ./tally
 0 bytes
 $ timeout 2 ./tally -k never counted
+Terminated
 $ echo $?
-124
+143
 $ (ulimit -n 4; ./tally one)
 tally: socketpair: Too many open files
 ```
 
-Seventeen bytes is the four words without spaces: the stream kept no boundaries between them. With no arguments, the child sees end of input at once and answers `0 bytes`. With `-k`, the child waits for more input that never comes, and the parent waits for an answer that never comes, until `timeout` kills it (status `124`). The last run fails with `EMFILE`: descriptors 0 to 2 are taken, and `socketpair` needs two more.
+Seventeen bytes is the four words without spaces: the stream kept no boundaries between them. With no arguments, the child sees end of input at once and answers `0 bytes`. With `-k`, the child waits for more input that never comes, and the parent waits for an answer that never comes, until `timeout` kills it with `SIGTERM` (`Terminated`, status `143` = `128 + 15`; GNU `timeout` prints nothing and reports `124` instead unless you add `--preserve-status`). The last run fails with `EMFILE`: descriptors 0 to 2 are taken, and `socketpair` needs two more.
 
 ## When the peer is gone
 

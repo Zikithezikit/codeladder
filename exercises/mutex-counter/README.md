@@ -67,7 +67,7 @@ The mutex does not know what it protects. That is a rule you keep: every access 
 
 ## Demo: a shared counter
 
-This program starts four threads that each add 1 to the same global counter a million times. Run it with the argument `nolock` to skip the mutex and watch updates disappear.
+This program starts four threads that each add 1 to the same global counter a million times. Run it with the argument `nolock` to skip the mutex and watch updates disappear on a machine with several CPUs (the Linux in this page has one; see below).
 
 ```c tally.c
 /* tally.c: four threads add 1 to one shared counter. */
@@ -139,7 +139,7 @@ $ ./tally nolock
 expected 4000000, got 1037209
 ```
 
-Without the lock, most of the increments were lost, and the number changes from run to run. On a machine with several CPUs the threads really run at the same moment, so the race shows up at once. On a single CPU you may get the right total by luck. That luck is not correctness.
+Without the lock, most of the increments were lost, and the number changes from run to run. On a machine with several CPUs the threads really run at the same moment, so the race shows up at once. On a single CPU the threads take turns, and you may get the right total by luck. The Linux in this page has a single CPU (`nproc` prints `1`), so there `./tally nolock` almost always prints the right total: run the demo on your own machine (see "Work locally") to see the updates disappear. That luck is not correctness.
 
 ## One lock for the whole operation
 

@@ -127,7 +127,7 @@ int main(void) {
 3. The loop reads until `read` returns `0`. An `EINTR` is reported and the loop simply reads again. Any other error ends the program.
 4. Each chunk gets a single `write`, and both counts are printed. On purpose, the meter does **not** write the rest after a short write.
 
-Compile it and feed it input in different ways. `sleep` makes the data arrive late, `ulimit -f 1` limits files to 1024 bytes in a subshell, and `/dev/full` fails every write as if the disk were full:
+Compile it and feed it input in different ways. `sleep` makes the data arrive late, `ulimit -f 1` limits files to one block in a subshell (bash counts 1024-byte blocks; the `sh` of the Linux in this page counts 512-byte blocks, so there the run below shows `512` where this shows `1024`), and `/dev/full` fails every write as if the disk were full:
 
 ```console
 $ gcc -Wall -Wextra -o meter meter.c
@@ -156,7 +156,7 @@ Look at what each run shows:
 
 - The pipe gave two short reads, `4` and `6`, because that is how the data arrived, though the buffer had room for 65536.
 - The alarm went off while `read` waited for the late writer. It failed with `EINTR`, the next `read` got the data, and nothing was lost.
-- The size limit cut the `write` short at 1024 bytes. The meter did not try again, so 1976 bytes silently went missing. Had it called `write` for the rest, the kernel would have sent it `SIGXFSZ`, which kills a program by default. A program that ignores that signal gets `EFBIG` from the call instead, and learns why.
+- The size limit cut the `write` short at one block, 1024 bytes here. The meter did not try again, so the other 1976 bytes silently went missing. Had it called `write` for the rest, the kernel would have sent it `SIGXFSZ`, which kills a program by default. A program that ignores that signal gets `EFBIG` from the call instead, and learns why.
 - The last run is a plain failure: every write to `/dev/full` fails with `ENOSPC`, and `perror` prints the message for it.
 
 ## Your turn

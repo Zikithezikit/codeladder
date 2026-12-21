@@ -109,7 +109,7 @@ int main(int argc, char *argv[]) {
 4. The report goes to `stderr` and includes the program name and the path, so a user knows which of several arguments failed. `strerror(err)` turns the number into words.
 5. The exit status is `1` if anything failed, so a script that runs `mkdirs` can check `$?`.
 
-Compile it, make two directories, then try three paths that cannot work: one under a regular file, one under a missing parent, and one in `/`, which a normal user may not write to:
+Compile it, make two directories, then try three paths that cannot work: one under a regular file, one under a missing parent, and one in `/etc`, which a normal user may not write to:
 
 ```console
 $ gcc -Wall -Wextra -o mkdirs mkdirs.c
@@ -121,10 +121,10 @@ data  logs
 $ ./mkdirs logs
 logs already exists
 $ touch notes.txt
-$ ./mkdirs notes.txt/old missing/deep /top-level
+$ ./mkdirs notes.txt/old missing/deep /etc/top-level
 mkdirs: notes.txt/old: Not a directory (errno 20)
 mkdirs: missing/deep: No such file or directory (errno 2)
-mkdirs: /top-level: Permission denied (errno 13)
+mkdirs: /etc/top-level: Permission denied (errno 13)
 $ echo $?
 1
 ```

@@ -177,7 +177,7 @@ The file is a million bytes long, but `du` shows that it takes only a few kiloby
 
 ## When there is no offset
 
-A pipe, a terminal or a socket is a stream: bytes arrive and are consumed, and there is no byte 100 to go back to. On those descriptors `lseek`, `pread` and `pwrite` all fail with `ESPIPE`, which `perror` reports as an illegal seek. A negative position is a different mistake, and `pread` and `pwrite` reject it with `EINVAL`, as `lseek` does.
+A pipe, a terminal or a socket is a stream: bytes arrive and are consumed, and there is no byte 100 to go back to. On those descriptors `lseek`, `pread` and `pwrite` all fail with `ESPIPE`, which `perror` reports as an illegal seek (glibc) or an invalid seek (musl, the C library of the Linux in this page). A negative position is a different mistake, and `pread` and `pwrite` reject it with `EINVAL`, as `lseek` does.
 
 ## Your turn
 
