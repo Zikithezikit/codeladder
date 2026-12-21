@@ -520,6 +520,12 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
   shell.open();
 
   // ---- steps ----
+  // Each step is an address of its own, so a step change starts the new
+  // step's lesson at its top, as the window does: the lesson column, which
+  // scrolls on its own beside the editor, would otherwise keep the offset
+  // it had when the learner left Exercise. Showing the step already shown
+  // (the same address again) keeps the learner's place.
+  let shownStep = null;
   function showStep(next, { focus = true } = {}) {
     step = isStep(next) ? next : 'learn';
     rememberStep(slug, step);
@@ -532,6 +538,8 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
     }
     exampleSide.hidden = step !== 'example';
     workspace.hidden = step !== 'exercise';
+    if (step !== shownStep) lessonColumn.scrollTop = 0;
+    shownStep = step;
     // One panel, one shell session: it moves with the learner.
     if (step === 'example' && shell.el.parentNode !== exampleSide) exampleSide.append(shell.el);
     if (step === 'exercise' && shell.el.parentNode !== exerciseShellSlot) exerciseShellSlot.append(shell.el);

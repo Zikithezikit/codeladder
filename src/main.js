@@ -5,6 +5,7 @@ import { renderExercise } from './ui/exercise.js';
 import { inPageAnchor, parseRoute, storageProblemText } from './ui/format.js';
 import { renderHome } from './ui/home.js';
 import { renderAbout, renderLocal, renderNotFound } from './ui/pages.js';
+import { hashChangeDecision, nextIndex } from './ui/router.js';
 import { stepToOpen } from './ui/steps.js';
 import { createVmController } from './ui/vm.js';
 
@@ -19,10 +20,24 @@ const ctx = {
 const main = document.getElementById('main');
 let cleanup = null;
 let renderToken = 0;
-// The exercise page shown ({slug, showStep, leaveQuestion}), and the hash it
-// is shown at: a step change keeps the page, leaving it may ask first.
+// The exercise page shown ({slug, showStep, leaveQuestion}), and the hash
+// and history entry it is shown at: a step change keeps the page, leaving
+// it may ask first, and cancelling returns to that entry (src/ui/router.js).
 let exercisePage = null;
 let shownHash = location.hash;
+
+const INDEX_KEY = 'codeladderIndex';
+/** The index the router gave the current history entry, or undefined. */
+function entryIndex() {
+  const index = history.state?.[INDEX_KEY];
+  return Number.isInteger(index) ? index : undefined;
+}
+function markEntry(index) {
+  const state = history.state && typeof history.state === 'object' ? history.state : {};
+  history.replaceState({ ...state, [INDEX_KEY]: index }, '');
+}
+let shownIndex = entryIndex() ?? 0;
+markEntry(shownIndex);
 
 function setActiveNav(name) {
   for (const a of document.querySelectorAll('.site-nav a')) {
@@ -125,16 +140,32 @@ window.addEventListener('hashchange', () => {
   const id = inPageAnchor(location.hash);
   if (id !== null && focusAnchor(id)) return;
   const r = parseRoute(location.hash);
-  if (exercisePage && r.name === 'exercise' && r.slug === exercisePage.slug) {
-    exercisePage.showStep(withStep(r).step);
-    shownHash = location.hash;
+  const index = entryIndex();
+  const decision = hashChangeDecision({
+    route: r,
+    hash: location.hash,
+    index,
+    shownHash,
+    shownIndex,
+    page: exercisePage,
+    // Leaving the exercise ends its shell: a program still running there
+    // (vi, a demo waiting for input) asks first.
+    confirmLeave: () => {
+      const question = exercisePage.leaveQuestion();
+      return !question || window.confirm(question);
+    },
+  });
+  if (decision.action === 'none') return;
+  if (decision.action === 'undo') {
+    // Back to the entry the page is shown at; its hashchange is 'none'.
+    history.go(decision.delta);
     return;
   }
-  // Leaving the exercise ends its shell: a program still running there
-  // (vi, a demo waiting for input) asks first.
-  const question = exercisePage?.leaveQuestion();
-  if (question && !window.confirm(question)) {
-    history.replaceState(history.state, '', shownHash);
+  shownIndex = nextIndex(index, shownIndex);
+  if (index === undefined) markEntry(shownIndex);
+  if (decision.action === 'step') {
+    exercisePage.showStep(withStep(r).step);
+    shownHash = location.hash;
     return;
   }
   route();
