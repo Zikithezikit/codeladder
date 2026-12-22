@@ -139,7 +139,11 @@ describe('terminal panel helpers', () => {
     test('the terminal says how to leave it', () => {
       assert.match(KEYS_NOTE, /Esc/);
       assert.match(KEYS_NOTE, /Tab/);
-      assert.match(KEYS_NOTE, /move focus out of the terminal/);
+      assert.match(KEYS_NOTE, /leave the terminal/);
+    });
+
+    test('the note is short enough for one line under a narrow terminal', () => {
+      assert.ok(KEYS_NOTE.length <= 64, `${KEYS_NOTE.length} characters`);
     });
   });
 

@@ -572,6 +572,7 @@ body[data-route="exercise"] .site-header {
 
   .ex-page[data-step="exercise"] .ex-lesson {
     overflow-y: auto;
+    scrollbar-gutter: stable;
     border-inline-end: 1px solid var(--rule);
   }
 
@@ -581,10 +582,11 @@ body[data-route="exercise"] .site-header {
 
   /* Under the tabs, the editor and Linux's side share the height; the
      boundary between them moves (src/ui/splitter.js sets the two fr). The
-     editor keeps six lines clear of Run tests, Linux's side about 8rem. */
+     editor keeps six lines clear of Run tests; Linux's side its heads, the
+     keys note and a few rows. */
   .ex-workspace {
     --editor-min: calc(6 * 1.55 * var(--text-code) + 2.5rem);
-    --linux-min: 8rem;
+    --linux-min: 8.5rem;
     display: grid;
     grid-template-rows: auto minmax(var(--editor-min), var(--editor-fr, 60fr)) var(--boundary) minmax(var(--linux-min), var(--linux-fr, 40fr));
     min-block-size: 0;
@@ -630,8 +632,17 @@ body[data-route="exercise"] .site-header {
     user-select: none;
   }
 
+  /* Linux's side of the workbench is packed tighter than a page, so the
+     tests' texts and the terminal get the width, and the terminal rows. */
   .ex-linux .results {
     overflow-y: auto;
+    scrollbar-gutter: stable;
+    padding-block: 1rem 1.25rem;
+    padding-inline: 1.5rem 1rem;
+  }
+
+  .ex-linux .results-head {
+    margin-block-end: 0.5rem;
   }
 
   .ex-shell-slot {
@@ -641,9 +652,26 @@ body[data-route="exercise"] .site-header {
 
   .ex-shell-slot .shell {
     block-size: 100%;
-    padding-block-end: 0.75rem;
-    padding-inline: var(--to-boundary) var(--gutter);
+    padding: 1rem 1.5rem 0.5rem;
     border-block-start: 0;
+  }
+
+  .ex-shell-slot .shell-header {
+    margin-block-end: 0.5rem;
+  }
+
+  /* Beside the title: Run tests hangs over the head's other end. */
+  .ex-shell-slot .shell-restart {
+    margin-inline-start: 0;
+  }
+
+  /* Linux's side at its least: the screen gives up rows, nothing runs off. */
+  .ex-shell-slot .shell-screen {
+    min-block-size: 0;
+  }
+
+  .ex-shell-slot .shell-keys {
+    margin-block-start: 0.25rem;
   }
 }
 

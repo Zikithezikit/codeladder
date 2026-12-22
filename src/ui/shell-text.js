@@ -20,7 +20,7 @@ export const SHELL_ENDED = '[shell ended: press Enter for a new one]';
 export const SHELL_NO_ANSWER = '[the shell did not start: press Enter to try again]';
 
 /** Under the terminal: the way out for keyboard users (see createFocusEscape). */
-export const KEYS_NOTE = 'Tab completes. To move focus out of the terminal, press Esc and then Tab.';
+export const KEYS_NOTE = 'Tab completes. To leave the terminal, press Esc and then Tab.';
 
 /** The dim line shown while clmux pauses the learner's programs for a test run. */
 export function formatPauseNote(paused) {

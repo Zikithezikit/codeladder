@@ -151,8 +151,9 @@ At 1100px wide and 600px high or more, a workbench that fills the window:
   End; Enter toggles. A button next to Run tests does the same for people who
   cannot drag (WCAG 2.5.7). The size is remembered in this browser.
 - Results lead with the outcome, then failing tests, then the rest.
-- Terminal column is wider than results (about 1.2 to 0.8), so it has 70 or
-  more columns at 1280.
+- Terminal column is wider than results (about 1.2 to 0.8). At 14px the
+  mono face gives it about 57 columns at 1280 and 65 at 1440; 70 would need
+  a smaller face.
 
 Below that size the parts stack in the same order and the page scrolls. Run
 tests stays on the boundary between editor and results.
