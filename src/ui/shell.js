@@ -27,8 +27,10 @@ import {
   SHELL_NO_ANSWER,
   beforeUnloadNeeded,
   commandKeys,
+  createCommandQueue,
   createFocusEscape,
   formatPauseNote,
+  isCursorReport,
   isTerminalReply,
   lastWithin,
   noteLines,
@@ -59,7 +61,7 @@ export function createShellPanel(vmCtrl, {
   let disposed = false;
   let used = false; // onUsed fired for this panel
   const deferredNotes = [];  // notes held back (see noteMustWait)
-  const queuedCommands = []; // typeCommand before the shell runs
+  let prompted = false;      // this shell has printed its first prompt
   const waiters = new Set(); // cancel functions of whenReady()
 
   // ---- DOM ----
@@ -154,6 +156,8 @@ export function createShellPanel(vmCtrl, {
 
   const vm = () => vmCtrl.vm();
   const shellRuns = () => shell === 'open' || shell === 'opening';
+  const sendCommand = (cmd) => vm()?.shellInput(commandKeys(cmd));
+  const queue = createCommandQueue(sendCommand, { idle: () => isIdle() });
 
   term.onData((data) => {
     if (shell === 'ended') {
@@ -165,6 +169,7 @@ export function createShellPanel(vmCtrl, {
     // but it is not the learner typing.
     if (!isTerminalReply(data)) markUsed();
     vm()?.shellInput(data);
+    if (isCursorReport(data)) queue.atPrompt();
   });
   // A drag of the boundary resizes the terminal every frame.
   const sendSize = lastWithin(() => {
@@ -286,10 +291,10 @@ export function createShellPanel(vmCtrl, {
       // Before TOPEN goes out (openShell sends it): the new shell's first
       // prompt may come in the same chunk as CLTOPEN.
       shell = 'opening';
+      prompted = false;
       await machine.openShell(dir, { cols: term.cols, rows: term.rows });
       if (disposed || shell !== 'opening') return;
       shell = 'open';
-      if (queuedCommands.length) machine.shellInput(queuedCommands.splice(0).map(commandKeys).join(''));
     } catch (err) {
       if (disposed) return;
       // Restarting: onRebooted opens the next shell.
@@ -309,11 +314,11 @@ export function createShellPanel(vmCtrl, {
   /** Type cmd at the prompt and run it. markUsed: false for commands that make nothing worth keeping. */
   function typeCommand(cmd, { markUsed: uses = true } = {}) {
     if (uses) markUsed();
-    if (shell === 'open') {
-      vm()?.shellInput(commandKeys(cmd));
+    if (shell === 'open' && prompted && queue.empty()) {
+      sendCommand(cmd);
     } else {
-      queuedCommands.push(cmd);
-      open();
+      queue.push(cmd);
+      if (!shellRuns()) open();
     }
     term.focus();
   }
@@ -377,7 +382,10 @@ export function createShellPanel(vmCtrl, {
   const unsubscribers = [
     vmCtrl.subscribe(renderStatus),
     vmCtrl.on('shellOutput', (bytes) => {
-      if (showsShellOutput(shell)) term.write(bytes);
+      if (!showsShellOutput(shell)) return;
+      prompted = true;
+      term.write(bytes);
+      queue.output();
     }),
     vmCtrl.on('shellExit', () => {
       if (shell === 'open') ended(); // a pending open reports its own failure
@@ -413,6 +421,7 @@ export function createShellPanel(vmCtrl, {
       for (const off of unsubscribers) off();
       resizeObserver.disconnect();
       sendSize.cancel();
+      queue.cancel();
       darkTheme.removeEventListener('change', applyTheme);
       if (dialog.open) dialog.close('');
       term.dispose();

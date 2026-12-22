@@ -494,7 +494,10 @@ programming:
   focus (xterm.js would draw none before that). After `exit` the panel offers a new shell on
   Enter; after any reboot it opens a new one. If Linux does not answer
   the request for a shell (`openShell` times out), the panel says "[the
-  shell did not start: press Enter to try again]". Notes and transcripts
+  shell didn't start: press Enter to try again]". Commands clicked before
+  the shell's first prompt wait for it and are typed one per prompt
+  (`createCommandQueue`): sent sooner, the tty would echo them once by
+  itself. Notes and transcripts
   (`src/ui/shell-text.js`, `src/ui/transcript.js`) go above the prompt
   only while no program owns the screen (the shell redraws its line on a
   size change, so the panel sends one); notes break between words at the

@@ -10,9 +10,11 @@ import {
   KEYS_NOTE,
   beforeUnloadNeeded,
   commandKeys,
+  createCommandQueue,
   createFocusEscape,
   noteLines,
   formatPauseNote,
+  isCursorReport,
   isTerminalReply,
   lastWithin,
   leaveQuestion,
@@ -20,6 +22,30 @@ import {
   showsShellOutput,
   wrapWords,
 } from '../src/ui/shell-text.js';
+
+const fakeTimers = () => {
+  let now = 0;
+  const timers = new Map();
+  let next = 1;
+  return {
+    setTimeout(fn, ms) {
+      timers.set(next, { fn, at: now + ms });
+      return next++;
+    },
+    clearTimeout(id) {
+      timers.delete(id);
+    },
+    advance(ms) {
+      now += ms;
+      for (const [id, t] of [...timers]) {
+        if (t.at <= now) {
+          timers.delete(id);
+          t.fn();
+        }
+      }
+    },
+  };
+};
 
 describe('terminal panel helpers', () => {
   test('click-to-run clears a half-typed line first (busybox line editing: Ctrl-E, Ctrl-U)', () => {
@@ -108,6 +134,75 @@ describe('terminal panel helpers', () => {
       assert.equal(wrapWords('a b\nc d', 80), 'a b\nc d');
       assert.equal(wrapWords('see /home/learner/demo now', 10), 'see\n/home/learner/demo\nnow');
       assert.equal(wrapWords('', 10), '');
+    });
+  });
+
+  describe('commands clicked before the shell can take them', () => {
+    const setup = () => {
+      const timers = fakeTimers();
+      const typed = [];
+      const shell = { idle: true };
+      const queue = createCommandQueue((cmd) => typed.push(cmd), { idle: () => shell.idle, timers });
+      return { timers, typed, shell, queue };
+    };
+
+    test('wait for the prompt, and are typed one per prompt', () => {
+      const { typed, queue } = setup();
+      queue.push('gcc -o upper upper.c');
+      queue.push('./upper hello');
+      queue.output(); // the prompt
+      assert.deepEqual(typed, []);
+      queue.atPrompt();
+      assert.deepEqual(typed, ['gcc -o upper upper.c']);
+      queue.output(); // its echo
+      assert.deepEqual(typed, ['gcc -o upper upper.c'], 'the second waits while the first runs');
+      queue.atPrompt();
+      assert.deepEqual(typed, ['gcc -o upper upper.c', './upper hello']);
+      queue.atPrompt();
+      assert.equal(typed.length, 2);
+      assert.equal(queue.empty(), true);
+    });
+
+    test('a shell that never asks where the cursor is (it does not when keys are waiting) gets them a moment later', () => {
+      const { timers, typed, queue } = setup();
+      queue.push('make test');
+      queue.output();
+      timers.advance(900);
+      queue.output(); // still printing
+      timers.advance(900);
+      assert.deepEqual(typed, []);
+      timers.advance(200);
+      assert.deepEqual(typed, ['make test']);
+      timers.advance(5000);
+      assert.equal(typed.length, 1);
+    });
+
+    test('but not while a program runs: it would take the keys as its own input', () => {
+      const { timers, typed, shell, queue } = setup();
+      queue.push('make test');
+      shell.idle = false;
+      queue.output();
+      timers.advance(5000);
+      assert.deepEqual(typed, []);
+      shell.idle = true;
+      queue.output(); // the prompt after it
+      timers.advance(1000);
+      assert.deepEqual(typed, ['make test']);
+    });
+
+    test('cancel forgets them', () => {
+      const { timers, typed, queue } = setup();
+      queue.push('make test');
+      queue.output();
+      queue.cancel();
+      timers.advance(5000);
+      queue.atPrompt();
+      assert.deepEqual(typed, []);
+    });
+
+    test('the sign of a prompt is the answer to "where is the cursor?", no other', () => {
+      assert.equal(isCursorReport('\x1b[24;3R'), true);
+      for (const data of ['\x1b[?1;2c', '\x1b[I', '\x1b[A', 'R', 'ls\r']) assert.equal(isCursorReport(data), false);
     });
   });
 
@@ -213,30 +308,6 @@ describe('terminal panel helpers', () => {
   });
 
   describe('a terminal size reaches the guest at most once in a while, and the last one always', () => {
-    const fakeTimers = () => {
-      let now = 0;
-      const timers = new Map();
-      let next = 1;
-      return {
-        setTimeout(fn, ms) {
-          timers.set(next, { fn, at: now + ms });
-          return next++;
-        },
-        clearTimeout(id) {
-          timers.delete(id);
-        },
-        advance(ms) {
-          now += ms;
-          for (const [id, t] of [...timers]) {
-            if (t.at <= now) {
-              timers.delete(id);
-              t.fn();
-            }
-          }
-        },
-      };
-    };
-
     test('a burst of sizes sends the last one, once', () => {
       const timers = fakeTimers();
       const sent = [];

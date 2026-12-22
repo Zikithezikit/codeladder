@@ -62,6 +62,39 @@ export function commandKeys(cmd) {
 }
 
 /**
+ * Commands clicked while the shell can't take one: Linux still starts, or an
+ * earlier click's command runs. They are typed one per prompt. Any sooner, a
+ * command would show twice: the tty echoes the keys by itself, and the shell
+ * draws them again after its prompt.
+ *
+ * type(cmd) types one. Call atPrompt() when the shell asks where the cursor
+ * is: busybox does that right after a prompt, but not when keys are already
+ * waiting, so an idle() shell also gets the next command a while after its
+ * last output().
+ */
+export function createCommandQueue(type, { idle, after = 1000, timers = globalThis }) {
+  const waiting = [];
+  let timer = null;
+  const next = () => {
+    timers.clearTimeout(timer);
+    if (waiting.length) type(waiting.shift());
+  };
+  return {
+    push: (cmd) => { waiting.push(cmd); },
+    empty: () => waiting.length === 0,
+    atPrompt: next,
+    output() {
+      timers.clearTimeout(timer);
+      if (waiting.length) timer = timers.setTimeout(() => { if (idle()) next(); }, after);
+    },
+    cancel() {
+      timers.clearTimeout(timer);
+      waiting.length = 0;
+    },
+  };
+}
+
+/**
  * Whether the panel shows shell output in its state (src/ui/shell.js):
  * only once it asked for its own shell ('opening': TOPEN sent; the client
  * drops the old session's output until CLTOPEN) or has it ('open'). Before
@@ -99,6 +132,11 @@ const REPLY_RE = /^\x1b\[(?:\d+;\d+R|[?>][\d;]*c|[IO])$/;
 /** True for input xterm.js generated itself rather than the learner typing. */
 export function isTerminalReply(data) {
   return REPLY_RE.test(data);
+}
+
+/** True for xterm.js's answer to "where is the cursor?" (ESC[6n). */
+export function isCursorReport(data) {
+  return /^\x1b\[\d+;\d+R$/.test(data);
 }
 
 /**
