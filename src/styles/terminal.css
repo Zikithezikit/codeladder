@@ -1,9 +1,8 @@
 /* The terminal panel (src/ui/shell.js). The screen is dark in both themes. */
 .shell {
   margin-block: 1rem;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  background: var(--ground);
+  border: 1px solid var(--rule);
   padding: 0.6rem 0.8rem 0.8rem;
 }
 
@@ -57,27 +56,15 @@
   font-size: 0.85rem;
 }
 
-.shell-dialog {
-  max-inline-size: min(32rem, calc(100vw - 2rem));
-  background: var(--surface);
-  color: var(--fg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 1.2rem 1.4rem;
-}
-
-.shell-dialog::backdrop {
-  background: rgba(0, 0, 0, 0.45);
-}
-
 .shell-dialog h2 {
-  font-size: 1.15rem;
+  font-size: 1.25rem;
   margin-block: 0 0.6rem;
 }
 
 .shell-dialog-buttons {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 0.6rem;
-  margin-block-start: 1rem;
+  gap: 0.75rem;
+  margin-block-start: 1.25rem;
 }

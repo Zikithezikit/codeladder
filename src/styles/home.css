@@ -51,8 +51,8 @@
   flex: 1;
   block-size: 0.55rem;
   min-inline-size: 5rem;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
+  background: var(--ground-2);
+  border: 1px solid var(--rule);
   border-radius: 999px;
   overflow: hidden;
 }
@@ -96,22 +96,17 @@
   inline-size: 2.6rem;
   block-size: 2.6rem;
   border-radius: 10px;
-  background: var(--rail);
-  color: #fff;
+  border: 2px solid var(--line);
+  background: var(--line);
+  color: var(--on-line);
   font-weight: 700;
   font-size: 1.2rem;
-  box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.18);
 }
 
 .unit-done .unit-number {
-  background: var(--ok);
-}
-
-@media (prefers-color-scheme: dark) {
-  .unit-number,
-  .unit-done .unit-number {
-    color: #121418;
-  }
+  border-color: var(--ok);
+  background: transparent;
+  color: var(--ok);
 }
 
 .unit-title {
@@ -133,7 +128,7 @@
   padding: 0.55rem 0.55rem;
   display: grid;
   gap: 0.55rem;
-  border-inline: 5px solid var(--rail);
+  border-inline: 5px solid var(--line);
   border-radius: 3px;
   max-inline-size: 46rem;
 }
@@ -149,7 +144,7 @@
   inset-inline: -0.55rem;
   inset-block-start: calc(50% - 2px);
   block-size: 4px;
-  background: var(--rail);
+  background: var(--line);
 }
 
 .rung-link {
@@ -163,17 +158,16 @@
   gap: 0.85rem;
   padding: 0.6rem 0.85rem;
   min-block-size: 3.05rem;
-  background: var(--rung-bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--fg);
+  background: var(--ground);
+  border: 1px solid var(--rule);
+  color: var(--ink);
   text-decoration: none;
   box-shadow: var(--shadow);
   transition: transform 0.15s ease, border-color 0.15s ease;
 }
 
 .rung-link:hover {
-  border-color: var(--rail);
+  border-color: var(--line);
   transform: translateX(3px);
 }
 
@@ -183,15 +177,15 @@
   inline-size: 2.1rem;
   block-size: 2.1rem;
   border-radius: 50%;
-  border: 2px solid var(--rail);
-  color: var(--rail-dark);
+  border: 2px solid var(--line);
+  color: var(--ink);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   font-size: 0.95rem;
 }
 
 .rung-started .rung-marker {
-  border-color: var(--primary);
+  border-color: var(--link);
   color: var(--link);
   border-style: dashed;
 }
@@ -199,7 +193,7 @@
 .rung-passed .rung-marker {
   background: var(--ok);
   border-color: var(--ok);
-  color: var(--surface);
+  color: var(--ground);
   font-size: 1.2rem;
 }
 
@@ -261,21 +255,20 @@
   padding: 0.08rem 0.55rem;
   border-radius: 999px;
   white-space: nowrap;
-  border: 1px solid var(--border);
+  border: 1px solid var(--rule);
   color: var(--muted);
 }
 
 .status-passed {
-  background: var(--ok-bg);
-  border-color: transparent;
+  border-color: var(--ok);
   color: var(--ok);
   font-weight: 600;
 }
 
 .status-started {
-  background: var(--info-bg);
+  background: var(--ground-2);
   border-color: transparent;
-  color: var(--info);
+  color: var(--link);
 }
 
 /* ---- home: progress tools ---- */
@@ -283,9 +276,8 @@
 .progress-tools {
   margin-block-start: 3rem;
   padding: 1.25rem;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  background: var(--ground);
+  border: 1px solid var(--rule);
   max-inline-size: 46rem;
 }
 
@@ -303,7 +295,7 @@
 }
 
 .tools-message.error {
-  color: var(--fail);
+  color: var(--bad);
 }
 
 .hero-note {

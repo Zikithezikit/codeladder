@@ -25,7 +25,7 @@
 
 .prose th,
 .prose td {
-  border: 1px solid var(--border);
+  border: 1px solid var(--rule);
   padding: 0.3rem 0.6rem;
   text-align: start;
 }
@@ -37,9 +37,8 @@
 .call-diagram {
   margin: 0 0 1.1rem;
   padding: 0.9rem 1rem 0.7rem;
-  background: var(--code-bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  background: var(--ground-2);
+  border: 1px solid var(--rule);
   overflow-x: auto;
   font-family: var(--font-mono);
   font-size: 0.95rem;
@@ -57,9 +56,9 @@
 }
 
 .call-part {
-  color: var(--primary);
+  color: var(--link);
   font-weight: 650;
-  border-block-end: 2px solid var(--primary);
+  border-block-end: 2px solid var(--link);
 }
 
 .call-row {
@@ -73,7 +72,7 @@
   position: absolute;
   inset-block: 0;
   inset-inline-start: calc(var(--x) * 1ch);
-  border-inline-start: 2px solid var(--primary);
+  border-inline-start: 2px solid var(--link);
 }
 
 .call-line-end {
@@ -87,7 +86,7 @@
   inset-block-start: 100%;
   inset-inline-start: -2px;
   inline-size: 1.1ch;
-  border-block-start: 2px solid var(--primary);
+  border-block-start: 2px solid var(--link);
 }
 
 .call-label {
@@ -95,7 +94,7 @@
   font-family: var(--font-sans);
   font-size: 0.88rem;
   line-height: 1.45;
-  color: var(--fg);
+  color: var(--ink);
 }
 
 .call-diagram {
@@ -107,7 +106,7 @@
 .call-part-name {
   font-family: var(--font-mono);
   font-weight: 650;
-  color: var(--primary);
+  color: var(--link);
 }
 
 @container (max-width: 20rem) {
@@ -214,9 +213,8 @@
   gap: 0.8rem;
   margin: 0 0 1.1rem;
   padding: 1rem;
-  background: var(--code-bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  background: var(--ground-2);
+  border: 1px solid var(--rule);
 }
 
 .flow-row {
@@ -230,7 +228,7 @@
   flex: 0 1 auto;
   max-inline-size: 15rem;
   padding: 0.4rem 0.75rem;
-  background: var(--surface);
+  background: var(--ground);
   border: 1.5px solid var(--muted);
   border-radius: 6px;
   text-align: center;
@@ -238,9 +236,9 @@
 }
 
 .flow-box-accent {
-  background: var(--info-bg);
-  border-color: var(--info);
-  color: var(--info);
+  background: var(--ground-2);
+  border-color: var(--link);
+  color: var(--link);
   font-weight: 600;
 }
 
@@ -1096,11 +1094,9 @@
 
 .code-file figcaption {
   padding: 0.3rem 0.9rem;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
+  background: var(--ground-2);
+  border: 1px solid var(--rule);
   border-block-end: 0;
-  border-start-start-radius: var(--radius-sm);
-  border-start-end-radius: var(--radius-sm);
   font-family: var(--font-mono);
   font-size: 0.82rem;
   color: var(--muted);
@@ -1139,9 +1135,9 @@
   gap: 0.25rem;
   margin-inline-start: 0.6rem;
   padding: 0 0.5rem;
-  border: 1px solid var(--border);
+  border: 1px solid var(--rule);
   border-radius: 999px;
-  background: var(--surface);
+  background: var(--ground);
   color: var(--link);
   font: 600 0.72rem/1.5 var(--font-sans);
   vertical-align: 0.1em;
@@ -1150,7 +1146,7 @@
 }
 
 .console-run:hover {
-  border-color: var(--primary);
+  border-color: var(--link);
 }
 
 .console-run:disabled {

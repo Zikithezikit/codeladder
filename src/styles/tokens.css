@@ -12,106 +12,143 @@
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
+/* Two sides, as in the spec (docs/superpowers/specs/): your side (light)
+   holds what the learner reads and writes; Linux's side (petrol) holds what
+   the kernel offers or answers. Yellow marks the boundary, the one main
+   action of a screen and the current position, and is never text on a
+   light ground.
+
+   Components use the generic names (--ground, --ink, --muted, --rule,
+   --link, --focus, --ok, --bad, --warn, --tok-*). Inside .kernel they are
+   remapped to petrol values, so the same markup works on both sides.
+   test/ui-tokens.test.js checks every text color against both grounds of
+   its side, in both themes. */
+
 :root {
   color-scheme: light dark;
   --font-sans: "Atkinson Hyperlegible Next Variable", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", Arial, sans-serif;
   --font-mono: "Atkinson Hyperlegible Mono Variable", ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
 
-  --bg: #f6f7f9;
-  --surface: #ffffff;
-  --surface-2: #eceff3;
-  --fg: #1b1f27;
-  --muted: #545b68;
-  --border: #d5dae2;
-  --primary: #1b56a8;
-  --primary-fg: #ffffff;
-  --primary-hover: #154585;
-  --link: #1b56a8;
-  --focus: #1b56a8;
-  --ok: #1d7044;
-  --ok-bg: #e3f2e9;
-  --fail: #a8231b;
-  --fail-bg: #fbe9e7;
-  --warn: #7a4f00;
-  --warn-bg: #fbf0d9;
-  --info: #31507a;
-  --info-bg: #e6eef8;
-  --rail: #a87a3d;
-  --rail-dark: #85602f;
-  --rung-bg: #ffffff;
+  /* Type: lessons 18px, the workbench 16px, code 15px, terminal 14px.
+     Nothing is set under 14px. */
+  --text-lesson: 1.125rem;
+  --text: 1rem;
+  --text-code: 0.9375rem;
+  --text-small: 0.875rem;
+  --radius: 4px; /* buttons and inputs only; everything else is square */
+  --header-height: 52px;
+  --boundary: 4px;
+  --gutter: clamp(1.25rem, 3.4vw, 3rem); /* page edge to content */
+  /* The brand mark keeps its colors in both themes. */
+  --mark-user: #cfd9d8;
+  --mark-kernel: #174d57;
 
-  --code-bg: #fbfcfd;
-  --code-fg: #1d1f24;
-  --code-gutter-bg: #f0f2f5;
-  --code-gutter-fg: #686c75;
-  --code-active-line: rgba(27, 86, 168, 0.06);
-  --code-selection: rgba(27, 86, 168, 0.22);
-  --inline-code-bg: #e8ebf0;
-  --diag-error-bg: rgba(168, 35, 27, 0.12);
-  --diag-warning-bg: rgba(160, 110, 0, 0.14);
-  --diag-info-bg: rgba(49, 80, 122, 0.1);
+  --user: #ffffff;
+  --user-2: #eff3f2;
+  --kernel: #0e3b43;
+  --kernel-2: #174d57;
+  --kernel-ink: #eaf5f3;
+  --kernel-muted: #a9cfcf;
+  --line: #ffc400;
+  --on-line: #10262b;
 
-  --tok-keyword: #7b1fa2;
-  --tok-type: #00657a;
-  --tok-string: #a33a12;
-  --tok-number: #8a4a00;
-  --tok-comment: #6a6f78;
-  --tok-def: #1b4fc4;
-  --tok-macro: #7a4f00;
-  --tok-property: #224f73;
-  --tok-atom: #a8231b;
+  /* Your side. */
+  --ground: var(--user);
+  --ground-2: var(--user-2);
+  --ink: #10262b;
+  --muted: #4d6267;
+  --rule: #cfd9d8;
+  --link: #0a5a6b;
+  --focus: #0a5a6b;
+  --ok: #12714f;
+  --bad: #b3202f;
+  --warn: #8a5300;
 
-  --radius: 12px;
-  --radius-sm: 7px;
-  --shadow: 0 1px 2px rgba(40, 30, 10, 0.06), 0 2px 8px rgba(40, 30, 10, 0.05);
+  --tok-keyword: #0a5a6b;
+  --tok-type: #0a5a6b;
+  --tok-string: #a03c0a;
+  --tok-number: #a03c0a;
+  --tok-atom: #a03c0a;
+  --tok-comment: #5a6c70;
+  --tok-def: #10262b;
+  --tok-macro: #7a2f8f;
+  --tok-property: #2d4a50;
+
+  /* Floating layers (dialog, tooltips) are the only things with a shadow. */
+  --shadow: 0 2px 6px rgba(16, 38, 43, 0.12), 0 12px 32px rgba(16, 38, 43, 0.16);
+}
+
+/* Linux's side. */
+.kernel {
+  --ground: var(--kernel);
+  --ground-2: var(--kernel-2);
+  --ink: var(--kernel-ink);
+  --muted: var(--kernel-muted);
+  --rule: #31636c;
+  --link: #9fdde6;
+  --focus: var(--kernel-ink);
+  --ok: #8be3b9;
+  --bad: #ffb0aa;
+  --warn: #f6c27a;
+
+  --tok-keyword: #9fdde6;
+  --tok-type: #9fdde6;
+  --tok-string: #ffc9a3;
+  --tok-number: #ffc9a3;
+  --tok-atom: #ffc9a3;
+  --tok-comment: #a9cfcf;
+  --tok-def: #eaf5f3;
+  --tok-macro: #e0c2f5;
+  --tok-property: #cfe6e3;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #14161b;
-    --surface: #1e2128;
-    --surface-2: #272b34;
-    --fg: #e9e6e0;
-    --muted: #a7abb5;
-    --border: #383d49;
-    --primary: #3a6fd0;
-    --primary-fg: #ffffff;
-    --primary-hover: #2f5fba;
-    --link: #8db8ff;
-    --focus: #8db8ff;
-    --ok: #6fd39a;
-    --ok-bg: #173325;
-    --fail: #ff8f86;
-    --fail-bg: #3a1d1b;
+    --user: #1b2426;
+    --user-2: #243033;
+    --kernel: #082a31;
+    --kernel-2: #0f3a43;
+    --kernel-ink: #e4f1ef;
+    --kernel-muted: #9cc3c4;
+
+    --ink: #eef3f2;
+    --muted: #a9b8b8;
+    --rule: #36464a;
+    --link: #8fd0dc;
+    --focus: #8fd0dc;
+    --ok: #6fd3a8;
+    --bad: #ff8f8a;
     --warn: #f0c26a;
-    --warn-bg: #352a14;
-    --info: #9cc0ef;
-    --info-bg: #1c2a3d;
-    --rail: #9c7442;
-    --rail-dark: #c49a62;
-    --rung-bg: #1e2128;
 
-    --code-bg: #1a1d23;
-    --code-fg: #e4e2dc;
-    --code-gutter-bg: #1f232a;
-    --code-gutter-fg: #8b909b;
-    --code-active-line: rgba(141, 184, 255, 0.07);
-    --code-selection: rgba(141, 184, 255, 0.25);
-    --inline-code-bg: #2b303a;
-    --diag-error-bg: rgba(255, 143, 134, 0.16);
-    --diag-warning-bg: rgba(240, 194, 106, 0.16);
-    --diag-info-bg: rgba(156, 192, 239, 0.12);
+    --tok-keyword: #8fd0dc;
+    --tok-type: #8fd0dc;
+    --tok-string: #f0b48a;
+    --tok-number: #f0b48a;
+    --tok-atom: #f0b48a;
+    --tok-comment: #a3b3b4;
+    --tok-def: #eef3f2;
+    --tok-macro: #d6b4f0;
+    --tok-property: #c9d6d5;
 
-    --tok-keyword: #d7a0f0;
-    --tok-type: #6fd0e0;
-    --tok-string: #f0a77f;
-    --tok-number: #e8c07a;
-    --tok-comment: #8e95a1;
-    --tok-def: #8db8ff;
-    --tok-macro: #f0c26a;
-    --tok-property: #a8c8e8;
-    --tok-atom: #ff8f86;
-
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 2px 10px rgba(0, 0, 0, 0.25);
+    --shadow: 0 2px 6px rgba(0, 0, 0, 0.35), 0 12px 32px rgba(0, 0, 0, 0.4);
   }
+
+  .kernel {
+    --rule: #22525b;
+    --link: #9fdde6;
+    --ok: #8be3b9;
+    --bad: #ffb0aa;
+    --warn: #f6c27a;
+  }
+}
+
+/* Tints follow the side they are used on, so they are computed in both
+   scopes. */
+:root,
+.kernel {
+  --code-active-line: color-mix(in srgb, var(--link) 7%, transparent);
+  --code-selection: color-mix(in srgb, var(--link) 26%, transparent);
+  --diag-error-bg: color-mix(in srgb, var(--bad) 15%, transparent);
+  --diag-warning-bg: color-mix(in srgb, var(--warn) 16%, transparent);
+  --diag-info-bg: color-mix(in srgb, var(--link) 12%, transparent);
 }

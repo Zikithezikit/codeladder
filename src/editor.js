@@ -178,8 +178,8 @@ function buildDiagnostics(doc, diagnostics) {
 
 const baseTheme = EditorView.theme({
   '&': {
-    color: 'var(--code-fg)',
-    backgroundColor: 'var(--code-bg)',
+    color: 'var(--ink)',
+    backgroundColor: 'var(--ground)',
     fontSize: '0.95rem',
     height: '100%',
   },
@@ -187,12 +187,12 @@ const baseTheme = EditorView.theme({
     fontFamily: 'var(--font-mono)',
     lineHeight: '1.55',
   },
-  '.cm-content': { caretColor: 'var(--code-fg)' },
-  '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--code-fg)' },
+  '.cm-content': { caretColor: 'var(--ink)' },
+  '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--ink)' },
   '.cm-gutters': {
-    backgroundColor: 'var(--code-gutter-bg)',
-    color: 'var(--code-gutter-fg)',
-    borderRight: '1px solid var(--border)',
+    backgroundColor: 'var(--ground)',
+    color: 'var(--muted)',
+    borderRight: '1px solid var(--rule)',
   },
   '.cm-activeLine': { backgroundColor: 'var(--code-active-line)' },
   '.cm-activeLineGutter': { backgroundColor: 'var(--code-active-line)' },
@@ -203,11 +203,11 @@ const baseTheme = EditorView.theme({
   '.cm-diag-warning': { backgroundColor: 'var(--diag-warning-bg)' },
   '.cm-diag-info': { backgroundColor: 'var(--diag-info-bg)' },
   '.cm-tooltip': {
-    backgroundColor: 'var(--surface)',
-    color: 'var(--fg)',
-    border: '1px solid var(--border)',
+    backgroundColor: 'var(--ground)',
+    color: 'var(--ink)',
+    border: '1px solid var(--rule)',
   },
-  '.cm-panels': { backgroundColor: 'var(--surface)', color: 'var(--fg)' },
+  '.cm-panels': { backgroundColor: 'var(--ground)', color: 'var(--ink)' },
 });
 
 export function createEditor(parent, { doc = '', readOnly = false, label = '', onChange, onRun, vim: vimOn = false, lsp = null } = {}) {
