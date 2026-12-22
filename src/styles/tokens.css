@@ -85,6 +85,8 @@
 
   /* Floating layers (dialog, tooltips) are the only things with a shadow. */
   --shadow: 0 2px 6px rgba(16, 38, 43, 0.12), 0 12px 32px rgba(16, 38, 43, 0.16);
+  /* Dims the page behind a dialog. */
+  --backdrop: rgba(16, 38, 43, 0.5);
 }
 
 /* Linux's side. */

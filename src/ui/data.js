@@ -37,7 +37,7 @@ export async function loadIndex() {
   return index;
 }
 
-/** Exercises in ladder order. */
+/** Exercises in the order of the lessons. */
 export function orderedExercises(index) {
   return index.units.flatMap((u) => u.exercises);
 }
