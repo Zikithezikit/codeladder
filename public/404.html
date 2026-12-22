@@ -4,14 +4,35 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Not found · CodeLadder</title>
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1b2426" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <style>
-    body { font: 16px/1.5 system-ui, sans-serif; max-width: 36rem; margin: 4rem auto; padding: 0 1rem; color: #1f2328; }
-    @media (prefers-color-scheme: dark) { body { background: #0d1117; color: #e6edf3; } a { color: #58a6ff; } }
+    /* The site's tokens (src/styles/tokens.css), in the system font: this
+       page loads nothing else. */
+    :root { --user: #ffffff; --ink: #10262b; --muted: #4d6267; --rule: #cfd9d8; --link: #0a5a6b; --line: #ffc400; }
+    @media (prefers-color-scheme: dark) {
+      :root { --user: #1b2426; --ink: #eef3f2; --muted: #a9b8b8; --rule: #36464a; --link: #8fd0dc; }
+    }
+    body { margin: 0; background: var(--user); color: var(--ink); font: 18px/1.58 system-ui, sans-serif; }
+    header { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 clamp(20px, 3.4vw, 48px); border-bottom: 1px solid var(--rule); font-weight: 800; }
+    main { max-width: 32em; margin: 0 auto; padding: clamp(24px, 5vw, 64px) 20px; }
+    h1 { margin: 0 0 0.4em; font-size: clamp(34px, 5vw, 48px); line-height: 1.08; letter-spacing: -0.015em; }
+    p { margin: 0 0 0.8em; }
+    a { color: var(--link); text-underline-offset: 0.18em; }
+    a:hover { text-decoration-thickness: 2px; }
+    a:focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
   </style>
 </head>
 <body>
-  <h1>Page not found</h1>
-  <p>There is nothing at this address. <a href="/">Go to CodeLadder</a>.</p>
+  <header>
+    <svg viewBox="0 0 26 26" width="26" height="26" aria-hidden="true"><path fill="#cfd9d8" d="M0 0h13v26H0z"/><path fill="#174d57" d="M13 0h13v26H13z"/><path fill="#ffc400" d="M11 0h4v26h-4zM5 11h16v4H5z"/></svg>
+    CodeLadder
+  </header>
+  <main>
+    <h1>Page not found</h1>
+    <p>There is nothing at this address. <a href="/">See all lessons</a>.</p>
+  </main>
 </body>
 </html>

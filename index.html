@@ -6,8 +6,8 @@
   <title>CodeLadder: the Linux system-call API in C</title>
   <meta name="description" content="Learn the Linux system-call API in C: files, processes, pipes, signals, threads and sockets. Your code is compiled and tested by a real Linux running in your browser.">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#14161b" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1b2426" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preload" href="__FONT_TEXT__" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="__FONT_MONO__" as="font" type="font/woff2" crossorigin>
@@ -17,20 +17,21 @@
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="site-header">
-    <div class="site-header-inner">
-      <a class="brand" href="#/" aria-label="CodeLadder home">
-        <svg class="brand-mark" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">
-          <path d="M9 3v26M23 3v26M9 8h14M9 14h14M9 20h14M9 26h14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
-        </svg>
-        <span class="brand-name">CodeLadder</span>
-        <span class="brand-tag">Linux system calls in C</span>
-      </a>
-      <nav class="site-nav" aria-label="Main">
-        <a href="#/" data-route="home">Ladder</a>
-        <a href="#/local" data-route="local">Work locally</a>
-        <a href="#/about" data-route="about">About</a>
-      </nav>
-    </div>
+    <a class="brand" href="#/" aria-label="CodeLadder home">
+      <svg class="brand-mark" viewBox="0 0 26 26" width="26" height="26" aria-hidden="true">
+        <rect class="brand-mark-user" width="13" height="26"/>
+        <rect class="brand-mark-kernel" x="13" width="13" height="26"/>
+        <path class="brand-mark-line" d="M11 0h4v26h-4zM5 11h16v4H5z"/>
+      </svg>
+      <span class="brand-name">CodeLadder</span>
+    </a>
+    <!-- For the exercise page: its title and steps. Emptied on every route. -->
+    <div id="header-slot" class="header-slot"></div>
+    <nav class="site-nav" aria-label="Main">
+      <a href="#/" data-route="home">Lessons</a>
+      <a href="#/local" data-route="local">Work locally</a>
+      <a href="#/about" data-route="about">About</a>
+    </nav>
   </header>
   <div id="storage-banner" class="storage-banner" hidden></div>
   <main id="main" tabindex="-1">

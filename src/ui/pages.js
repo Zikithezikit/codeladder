@@ -13,7 +13,7 @@ const code = (text) => h('code', null, text);
 
 export function renderAbout(root) {
   document.title = 'About · CodeLadder';
-  root.replaceChildren(h('section', { class: 'page prose-page' },
+  root.replaceChildren(h('section', { class: 'page' },
     h('h1', null, 'About CodeLadder'),
     h('p', { class: 'lead' },
       'CodeLadder teaches the Linux system-call API in C: files and descriptors, errors and partial I/O, ',
@@ -64,7 +64,7 @@ export function renderAbout(root) {
     h('p', { class: 'small' }, 'Where to get the source of every component of the Linux guest: ',
       h('a', { href: 'linux/SOURCES.md' }, 'linux/SOURCES.md'), ' (it links each license text in linux/licenses/). ',
       'The complete corresponding source of each deployed guest, in one archive, is attached to the project\'s ',
-      link(`${REPO}/releases`, 'releases'), '. License texts of the JavaScript libraries: ',
+      link(`${REPO}/releases`, 'releases'), '. License texts of the JavaScript libraries and the fonts: ',
       h('a', { href: 'THIRD_PARTY_LICENSES.txt' }, 'THIRD_PARTY_LICENSES.txt'), '.'),
   ));
 }
@@ -82,7 +82,7 @@ export async function renderLocal(root) {
   const bin = first ? first.files.test.replace(/\.c$/, '') : 'test_copy_file';
   const solution = first?.files.solution ?? 'copy_file.c';
 
-  root.replaceChildren(h('section', { class: 'page prose-page' },
+  root.replaceChildren(h('section', { class: 'page' },
     h('h1', null, 'Work locally'),
     h('p', { class: 'lead' },
       'Every exercise downloads as a small folder you can build with ', code('make'), ', using your own editor ',
@@ -97,7 +97,7 @@ export async function renderLocal(root) {
 
     h('h2', null, 'Get an exercise'),
     h('p', null, 'Every exercise page has this command in its "Work locally" box:'),
-    h('pre', { class: 'command-box' }, localCommand(example)),
+    h('pre', { class: 'command-box kernel' }, localCommand(example)),
     h('p', null, 'It downloads ', code(`${example}.tar.gz`), ', unpacks it into a new ', code(`${example}/`),
       ' folder and runs the tests. The folder holds:'),
     h('ul', null,
@@ -107,7 +107,7 @@ export async function renderLocal(root) {
       h('li', null, code('Makefile'))),
 
     h('h2', null, 'Run the tests'),
-    h('dl', { class: 'command-list' },
+    h('dl', { class: 'command-list kernel' },
       h('dt', null, code('make test')), h('dd', null, 'Build and run all tests (the default target).'),
       h('dt', null, code('make sanitize')), h('dd', null, 'The same with AddressSanitizer and UndefinedBehaviorSanitizer.'),
       h('dt', null, code(`LADDER_ONLY=<test name> ./${bin}`)), h('dd', null, 'Run a single test.'),
@@ -134,5 +134,6 @@ export function renderNotFound(root) {
   document.title = 'Not found · CodeLadder';
   root.replaceChildren(h('section', { class: 'page narrow' },
     h('h1', null, 'Page not found'),
-    h('p', null, h('a', { class: 'button', href: '#/' }, 'Back to the ladder'))));
+    h('p', null, 'There is nothing at this address. Maybe the link is old?'),
+    h('p', null, h('a', { class: 'button', href: '#/' }, 'See all lessons'))));
 }

@@ -58,7 +58,7 @@ export function workLocallyBox(slug) {
     h('h2', { id: `local-${slug}` }, 'Work locally'),
     h('p', null, 'Prefer your own editor? Run this in a Linux terminal (or WSL) with ', h('code', null, 'gcc'),
       ' or ', h('code', null, 'clang'), ' and ', h('code', null, 'make'), ' installed:'),
-    h('div', { class: 'command-row' }, h('pre', { class: 'command-box' }, code), copy),
+    h('div', { class: 'command-row' }, h('pre', { class: 'command-box kernel' }, code), copy),
     h('p', { class: 'small' },
       h('a', { href: downloadUrl(slug), download: `${slug}.tar.gz` }, icon('download'), ` Download ${slug}.tar.gz`),
       ' · ', h('a', { href: '#/local' }, 'How working locally works'), ' ', message));
@@ -104,7 +104,7 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
   hook.querySelector('h1')?.remove(); // the page shows its own title
   const pageHeader = h('header', { class: 'ex-header' },
     h('nav', { class: 'breadcrumb', 'aria-label': 'Breadcrumb' },
-      h('a', { href: '#/' }, 'Ladder'), h('span', { 'aria-hidden': 'true' }, ' / '),
+      h('a', { href: '#/' }, 'Lessons'), h('span', { 'aria-hidden': 'true' }, ' / '),
       h('span', null, unit?.title ?? '')),
     h('h1', { id: 'ex-title', class: 'ex-title' }, ex.title),
     h('div', { class: 'ex-tags' },
@@ -597,9 +597,9 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
 function renderNotFound(root, slug, loadFailed) {
   document.title = 'Not found · CodeLadder';
   root.replaceChildren(h('section', { class: 'page narrow' },
-    h('h1', null, loadFailed ? 'This exercise could not be loaded' : 'Exercise not found'),
+    h('h1', null, loadFailed ? 'This lesson could not be loaded' : 'Lesson not found'),
     loadFailed
       ? h('p', null, 'Check your connection and reload the page.')
-      : h('p', null, 'There is no exercise called ', h('code', null, slug), '. Maybe the link is old?'),
-    h('p', null, h('a', { class: 'button', href: '#/' }, 'Back to the ladder'))));
+      : h('p', null, 'There is no lesson called ', h('code', null, slug), '. Maybe the link is old?'),
+    h('p', null, h('a', { class: 'button', href: '#/' }, 'See all lessons'))));
 }

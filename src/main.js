@@ -18,6 +18,7 @@ const ctx = {
 };
 
 const main = document.getElementById('main');
+const headerSlot = document.getElementById('header-slot');
 let cleanup = null;
 let renderToken = 0;
 // The exercise page shown ({slug, showStep, leaveQuestion}), and the hash
@@ -68,12 +69,14 @@ async function route() {
     }
     cleanup = null;
   }
-  // A page opened at an in-page anchor such as #main shows the ladder.
+  // A page opened at an in-page anchor such as #main shows the lessons.
   const anchor = inPageAnchor(location.hash);
   const r = anchor !== null && document.getElementById(anchor) ? { name: 'home' } : withStep(parseRoute(location.hash));
   shownHash = location.hash;
   setActiveNav(r.name === 'exercise' ? 'home' : r.name);
   document.body.dataset.route = r.name;
+  // Only the exercise page fills the header's slot (index.html).
+  headerSlot.replaceChildren();
   const view = h('div', { class: 'view' });
   main.replaceChildren(view);
   try {
@@ -96,10 +99,11 @@ async function route() {
   } catch (err) {
     console.error(err);
     if (token !== renderToken) return;
+    headerSlot.replaceChildren();
     view.replaceChildren(h('section', { class: 'page narrow' },
       h('h1', null, 'Something went wrong loading this page'),
       h('p', null, 'Check your connection and reload the page.'),
-      h('pre', { class: 'muted small' }, String(err?.message ?? err))));
+      h('pre', { class: 'error-detail' }, String(err?.message ?? err))));
   }
   // Move focus to the new content for keyboard and screen reader users,
   // except on the first load.

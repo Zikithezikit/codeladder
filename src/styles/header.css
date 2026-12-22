@@ -1,83 +1,131 @@
 /* ---- header and footer ---- */
 
+/* One 52px bar: the mark and name, then the main navigation. On the
+   exercise page the slot holds the lesson's title and steps instead of the
+   name and the navigation. */
 .site-header {
-  background: var(--surface);
-  border-block-end: 1px solid var(--border);
-}
-
-.site-header-inner {
-  max-inline-size: 1680px;
-  margin-inline: auto;
-  padding: 0.6rem 1.25rem;
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem 1.5rem;
+  align-items: stretch;
+  gap: 0 1.5rem;
+  min-block-size: var(--header-height);
+  padding-inline: var(--gutter);
+  border-block-end: 1px solid var(--rule);
+  background: var(--ground);
 }
 
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: 0.55rem;
-  color: var(--fg);
+  gap: 0.75rem;
+  min-block-size: var(--header-height);
+  color: var(--ink);
+  font-size: 1.1875rem;
+  font-weight: 800;
   text-decoration: none;
 }
 
+.brand:hover .brand-name {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.18em;
+}
+
+/* Header links fill its height: their focus ring goes inside, so the
+   window's edge does not cut it. */
+.site-header a:focus-visible {
+  outline-offset: -3px;
+}
+
 .brand-mark {
-  color: var(--rail-dark);
+  flex: none;
 }
 
-.brand-name {
-  font-weight: 700;
-  font-size: 1.2rem;
-  letter-spacing: 0.01em;
+.brand-mark-user {
+  fill: var(--mark-user);
 }
 
-.brand-tag {
-  color: var(--muted);
-  font-size: 0.92rem;
-  padding-inline-start: 0.6rem;
-  border-inline-start: 1px solid var(--border);
+.brand-mark-kernel {
+  fill: var(--mark-kernel);
+}
+
+.brand-mark-line {
+  fill: var(--line);
+}
+
+.header-slot {
+  display: flex;
+  flex: 1;
+  align-items: stretch;
+  min-inline-size: 0;
+}
+
+body:not([data-route="exercise"]) .header-slot,
+body[data-route="exercise"] .brand-name,
+body[data-route="exercise"] .site-nav {
+  display: none;
 }
 
 .site-nav {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem;
+  margin-inline-start: auto;
 }
 
 .site-nav a {
-  color: var(--fg);
+  display: flex;
+  align-items: center;
+  min-block-size: var(--header-height);
+  padding-inline: 0.875rem;
+  color: var(--ink);
+  font-weight: 500;
   text-decoration: none;
-  padding: 0.4rem 0.75rem;
-  border-radius: 999px;
+}
+
+.site-nav a:last-child {
+  margin-inline-end: -0.875rem;
 }
 
 .site-nav a:hover {
-  background: var(--surface-2);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.3em;
 }
 
+/* The current place: bold with the yellow line under it. */
 .site-nav a[aria-current="page"] {
-  background: var(--surface-2);
-  font-weight: 600;
-  box-shadow: inset 0 -2px 0 var(--rail);
+  font-weight: 700;
+  box-shadow: inset 0 calc(-1 * var(--boundary)) 0 var(--line);
+}
+
+/* Forced colors drop box shadows: underline the current place instead. */
+@media (forced-colors: active) {
+  .site-nav a[aria-current="page"] {
+    text-decoration: underline;
+    text-decoration-thickness: var(--boundary);
+    text-underline-offset: 0.4em;
+  }
+}
+
+/* Phones: the navigation takes its own row. */
+@media (max-width: 34rem) {
+  .site-nav {
+    flex-basis: 100%;
+    margin-inline: -0.875rem;
+  }
+
+  .site-nav a {
+    min-block-size: 2.75rem;
+  }
 }
 
 .site-footer {
-  border-block-start: 1px solid var(--border);
+  padding: 1.5rem var(--gutter);
+  border-block-start: 1px solid var(--rule);
   color: var(--muted);
-  font-size: 0.9rem;
-  text-align: center;
-  padding: 1rem;
+  font-size: var(--text-small);
 }
 
 .site-footer p {
   margin: 0;
-}
-
-@media (max-width: 720px) {
-  .brand-tag {
-    display: none;
-  }
 }

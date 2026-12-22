@@ -159,9 +159,9 @@ export function storageProblemText(problem) {
         'Export your progress to a file to keep it.';
     case 'corrupt':
       return problem.backupKey
-        ? 'The progress saved in this browser could not be read, so the ladder starts over. ' +
+        ? 'The progress saved in this browser could not be read, so it starts over. ' +
           `A copy of the unreadable data was kept in this browser's local storage under "${problem.backupKey}".`
-        : 'The progress saved in this browser could not be read, so the ladder starts over.';
+        : 'The progress saved in this browser could not be read, so it starts over.';
     default:
       return null;
   }
