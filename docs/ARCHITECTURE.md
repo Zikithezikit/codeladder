@@ -394,7 +394,9 @@ programming:
   `public/logo.svg` is the drawing on its petrol tile. `index.html` and
   `public/404.html` hold the same two paths without the tile, the ladder in
   the text's color. `public/favicon.svg` is a simpler drawing on a 16-unit
-  grid, sharp in a browser tab at 16 and 32px. `favicon.png` (32px) and
+  grid, sharp in a browser tab at 16 and 32px, with one unit of its dark
+  tile free on every side (on a light tab, a ladder that touched the edge
+  would look like a gap in it). `favicon.png` (32px) and
   `apple-touch-icon.png` (180px) are `favicon.svg` and `logo.svg` as PNGs:
   draw them again when those change. `test/logo.test.js` compares the copies.
 - Hash router: `#/` (the lessons), `#/ex/<slug>/<step>` with step `learn`,
