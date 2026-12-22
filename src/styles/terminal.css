@@ -1,0 +1,83 @@
+/* The terminal panel (src/ui/shell.js). The screen is dark in both themes. */
+.shell {
+  margin-block: 1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.6rem 0.8rem 0.8rem;
+}
+
+.shell-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.8rem;
+}
+
+.shell-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-weight: 600;
+}
+
+.shell-status {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.shell-restart {
+  margin-inline-start: auto;
+}
+
+.shell-note {
+  margin-block: 0.4rem;
+}
+
+.shell-screen {
+  block-size: 20rem;
+  background: #0f1115;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+/* The fit addon subtracts the terminal element's padding, not its parent's. */
+.shell-screen .xterm {
+  block-size: 100%;
+  padding: 0.4rem;
+}
+
+.shell-keys {
+  margin-block: 0.4rem 0;
+}
+
+.shell-pause {
+  margin-block: 0.4rem 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.shell-dialog {
+  max-inline-size: min(32rem, calc(100vw - 2rem));
+  background: var(--surface);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1.2rem 1.4rem;
+}
+
+.shell-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.shell-dialog h2 {
+  font-size: 1.15rem;
+  margin-block: 0 0.6rem;
+}
+
+.shell-dialog-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  margin-block-start: 1rem;
+}

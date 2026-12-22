@@ -1,0 +1,1159 @@
+/* ---- lesson text ---- */
+
+.prose {
+  line-height: 1.75;
+}
+
+.prose h2 {
+  font-size: 1.15rem;
+  margin-block: 1.4rem 0.5rem;
+}
+
+.prose ul,
+.prose ol {
+  padding-inline-start: 1.4rem;
+}
+
+.prose li {
+  margin-block: 0.2rem;
+}
+
+.prose table {
+  border-collapse: collapse;
+  margin-block: 0 1rem;
+}
+
+.prose th,
+.prose td {
+  border: 1px solid var(--border);
+  padding: 0.3rem 0.6rem;
+  text-align: start;
+}
+
+/* ---- lesson diagrams (rendered at build time by tools/diagrams.mjs) ---- */
+
+/* A call with a labeled line from each part. Positions are in ch of the
+   monospace font, so the code and the rows share one font and size. */
+.call-diagram {
+  margin: 0 0 1.1rem;
+  padding: 0.9rem 1rem 0.7rem;
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 0.95rem;
+}
+
+.call-diagram .call-code {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: inherit;
+  line-height: 1.6;
+  white-space: pre;
+  overflow: visible;
+}
+
+.call-part {
+  color: var(--primary);
+  font-weight: 650;
+  border-block-end: 2px solid var(--primary);
+}
+
+.call-row {
+  position: relative;
+  padding-block: 0.3rem;
+  padding-inline-start: calc(var(--x) * 1ch + 1.4ch);
+  min-inline-size: calc(var(--x) * 1ch + 16ch);
+}
+
+.call-line {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(var(--x) * 1ch);
+  border-inline-start: 2px solid var(--primary);
+}
+
+.call-line-end {
+  inset-block-end: auto;
+  block-size: calc(0.3rem + 0.7em);
+}
+
+.call-line-end::after {
+  content: '';
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline-start: -2px;
+  inline-size: 1.1ch;
+  border-block-start: 2px solid var(--primary);
+}
+
+.call-label {
+  display: block;
+  font-family: var(--font-sans);
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: var(--fg);
+}
+
+.call-diagram {
+  container-type: inline-size;
+}
+
+/* In a column too narrow for the lined-up layout, each label is listed
+   under the call, from left to right, after the part it describes. */
+.call-part-name {
+  font-family: var(--font-mono);
+  font-weight: 650;
+  color: var(--primary);
+}
+
+@container (max-width: 20rem) {
+  .call-diagram.call-fit-20 .call-code { white-space: pre-wrap; }
+  .call-fit-20 .call-rows { display: flex; flex-direction: column-reverse; padding-block-start: 0.3rem; }
+  .call-fit-20 .call-row { padding: 0.15rem 0; min-inline-size: 0; }
+  .call-fit-20 .call-line { display: none; }
+  .call-fit-20 .call-part-name { position: static !important; inline-size: auto; block-size: auto; margin: 0; clip: auto; clip-path: none; overflow: visible; white-space: normal; }
+}
+
+@container (max-width: 24rem) {
+  .call-diagram.call-fit-24 .call-code { white-space: pre-wrap; }
+  .call-fit-24 .call-rows { display: flex; flex-direction: column-reverse; padding-block-start: 0.3rem; }
+  .call-fit-24 .call-row { padding: 0.15rem 0; min-inline-size: 0; }
+  .call-fit-24 .call-line { display: none; }
+  .call-fit-24 .call-part-name { position: static !important; inline-size: auto; block-size: auto; margin: 0; clip: auto; clip-path: none; overflow: visible; white-space: normal; }
+}
+
+@container (max-width: 28rem) {
+  .call-diagram.call-fit-28 .call-code { white-space: pre-wrap; }
+  .call-fit-28 .call-rows { display: flex; flex-direction: column-reverse; padding-block-start: 0.3rem; }
+  .call-fit-28 .call-row { padding: 0.15rem 0; min-inline-size: 0; }
+  .call-fit-28 .call-line { display: none; }
+  .call-fit-28 .call-part-name { position: static !important; inline-size: auto; block-size: auto; margin: 0; clip: auto; clip-path: none; overflow: visible; white-space: normal; }
+}
+
+@container (max-width: 32rem) {
+  .call-diagram.call-fit-32 .call-code { white-space: pre-wrap; }
+  .call-fit-32 .call-rows { display: flex; flex-direction: column-reverse; padding-block-start: 0.3rem; }
+  .call-fit-32 .call-row { padding: 0.15rem 0; min-inline-size: 0; }
+  .call-fit-32 .call-line { display: none; }
+  .call-fit-32 .call-part-name { position: static !important; inline-size: auto; block-size: auto; margin: 0; clip: auto; clip-path: none; overflow: visible; white-space: normal; }
+}
+
+@container (max-width: 36rem) {
+  .call-diagram.call-fit-36 .call-code { white-space: pre-wrap; }
+  .call-fit-36 .call-rows { display: flex; flex-direction: column-reverse; padding-block-start: 0.3rem; }
+  .call-fit-36 .call-row { padding: 0.15rem 0; min-inline-size: 0; }
+  .call-fit-36 .call-line { display: none; }
+  .call-fit-36 .call-part-name { position: static !important; inline-size: auto; block-size: auto; margin: 0; clip: auto; clip-path: none; overflow: visible; white-space: normal; }
+}
+
+@container (max-width: 40rem) {
+  .call-diagram.call-fit-40 .call-code { white-space: pre-wrap; }
+  .call-fit-40 .call-rows { display: flex; flex-direction: column-reverse; padding-block-start: 0.3rem; }
+  .call-fit-40 .call-row { padding: 0.15rem 0; min-inline-size: 0; }
+  .call-fit-40 .call-line { display: none; }
+  .call-fit-40 .call-part-name { position: static !important; inline-size: auto; block-size: auto; margin: 0; clip: auto; clip-path: none; overflow: visible; white-space: normal; }
+}
+
+@container (max-width: 44rem) {
+  .call-diagram.call-fit-44 .call-code { white-space: pre-wrap; }
+  .call-fit-44 .call-rows { display: flex; flex-direction: column-reverse; padding-block-start: 0.3rem; }
+  .call-fit-44 .call-row { padding: 0.15rem 0; min-inline-size: 0; }
+  .call-fit-44 .call-line { display: none; }
+  .call-fit-44 .call-part-name { position: static !important; inline-size: auto; block-size: auto; margin: 0; clip: auto; clip-path: none; overflow: visible; white-space: normal; }
+}
+
+@container (max-width: 48rem) {
+  .call-diagram.call-fit-48 .call-code { white-space: pre-wrap; }
+  .call-fit-48 .call-rows { display: flex; flex-direction: column-reverse; padding-block-start: 0.3rem; }
+  .call-fit-48 .call-row { padding: 0.15rem 0; min-inline-size: 0; }
+  .call-fit-48 .call-line { display: none; }
+  .call-fit-48 .call-part-name { position: static !important; inline-size: auto; block-size: auto; margin: 0; clip: auto; clip-path: none; overflow: visible; white-space: normal; }
+}
+
+@container (max-width: 52rem) {
+  .call-diagram.call-fit-52 .call-code { white-space: pre-wrap; }
+  .call-fit-52 .call-rows { display: flex; flex-direction: column-reverse; padding-block-start: 0.3rem; }
+  .call-fit-52 .call-row { padding: 0.15rem 0; min-inline-size: 0; }
+  .call-fit-52 .call-line { display: none; }
+  .call-fit-52 .call-part-name { position: static !important; inline-size: auto; block-size: auto; margin: 0; clip: auto; clip-path: none; overflow: visible; white-space: normal; }
+}
+
+@container (max-width: 56rem) {
+  .call-diagram.call-fit-56 .call-code { white-space: pre-wrap; }
+  .call-fit-56 .call-rows { display: flex; flex-direction: column-reverse; padding-block-start: 0.3rem; }
+  .call-fit-56 .call-row { padding: 0.15rem 0; min-inline-size: 0; }
+  .call-fit-56 .call-line { display: none; }
+  .call-fit-56 .call-part-name { position: static !important; inline-size: auto; block-size: auto; margin: 0; clip: auto; clip-path: none; overflow: visible; white-space: normal; }
+}
+
+@container (max-width: 60rem) {
+  .call-diagram.call-fit-60 .call-code { white-space: pre-wrap; }
+  .call-fit-60 .call-rows { display: flex; flex-direction: column-reverse; padding-block-start: 0.3rem; }
+  .call-fit-60 .call-row { padding: 0.15rem 0; min-inline-size: 0; }
+  .call-fit-60 .call-line { display: none; }
+  .call-fit-60 .call-part-name { position: static !important; inline-size: auto; block-size: auto; margin: 0; clip: auto; clip-path: none; overflow: visible; white-space: normal; }
+}
+
+@container (max-width: 64rem) {
+  .call-diagram.call-fit-64 .call-code { white-space: pre-wrap; }
+  .call-fit-64 .call-rows { display: flex; flex-direction: column-reverse; padding-block-start: 0.3rem; }
+  .call-fit-64 .call-row { padding: 0.15rem 0; min-inline-size: 0; }
+  .call-fit-64 .call-line { display: none; }
+  .call-fit-64 .call-part-name { position: static !important; inline-size: auto; block-size: auto; margin: 0; clip: auto; clip-path: none; overflow: visible; white-space: normal; }
+}
+
+/* Boxes and arrows. Rows run left to right, or top to bottom when narrow. */
+.flow-diagram {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  margin: 0 0 1.1rem;
+  padding: 1rem;
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.flow-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+}
+
+.flow-box {
+  flex: 0 1 auto;
+  max-inline-size: 15rem;
+  padding: 0.4rem 0.75rem;
+  background: var(--surface);
+  border: 1.5px solid var(--muted);
+  border-radius: 6px;
+  text-align: center;
+  line-height: 1.35;
+}
+
+.flow-box-accent {
+  background: var(--info-bg);
+  border-color: var(--info);
+  color: var(--info);
+  font-weight: 600;
+}
+
+.flow-arrow {
+  flex: 1 1 4rem;
+  min-inline-size: 3.5rem;
+  max-inline-size: 11rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-inline: 0.15rem;
+  font-size: 0.82rem;
+  line-height: 1.3;
+  color: var(--muted);
+  text-align: center;
+}
+
+.flow-arrow-line {
+  position: relative;
+  display: block;
+  inline-size: 100%;
+  margin-block: 0.25rem;
+  border-block-start: 2px solid var(--muted);
+}
+
+.flow-arrow-right .flow-arrow-line::after,
+.flow-arrow-both .flow-arrow-line::after,
+.flow-arrow-left .flow-arrow-line::before,
+.flow-arrow-both .flow-arrow-line::before {
+  content: '';
+  position: absolute;
+  inset-block-start: -6px;
+  border: 5px solid transparent;
+}
+
+.flow-arrow-right .flow-arrow-line::after,
+.flow-arrow-both .flow-arrow-line::after {
+  inset-inline-end: -2px;
+  border-inline-end: 0;
+  border-inline-start: 8px solid var(--muted);
+}
+
+.flow-arrow-left .flow-arrow-line::before,
+.flow-arrow-both .flow-arrow-line::before {
+  inset-inline-start: -2px;
+  border-inline-start: 0;
+  border-inline-end: 8px solid var(--muted);
+}
+
+@container (max-width: 16rem) {
+  .flow-fit-16 .flow-row {
+    flex-direction: column;
+  }
+
+  .flow-fit-16 .flow-box {
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .flow-fit-16 .flow-arrow {
+    flex: 0 0 auto;
+    min-inline-size: 0;
+    max-inline-size: none;
+    flex-direction: row;
+    gap: 0.6rem;
+    padding-block: 0.1rem;
+  }
+
+  .flow-fit-16 .flow-arrow-line {
+    order: -1;
+    inline-size: 0;
+    block-size: 1.6rem;
+    margin: 0;
+    border-block-start: 0;
+    border-inline-start: 2px solid var(--muted);
+  }
+
+  .flow-fit-16 .flow-arrow-right .flow-arrow-line::after, .flow-fit-16 .flow-arrow-both .flow-arrow-line::after {
+    inset-block-start: auto;
+    inset-block-end: -2px;
+    inset-inline-end: auto;
+    inset-inline-start: -6px;
+    border: 5px solid transparent;
+    border-block-end: 0;
+    border-block-start: 8px solid var(--muted);
+  }
+
+  .flow-fit-16 .flow-arrow-left .flow-arrow-line::before, .flow-fit-16 .flow-arrow-both .flow-arrow-line::before {
+    inset-block-start: -2px;
+    inset-inline-start: -6px;
+    border: 5px solid transparent;
+    border-block-start: 0;
+    border-block-end: 8px solid var(--muted);
+  }
+}
+
+@container (max-width: 18rem) {
+  .flow-fit-18 .flow-row {
+    flex-direction: column;
+  }
+
+  .flow-fit-18 .flow-box {
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .flow-fit-18 .flow-arrow {
+    flex: 0 0 auto;
+    min-inline-size: 0;
+    max-inline-size: none;
+    flex-direction: row;
+    gap: 0.6rem;
+    padding-block: 0.1rem;
+  }
+
+  .flow-fit-18 .flow-arrow-line {
+    order: -1;
+    inline-size: 0;
+    block-size: 1.6rem;
+    margin: 0;
+    border-block-start: 0;
+    border-inline-start: 2px solid var(--muted);
+  }
+
+  .flow-fit-18 .flow-arrow-right .flow-arrow-line::after, .flow-fit-18 .flow-arrow-both .flow-arrow-line::after {
+    inset-block-start: auto;
+    inset-block-end: -2px;
+    inset-inline-end: auto;
+    inset-inline-start: -6px;
+    border: 5px solid transparent;
+    border-block-end: 0;
+    border-block-start: 8px solid var(--muted);
+  }
+
+  .flow-fit-18 .flow-arrow-left .flow-arrow-line::before, .flow-fit-18 .flow-arrow-both .flow-arrow-line::before {
+    inset-block-start: -2px;
+    inset-inline-start: -6px;
+    border: 5px solid transparent;
+    border-block-start: 0;
+    border-block-end: 8px solid var(--muted);
+  }
+}
+
+@container (max-width: 20rem) {
+  .flow-fit-20 .flow-row {
+    flex-direction: column;
+  }
+
+  .flow-fit-20 .flow-box {
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .flow-fit-20 .flow-arrow {
+    flex: 0 0 auto;
+    min-inline-size: 0;
+    max-inline-size: none;
+    flex-direction: row;
+    gap: 0.6rem;
+    padding-block: 0.1rem;
+  }
+
+  .flow-fit-20 .flow-arrow-line {
+    order: -1;
+    inline-size: 0;
+    block-size: 1.6rem;
+    margin: 0;
+    border-block-start: 0;
+    border-inline-start: 2px solid var(--muted);
+  }
+
+  .flow-fit-20 .flow-arrow-right .flow-arrow-line::after, .flow-fit-20 .flow-arrow-both .flow-arrow-line::after {
+    inset-block-start: auto;
+    inset-block-end: -2px;
+    inset-inline-end: auto;
+    inset-inline-start: -6px;
+    border: 5px solid transparent;
+    border-block-end: 0;
+    border-block-start: 8px solid var(--muted);
+  }
+
+  .flow-fit-20 .flow-arrow-left .flow-arrow-line::before, .flow-fit-20 .flow-arrow-both .flow-arrow-line::before {
+    inset-block-start: -2px;
+    inset-inline-start: -6px;
+    border: 5px solid transparent;
+    border-block-start: 0;
+    border-block-end: 8px solid var(--muted);
+  }
+}
+
+@container (max-width: 22rem) {
+  .flow-fit-22 .flow-row {
+    flex-direction: column;
+  }
+
+  .flow-fit-22 .flow-box {
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .flow-fit-22 .flow-arrow {
+    flex: 0 0 auto;
+    min-inline-size: 0;
+    max-inline-size: none;
+    flex-direction: row;
+    gap: 0.6rem;
+    padding-block: 0.1rem;
+  }
+
+  .flow-fit-22 .flow-arrow-line {
+    order: -1;
+    inline-size: 0;
+    block-size: 1.6rem;
+    margin: 0;
+    border-block-start: 0;
+    border-inline-start: 2px solid var(--muted);
+  }
+
+  .flow-fit-22 .flow-arrow-right .flow-arrow-line::after, .flow-fit-22 .flow-arrow-both .flow-arrow-line::after {
+    inset-block-start: auto;
+    inset-block-end: -2px;
+    inset-inline-end: auto;
+    inset-inline-start: -6px;
+    border: 5px solid transparent;
+    border-block-end: 0;
+    border-block-start: 8px solid var(--muted);
+  }
+
+  .flow-fit-22 .flow-arrow-left .flow-arrow-line::before, .flow-fit-22 .flow-arrow-both .flow-arrow-line::before {
+    inset-block-start: -2px;
+    inset-inline-start: -6px;
+    border: 5px solid transparent;
+    border-block-start: 0;
+    border-block-end: 8px solid var(--muted);
+  }
+}
+
+@container (max-width: 24rem) {
+  .flow-fit-24 .flow-row {
+    flex-direction: column;
+  }
+
+  .flow-fit-24 .flow-box {
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .flow-fit-24 .flow-arrow {
+    flex: 0 0 auto;
+    min-inline-size: 0;
+    max-inline-size: none;
+    flex-direction: row;
+    gap: 0.6rem;
+    padding-block: 0.1rem;
+  }
+
+  .flow-fit-24 .flow-arrow-line {
+    order: -1;
+    inline-size: 0;
+    block-size: 1.6rem;
+    margin: 0;
+    border-block-start: 0;
+    border-inline-start: 2px solid var(--muted);
+  }
+
+  .flow-fit-24 .flow-arrow-right .flow-arrow-line::after, .flow-fit-24 .flow-arrow-both .flow-arrow-line::after {
+    inset-block-start: auto;
+    inset-block-end: -2px;
+    inset-inline-end: auto;
+    inset-inline-start: -6px;
+    border: 5px solid transparent;
+    border-block-end: 0;
+    border-block-start: 8px solid var(--muted);
+  }
+
+  .flow-fit-24 .flow-arrow-left .flow-arrow-line::before, .flow-fit-24 .flow-arrow-both .flow-arrow-line::before {
+    inset-block-start: -2px;
+    inset-inline-start: -6px;
+    border: 5px solid transparent;
+    border-block-start: 0;
+    border-block-end: 8px solid var(--muted);
+  }
+}
+
+@container (max-width: 26rem) {
+  .flow-fit-26 .flow-row {
+    flex-direction: column;
+  }
+
+  .flow-fit-26 .flow-box {
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .flow-fit-26 .flow-arrow {
+    flex: 0 0 auto;
+    min-inline-size: 0;
+    max-inline-size: none;
+    flex-direction: row;
+    gap: 0.6rem;
+    padding-block: 0.1rem;
+  }
+
+  .flow-fit-26 .flow-arrow-line {
+    order: -1;
+    inline-size: 0;
+    block-size: 1.6rem;
+    margin: 0;
+    border-block-start: 0;
+    border-inline-start: 2px solid var(--muted);
+  }
+
+  .flow-fit-26 .flow-arrow-right .flow-arrow-line::after, .flow-fit-26 .flow-arrow-both .flow-arrow-line::after {
+    inset-block-start: auto;
+    inset-block-end: -2px;
+    inset-inline-end: auto;
+    inset-inline-start: -6px;
+    border: 5px solid transparent;
+    border-block-end: 0;
+    border-block-start: 8px solid var(--muted);
+  }
+
+  .flow-fit-26 .flow-arrow-left .flow-arrow-line::before, .flow-fit-26 .flow-arrow-both .flow-arrow-line::before {
+    inset-block-start: -2px;
+    inset-inline-start: -6px;
+    border: 5px solid transparent;
+    border-block-start: 0;
+    border-block-end: 8px solid var(--muted);
+  }
+}
+
+@container (max-width: 28rem) {
+  .flow-fit-28 .flow-row {
+    flex-direction: column;
+  }
+
+  .flow-fit-28 .flow-box {
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .flow-fit-28 .flow-arrow {
+    flex: 0 0 auto;
+    min-inline-size: 0;
+    max-inline-size: none;
+    flex-direction: row;
+    gap: 0.6rem;
+    padding-block: 0.1rem;
+  }
+
+  .flow-fit-28 .flow-arrow-line {
+    order: -1;
+    inline-size: 0;
+    block-size: 1.6rem;
+    margin: 0;
+    border-block-start: 0;
+    border-inline-start: 2px solid var(--muted);
+  }
+
+  .flow-fit-28 .flow-arrow-right .flow-arrow-line::after, .flow-fit-28 .flow-arrow-both .flow-arrow-line::after {
+    inset-block-start: auto;
+    inset-block-end: -2px;
+    inset-inline-end: auto;
+    inset-inline-start: -6px;
+    border: 5px solid transparent;
+    border-block-end: 0;
+    border-block-start: 8px solid var(--muted);
+  }
+
+  .flow-fit-28 .flow-arrow-left .flow-arrow-line::before, .flow-fit-28 .flow-arrow-both .flow-arrow-line::before {
+    inset-block-start: -2px;
+    inset-inline-start: -6px;
+    border: 5px solid transparent;
+    border-block-start: 0;
+    border-block-end: 8px solid var(--muted);
+  }
+}
+
+@container (max-width: 30rem) {
+  .flow-fit-30 .flow-row {
+    flex-direction: column;
+  }
+
+  .flow-fit-30 .flow-box {
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .flow-fit-30 .flow-arrow {
+    flex: 0 0 auto;
+    min-inline-size: 0;
+    max-inline-size: none;
+    flex-direction: row;
+    gap: 0.6rem;
+    padding-block: 0.1rem;
+  }
+
+  .flow-fit-30 .flow-arrow-line {
+    order: -1;
+    inline-size: 0;
+    block-size: 1.6rem;
+    margin: 0;
+    border-block-start: 0;
+    border-inline-start: 2px solid var(--muted);
+  }
+
+  .flow-fit-30 .flow-arrow-right .flow-arrow-line::after, .flow-fit-30 .flow-arrow-both .flow-arrow-line::after {
+    inset-block-start: auto;
+    inset-block-end: -2px;
+    inset-inline-end: auto;
+    inset-inline-start: -6px;
+    border: 5px solid transparent;
+    border-block-end: 0;
+    border-block-start: 8px solid var(--muted);
+  }
+
+  .flow-fit-30 .flow-arrow-left .flow-arrow-line::before, .flow-fit-30 .flow-arrow-both .flow-arrow-line::before {
+    inset-block-start: -2px;
+    inset-inline-start: -6px;
+    border: 5px solid transparent;
+    border-block-start: 0;
+    border-block-end: 8px solid var(--muted);
+  }
+}
+
+@container (max-width: 32rem) {
+  .flow-fit-32 .flow-row {
+    flex-direction: column;
+  }
+
+  .flow-fit-32 .flow-box {
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .flow-fit-32 .flow-arrow {
+    flex: 0 0 auto;
+    min-inline-size: 0;
+    max-inline-size: none;
+    flex-direction: row;
+    gap: 0.6rem;
+    padding-block: 0.1rem;
+  }
+
+  .flow-fit-32 .flow-arrow-line {
+    order: -1;
+    inline-size: 0;
+    block-size: 1.6rem;
+    margin: 0;
+    border-block-start: 0;
+    border-inline-start: 2px solid var(--muted);
+  }
+
+  .flow-fit-32 .flow-arrow-right .flow-arrow-line::after, .flow-fit-32 .flow-arrow-both .flow-arrow-line::after {
+    inset-block-start: auto;
+    inset-block-end: -2px;
+    inset-inline-end: auto;
+    inset-inline-start: -6px;
+    border: 5px solid transparent;
+    border-block-end: 0;
+    border-block-start: 8px solid var(--muted);
+  }
+
+  .flow-fit-32 .flow-arrow-left .flow-arrow-line::before, .flow-fit-32 .flow-arrow-both .flow-arrow-line::before {
+    inset-block-start: -2px;
+    inset-inline-start: -6px;
+    border: 5px solid transparent;
+    border-block-start: 0;
+    border-block-end: 8px solid var(--muted);
+  }
+}
+
+@container (max-width: 34rem) {
+  .flow-fit-34 .flow-row {
+    flex-direction: column;
+  }
+
+  .flow-fit-34 .flow-box {
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .flow-fit-34 .flow-arrow {
+    flex: 0 0 auto;
+    min-inline-size: 0;
+    max-inline-size: none;
+    flex-direction: row;
+    gap: 0.6rem;
+    padding-block: 0.1rem;
+  }
+
+  .flow-fit-34 .flow-arrow-line {
+    order: -1;
+    inline-size: 0;
+    block-size: 1.6rem;
+    margin: 0;
+    border-block-start: 0;
+    border-inline-start: 2px solid var(--muted);
+  }
+
+  .flow-fit-34 .flow-arrow-right .flow-arrow-line::after, .flow-fit-34 .flow-arrow-both .flow-arrow-line::after {
+    inset-block-start: auto;
+    inset-block-end: -2px;
+    inset-inline-end: auto;
+    inset-inline-start: -6px;
+    border: 5px solid transparent;
+    border-block-end: 0;
+    border-block-start: 8px solid var(--muted);
+  }
+
+  .flow-fit-34 .flow-arrow-left .flow-arrow-line::before, .flow-fit-34 .flow-arrow-both .flow-arrow-line::before {
+    inset-block-start: -2px;
+    inset-inline-start: -6px;
+    border: 5px solid transparent;
+    border-block-start: 0;
+    border-block-end: 8px solid var(--muted);
+  }
+}
+
+@container (max-width: 36rem) {
+  .flow-fit-36 .flow-row {
+    flex-direction: column;
+  }
+
+  .flow-fit-36 .flow-box {
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .flow-fit-36 .flow-arrow {
+    flex: 0 0 auto;
+    min-inline-size: 0;
+    max-inline-size: none;
+    flex-direction: row;
+    gap: 0.6rem;
+    padding-block: 0.1rem;
+  }
+
+  .flow-fit-36 .flow-arrow-line {
+    order: -1;
+    inline-size: 0;
+    block-size: 1.6rem;
+    margin: 0;
+    border-block-start: 0;
+    border-inline-start: 2px solid var(--muted);
+  }
+
+  .flow-fit-36 .flow-arrow-right .flow-arrow-line::after, .flow-fit-36 .flow-arrow-both .flow-arrow-line::after {
+    inset-block-start: auto;
+    inset-block-end: -2px;
+    inset-inline-end: auto;
+    inset-inline-start: -6px;
+    border: 5px solid transparent;
+    border-block-end: 0;
+    border-block-start: 8px solid var(--muted);
+  }
+
+  .flow-fit-36 .flow-arrow-left .flow-arrow-line::before, .flow-fit-36 .flow-arrow-both .flow-arrow-line::before {
+    inset-block-start: -2px;
+    inset-inline-start: -6px;
+    border: 5px solid transparent;
+    border-block-start: 0;
+    border-block-end: 8px solid var(--muted);
+  }
+}
+
+@container (max-width: 38rem) {
+  .flow-fit-38 .flow-row {
+    flex-direction: column;
+  }
+
+  .flow-fit-38 .flow-box {
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .flow-fit-38 .flow-arrow {
+    flex: 0 0 auto;
+    min-inline-size: 0;
+    max-inline-size: none;
+    flex-direction: row;
+    gap: 0.6rem;
+    padding-block: 0.1rem;
+  }
+
+  .flow-fit-38 .flow-arrow-line {
+    order: -1;
+    inline-size: 0;
+    block-size: 1.6rem;
+    margin: 0;
+    border-block-start: 0;
+    border-inline-start: 2px solid var(--muted);
+  }
+
+  .flow-fit-38 .flow-arrow-right .flow-arrow-line::after, .flow-fit-38 .flow-arrow-both .flow-arrow-line::after {
+    inset-block-start: auto;
+    inset-block-end: -2px;
+    inset-inline-end: auto;
+    inset-inline-start: -6px;
+    border: 5px solid transparent;
+    border-block-end: 0;
+    border-block-start: 8px solid var(--muted);
+  }
+
+  .flow-fit-38 .flow-arrow-left .flow-arrow-line::before, .flow-fit-38 .flow-arrow-both .flow-arrow-line::before {
+    inset-block-start: -2px;
+    inset-inline-start: -6px;
+    border: 5px solid transparent;
+    border-block-start: 0;
+    border-block-end: 8px solid var(--muted);
+  }
+}
+
+@container (max-width: 40rem) {
+  .flow-fit-40 .flow-row {
+    flex-direction: column;
+  }
+
+  .flow-fit-40 .flow-box {
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .flow-fit-40 .flow-arrow {
+    flex: 0 0 auto;
+    min-inline-size: 0;
+    max-inline-size: none;
+    flex-direction: row;
+    gap: 0.6rem;
+    padding-block: 0.1rem;
+  }
+
+  .flow-fit-40 .flow-arrow-line {
+    order: -1;
+    inline-size: 0;
+    block-size: 1.6rem;
+    margin: 0;
+    border-block-start: 0;
+    border-inline-start: 2px solid var(--muted);
+  }
+
+  .flow-fit-40 .flow-arrow-right .flow-arrow-line::after, .flow-fit-40 .flow-arrow-both .flow-arrow-line::after {
+    inset-block-start: auto;
+    inset-block-end: -2px;
+    inset-inline-end: auto;
+    inset-inline-start: -6px;
+    border: 5px solid transparent;
+    border-block-end: 0;
+    border-block-start: 8px solid var(--muted);
+  }
+
+  .flow-fit-40 .flow-arrow-left .flow-arrow-line::before, .flow-fit-40 .flow-arrow-both .flow-arrow-line::before {
+    inset-block-start: -2px;
+    inset-inline-start: -6px;
+    border: 5px solid transparent;
+    border-block-start: 0;
+    border-block-end: 8px solid var(--muted);
+  }
+}
+
+@container (max-width: 42rem) {
+  .flow-fit-42 .flow-row {
+    flex-direction: column;
+  }
+
+  .flow-fit-42 .flow-box {
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .flow-fit-42 .flow-arrow {
+    flex: 0 0 auto;
+    min-inline-size: 0;
+    max-inline-size: none;
+    flex-direction: row;
+    gap: 0.6rem;
+    padding-block: 0.1rem;
+  }
+
+  .flow-fit-42 .flow-arrow-line {
+    order: -1;
+    inline-size: 0;
+    block-size: 1.6rem;
+    margin: 0;
+    border-block-start: 0;
+    border-inline-start: 2px solid var(--muted);
+  }
+
+  .flow-fit-42 .flow-arrow-right .flow-arrow-line::after, .flow-fit-42 .flow-arrow-both .flow-arrow-line::after {
+    inset-block-start: auto;
+    inset-block-end: -2px;
+    inset-inline-end: auto;
+    inset-inline-start: -6px;
+    border: 5px solid transparent;
+    border-block-end: 0;
+    border-block-start: 8px solid var(--muted);
+  }
+
+  .flow-fit-42 .flow-arrow-left .flow-arrow-line::before, .flow-fit-42 .flow-arrow-both .flow-arrow-line::before {
+    inset-block-start: -2px;
+    inset-inline-start: -6px;
+    border: 5px solid transparent;
+    border-block-start: 0;
+    border-block-end: 8px solid var(--muted);
+  }
+}
+
+@container (max-width: 44rem) {
+  .flow-fit-44 .flow-row {
+    flex-direction: column;
+  }
+
+  .flow-fit-44 .flow-box {
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .flow-fit-44 .flow-arrow {
+    flex: 0 0 auto;
+    min-inline-size: 0;
+    max-inline-size: none;
+    flex-direction: row;
+    gap: 0.6rem;
+    padding-block: 0.1rem;
+  }
+
+  .flow-fit-44 .flow-arrow-line {
+    order: -1;
+    inline-size: 0;
+    block-size: 1.6rem;
+    margin: 0;
+    border-block-start: 0;
+    border-inline-start: 2px solid var(--muted);
+  }
+
+  .flow-fit-44 .flow-arrow-right .flow-arrow-line::after, .flow-fit-44 .flow-arrow-both .flow-arrow-line::after {
+    inset-block-start: auto;
+    inset-block-end: -2px;
+    inset-inline-end: auto;
+    inset-inline-start: -6px;
+    border: 5px solid transparent;
+    border-block-end: 0;
+    border-block-start: 8px solid var(--muted);
+  }
+
+  .flow-fit-44 .flow-arrow-left .flow-arrow-line::before, .flow-fit-44 .flow-arrow-both .flow-arrow-line::before {
+    inset-block-start: -2px;
+    inset-inline-start: -6px;
+    border: 5px solid transparent;
+    border-block-start: 0;
+    border-block-end: 8px solid var(--muted);
+  }
+}
+
+@container (max-width: 46rem) {
+  .flow-fit-46 .flow-row {
+    flex-direction: column;
+  }
+
+  .flow-fit-46 .flow-box {
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .flow-fit-46 .flow-arrow {
+    flex: 0 0 auto;
+    min-inline-size: 0;
+    max-inline-size: none;
+    flex-direction: row;
+    gap: 0.6rem;
+    padding-block: 0.1rem;
+  }
+
+  .flow-fit-46 .flow-arrow-line {
+    order: -1;
+    inline-size: 0;
+    block-size: 1.6rem;
+    margin: 0;
+    border-block-start: 0;
+    border-inline-start: 2px solid var(--muted);
+  }
+
+  .flow-fit-46 .flow-arrow-right .flow-arrow-line::after, .flow-fit-46 .flow-arrow-both .flow-arrow-line::after {
+    inset-block-start: auto;
+    inset-block-end: -2px;
+    inset-inline-end: auto;
+    inset-inline-start: -6px;
+    border: 5px solid transparent;
+    border-block-end: 0;
+    border-block-start: 8px solid var(--muted);
+  }
+
+  .flow-fit-46 .flow-arrow-left .flow-arrow-line::before, .flow-fit-46 .flow-arrow-both .flow-arrow-line::before {
+    inset-block-start: -2px;
+    inset-inline-start: -6px;
+    border: 5px solid transparent;
+    border-block-start: 0;
+    border-block-end: 8px solid var(--muted);
+  }
+}
+
+@container (max-width: 48rem) {
+  .flow-fit-48 .flow-row {
+    flex-direction: column;
+  }
+
+  .flow-fit-48 .flow-box {
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .flow-fit-48 .flow-arrow {
+    flex: 0 0 auto;
+    min-inline-size: 0;
+    max-inline-size: none;
+    flex-direction: row;
+    gap: 0.6rem;
+    padding-block: 0.1rem;
+  }
+
+  .flow-fit-48 .flow-arrow-line {
+    order: -1;
+    inline-size: 0;
+    block-size: 1.6rem;
+    margin: 0;
+    border-block-start: 0;
+    border-inline-start: 2px solid var(--muted);
+  }
+
+  .flow-fit-48 .flow-arrow-right .flow-arrow-line::after, .flow-fit-48 .flow-arrow-both .flow-arrow-line::after {
+    inset-block-start: auto;
+    inset-block-end: -2px;
+    inset-inline-end: auto;
+    inset-inline-start: -6px;
+    border: 5px solid transparent;
+    border-block-end: 0;
+    border-block-start: 8px solid var(--muted);
+  }
+
+  .flow-fit-48 .flow-arrow-left .flow-arrow-line::before, .flow-fit-48 .flow-arrow-both .flow-arrow-line::before {
+    inset-block-start: -2px;
+    inset-inline-start: -6px;
+    border: 5px solid transparent;
+    border-block-start: 0;
+    border-block-end: 8px solid var(--muted);
+  }
+}
+
+/* A whole program, with its file name. */
+.code-file {
+  margin: 0 0 1rem;
+}
+
+.code-file figcaption {
+  padding: 0.3rem 0.9rem;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-block-end: 0;
+  border-start-start-radius: var(--radius-sm);
+  border-start-end-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.code-file pre,
+.ex-body .code-file pre {
+  /* Programs keep their shape and scroll, rather than wrap; a slightly
+     smaller font fits a 60-column line in the lesson column. */
+  white-space: pre;
+  font-size: 0.78rem;
+  overflow-wrap: normal;
+  margin: 0;
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+}
+
+/* A terminal session: commands stand out, output is quieter. */
+.console-prompt {
+  color: var(--muted);
+  user-select: none;
+}
+
+.console-command {
+  font-weight: 650;
+}
+
+.console-output {
+  color: var(--muted);
+}
+
+/* Click-to-run on a command line (Example and Exercise steps). */
+.console-run {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-inline-start: 0.6rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--link);
+  font: 600 0.72rem/1.5 var(--font-sans);
+  vertical-align: 0.1em;
+  cursor: pointer;
+  user-select: none;
+}
+
+.console-run:hover {
+  border-color: var(--primary);
+}
+
+.console-run:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+}

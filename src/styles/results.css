@@ -1,0 +1,311 @@
+/* ---- results ---- */
+
+.results {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1rem 1.2rem;
+}
+
+.results-title {
+  font-size: 1.1rem;
+  margin-block-end: 0.6rem;
+}
+
+.status-line {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--radius-sm);
+  font-weight: 600;
+}
+
+.status-line-ok {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.status-line-fail {
+  background: var(--fail-bg);
+  color: var(--fail);
+}
+
+.status-line-error {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.results .button-next {
+  margin-block: 0.75rem 0;
+}
+
+.panel-section {
+  margin-block-start: 1.25rem;
+}
+
+.panel-section h3 {
+  font-size: 1rem;
+}
+
+.test-list,
+.diag-list,
+.finding-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.test {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.5rem 0.75rem;
+}
+
+.test-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.55rem;
+}
+
+.test-icon {
+  display: inline-flex;
+  align-self: center;
+}
+
+.test-pass .test-icon {
+  color: var(--ok);
+}
+
+.test-fail .test-icon,
+.test-crash .test-icon,
+.test-timeout .test-icon {
+  color: var(--fail);
+}
+
+.test-not-run .test-icon {
+  color: var(--muted);
+}
+
+.test-desc {
+  flex: 1;
+  font-size: 0.95rem;
+}
+
+.test-status-label {
+  font-size: 0.8rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.test-fail,
+.test-crash,
+.test-timeout {
+  border-color: var(--fail);
+  border-inline-start-width: 4px;
+}
+
+.test-pass.test-warned {
+  border-inline-start: 4px solid var(--warn);
+}
+
+.test-body {
+  margin-block-start: 0.4rem;
+  padding-inline-start: 1.6rem;
+}
+
+.test-body p {
+  margin-block: 0.2rem;
+}
+
+.failure-text {
+  font-weight: 500;
+}
+
+.test-link code {
+  text-decoration: none;
+}
+
+.link-button code {
+  color: inherit;
+}
+
+.test-output summary,
+.run-stderr summary,
+.internal-error summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.test-output pre,
+.run-stderr pre {
+  margin-block: 0.4rem 0;
+  max-block-size: 14rem;
+}
+
+.diag,
+.finding {
+  border: 1px solid var(--border);
+  border-inline-start: 4px solid var(--fail);
+  border-radius: var(--radius-sm);
+  padding: 0.55rem 0.8rem;
+}
+
+.diag-warning,
+.finding-warning {
+  border-inline-start-color: var(--warn);
+}
+
+.finding-info {
+  border-inline-start-color: var(--info);
+}
+
+.diag-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.3rem 0.7rem;
+  margin-block-end: 0.35rem;
+}
+
+.diag-severity {
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+
+.diag-error .diag-severity {
+  color: var(--fail);
+}
+
+.diag-warning .diag-severity,
+.finding-warning .diag-severity {
+  color: var(--warn);
+}
+
+.finding-info .diag-severity {
+  color: var(--info);
+}
+
+.diag-loc {
+  font-family: var(--font-mono);
+  font-size: 0.88rem;
+}
+
+.rule-id {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--muted);
+  margin-inline-start: auto;
+}
+
+.diag-message {
+  white-space: pre-wrap;
+  word-break: break-word;
+  margin-block: 0 0.5rem;
+  padding: 0.45rem 0.65rem;
+  font-size: 0.86rem;
+}
+
+.diag-source {
+  color: var(--muted);
+}
+
+.hint {
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+  padding: 0.55rem 0.8rem;
+}
+
+.hint p {
+  margin-block: 0.15rem;
+}
+
+.hint-title {
+  font-weight: 700;
+}
+
+.hint-strong {
+  background: var(--warn-bg);
+}
+
+.term-en {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.running-note {
+  display: flex;
+  align-items: center;
+}
+
+.values {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.2rem 0.75rem;
+  margin: 0.4rem 0;
+  font-size: 0.9rem;
+}
+
+.value-row {
+  display: contents;
+}
+
+.values dt {
+  color: var(--muted);
+}
+
+.values dd {
+  margin: 0;
+  min-inline-size: 0;
+}
+
+.values code.value {
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.test-warning {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  color: var(--warn);
+  font-size: 0.9rem;
+}
+
+.test-warning .icon {
+  align-self: center;
+}
+
+.test-warning code {
+  color: var(--fg);
+}
+
+.raw-output summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.raw-output pre {
+  margin-block: 0.4rem 0;
+  max-block-size: 18rem;
+  font-size: 0.8rem;
+}
+
+.link-button.diag-loc,
+.link-button code {
+  text-underline-offset: 0.3em;
+}
+
+.hint-again summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.hint-again[open] summary {
+  margin-block-end: 0.3rem;
+}

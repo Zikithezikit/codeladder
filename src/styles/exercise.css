@@ -1,0 +1,445 @@
+/* ---- exercise page: the header, the step bar and three steps (Learn:
+   the lesson alone; Example: lesson and terminal; Exercise: lesson and
+   editor, results and terminal), stacked on narrow screens ---- */
+
+.ex-header {
+  margin-block-end: 1rem;
+}
+
+.ex-hook {
+  max-inline-size: 52rem;
+}
+
+.ex-hook p {
+  margin-block: 0;
+}
+
+.step-bar ol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 1.25rem;
+  padding: 0;
+  list-style: none;
+}
+
+.step-bar li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.step-bar li + li::before {
+  content: "";
+  inline-size: 2rem;
+  border-block-start: 2px solid var(--border);
+}
+
+.step-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.3rem 0.85rem 0.3rem 0.35rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--fg);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.step-link:hover {
+  border-color: var(--primary);
+}
+
+.step-link[aria-current="step"] {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-fg);
+}
+
+.step-number {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  font-size: 0.8rem;
+}
+
+.step-next {
+  margin-block: 1.75rem 0;
+}
+
+/* Phones: the three steps fit on one line without the connectors. */
+@media (max-width: 480px) {
+  .step-bar ol {
+    gap: 0.4rem;
+  }
+
+  .step-bar li + li::before {
+    display: none;
+  }
+}
+
+.ex-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.ex-layout > * {
+  min-inline-size: 0;
+}
+
+.ex-layout > [hidden],
+.ex-step[hidden] {
+  display: none;
+}
+
+/* Learn: one reading column. */
+.ex-layout[data-step="learn"] {
+  max-inline-size: 52rem;
+}
+
+.ex-body pre {
+  max-inline-size: 100%;
+  /* Function signatures in the instructions wrap rather than scroll. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 960px) {
+  .ex-layout[data-step="example"],
+  .ex-layout[data-step="exercise"] {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  }
+
+  /* Exercise: the lesson scrolls on its own beside the editor. */
+  .ex-layout[data-step="exercise"] .ex-lesson {
+    position: sticky;
+    inset-block-start: 1rem;
+    max-block-size: calc(100vh - 2rem);
+    overflow-y: auto;
+  }
+
+  /* Example: the terminal stays in view while the demo is read. */
+  .ex-side {
+    position: sticky;
+    inset-block-start: 1rem;
+  }
+}
+
+.ex-side .shell {
+  margin-block: 0;
+}
+
+.ex-side .shell-screen {
+  block-size: clamp(20rem, 60vh, 34rem);
+}
+
+.ex-lesson {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1.25rem 1.4rem;
+}
+
+.breadcrumb {
+  font-size: 0.9rem;
+  color: var(--muted);
+  margin-block-end: 0.5rem;
+}
+
+.ex-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.75rem;
+  margin-block-end: 0.5rem;
+}
+
+.ex-title-en {
+  font-size: 1rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.ex-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+  margin-block-end: 1rem;
+  padding-block-end: 1rem;
+  border-block-end: 1px solid var(--border);
+}
+
+.ex-workspace {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.tab-name {
+  font-family: var(--font-mono);
+  font-size: 0.88rem;
+}
+
+.tab {
+  font: inherit;
+  font-size: 0.92rem;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  padding: 0.45rem 0.9rem;
+  border: 1px solid var(--border);
+  border-block-end: none;
+  border-start-start-radius: var(--radius-sm);
+  border-start-end-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.tab[aria-selected="true"] {
+  background: var(--code-bg);
+  color: var(--fg);
+  font-weight: 600;
+  box-shadow: inset 0 3px 0 var(--rail);
+}
+
+.tab-note {
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.editor-area {
+  border: 1px solid var(--border);
+  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+  overflow: hidden;
+  background: var(--code-bg);
+}
+
+.editor-host .cm-editor {
+  block-size: clamp(18rem, 52vh, 38rem);
+}
+
+.editor-host .cm-editor.cm-focused {
+  outline: none;
+}
+
+.editor-area:focus-within {
+  outline: 3px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.editor-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 1.1rem;
+  padding-block: 0.55rem 0;
+}
+
+.editor-settings label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  cursor: pointer;
+}
+
+.assist-status:empty {
+  display: none;
+}
+
+/* Vim's mode line and command line. */
+.editor-host .cm-vim-panel {
+  padding: 0.1rem 0.5rem;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  background: var(--code-gutter-bg);
+  color: var(--code-fg);
+  border-top: 1px solid var(--border);
+}
+
+.editor-host .cm-vim-panel input {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: none;
+  outline: none;
+}
+
+/* Language server tooltips: documentation, signatures, completion details. */
+.cm-tooltip .cm-lsp-documentation,
+.cm-tooltip.cm-lsp-signature-tooltip {
+  max-inline-size: min(36rem, 90vw);
+  max-block-size: 18rem;
+  overflow: auto;
+  padding: 0.35rem 0.6rem;
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.cm-tooltip .cm-lsp-documentation p {
+  margin-block: 0.3rem;
+}
+
+.cm-tooltip .cm-lsp-documentation pre,
+.cm-tooltip .cm-lsp-documentation code {
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  white-space: pre-wrap;
+}
+
+.cm-tooltip .cm-lsp-documentation hr {
+  border: none;
+  border-top: 1px solid var(--border);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 0.75rem;
+  padding-block: 0.8rem;
+}
+
+.compiler-status {
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.compiler-error {
+  color: var(--fail);
+}
+
+.next-slot:empty {
+  display: none;
+}
+
+.next-slot {
+  margin-inline-start: auto;
+}
+
+.editor-note {
+  margin-block: 0.75rem 0;
+}
+
+.make-test-note {
+  margin-block: 0 0.5rem;
+}
+
+.editor-note kbd {
+  font-size: 0.8rem;
+  padding: 0 0.3rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+}
+
+/* ---- VM chip and work locally ---- */
+
+.vm-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.86rem;
+  padding: 0.3rem 0.75rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.vm-chip-dot {
+  inline-size: 0.55rem;
+  block-size: 0.55rem;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.vm-chip[data-state="loading"] .vm-chip-dot,
+.vm-chip[data-state="booting"] .vm-chip-dot,
+.vm-chip[data-state="busy"] .vm-chip-dot {
+  background: var(--warn);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+.vm-chip[data-state="ready"] {
+  color: var(--ok);
+}
+
+.vm-chip[data-state="ready"] .vm-chip-dot {
+  background: var(--ok);
+}
+
+.vm-chip[data-state="crashed"],
+.vm-chip[data-state="unavailable"] {
+  color: var(--fail);
+}
+
+.vm-chip[data-state="crashed"] .vm-chip-dot,
+.vm-chip[data-state="unavailable"] .vm-chip-dot {
+  background: var(--fail);
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.work-locally {
+  margin-block-start: 1.5rem;
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.work-locally h2 {
+  font-size: 1.05rem;
+  margin-block-end: 0.4rem;
+}
+
+.work-locally p {
+  margin-block: 0.4rem;
+}
+
+.work-locally a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+@media (max-width: 720px) {
+  .toolbar .vm-chip {
+    order: 10;
+    flex-basis: 100%;
+  }
+
+  .ex-lesson {
+    padding: 1rem;
+  }
+}
+
+@media (forced-colors: active) {
+  .step-link[aria-current="step"] {
+    background: Highlight;
+    color: HighlightText;
+  }
+}
