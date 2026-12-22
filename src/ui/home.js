@@ -1,8 +1,10 @@
-// Home: the lessons in order, each one row across both sides: on your
-// side its number, title and state; on Linux's side the calls it uses.
+// Home: a hero with a real shell on Linux's side, then the lessons in
+// order, each one row across both sides: on your side its number, title and
+// state; on Linux's side the calls it uses.
 import { loadIndex, orderedExercises } from './data.js';
 import { h, icon } from './dom.js';
-import { SAMPLE_LESSON, SAMPLE_SESSION, doneText, fitCalls, lessonState, mainAction } from './lessons.js';
+import { createHomeShell } from './home-shell.js';
+import { doneText, fitCalls, lessonState, mainAction } from './lessons.js';
 
 const MORE = 'and more';
 
@@ -28,28 +30,6 @@ function lessonRow(meta, number, status, current) {
       // Filled by fitAllCalls with the calls that fit.
       h('span', { class: 'calls', 'aria-hidden': 'true', dataset: { calls: calls.join(' ') } })),
   ));
-}
-
-function sampleSession(index) {
-  const number = orderedExercises(index).findIndex((e) => e.slug === SAMPLE_LESSON) + 1;
-  const lesson = index.bySlug[SAMPLE_LESSON];
-  return h(
-    'figure',
-    { class: 'kernel home-linux hero-session' },
-    h('figcaption', null,
-      'Linux runs in this tab.',
-      lesson ? ` From lesson ${number}, ${lesson.title}:` : null),
-    h('pre', null, SAMPLE_SESSION.map((line) => ('command' in line
-      ? h('span', { class: 'session-line' },
-        h('span', { class: 'session-prompt', 'aria-hidden': 'true' }, '$ '),
-        h('span', { class: 'visually-hidden' }, 'Command: '),
-        line.command)
-      : h('span', { class: 'session-line session-output' },
-        h('span', { class: 'visually-hidden' }, 'Output: '),
-        line.output))),
-    h('span', { class: 'session-line', 'aria-hidden': 'true' },
-      h('span', { class: 'session-prompt' }, '$ '), h('span', { class: 'session-cursor' }))),
-  );
 }
 
 function progressTools(ctx) {
@@ -143,12 +123,19 @@ function callsFitter(content) {
   };
 }
 
+/** Returns {name, leaveQuestion(), dispose()}, as the exercise page does. */
 export async function renderHome(root, ctx) {
   const index = await loadIndex();
   const { progress } = ctx;
   document.title = 'CodeLadder: the Linux system-call API in C';
 
-  const content = h('div', { class: 'home-content' });
+  // The terminal is built once: only what progress changes is drawn again.
+  const you = h('div', { class: 'home-you hero-you' });
+  const units = h('div', { class: 'units' });
+  const shell = createHomeShell(index, ctx.vm);
+  const content = h('div', { class: 'home-content' },
+    h('section', { class: 'sides home-hero', 'aria-labelledby': 'home-title' }, you, shell.el),
+    units);
   const fitAllCalls = callsFitter(content);
 
   const render = () => {
@@ -158,7 +145,7 @@ export async function renderHome(root, ctx) {
     const action = mainAction(all, statusOf);
 
     let counter = 0;
-    const units = index.units
+    const sections = index.units
       .filter((u) => u.exercises.length > 0)
       .map((unit) => {
         const sum = progress.summary(unit.exercises.map((e) => e.slug));
@@ -179,30 +166,27 @@ export async function renderHome(root, ctx) {
         );
       });
 
-    const hero = h(
-      'section',
-      { class: 'sides home-hero', 'aria-labelledby': 'home-title' },
-      h('div', { class: 'home-you hero-you' },
-        h('h1', { id: 'home-title', class: 'hero-title', tabindex: '-1', dataset: { focusKey: 'title' } }, 'You write the C. A real Linux kernel answers.'),
-        h('p', { class: 'hero-lead' },
-          'Short lessons in C on the calls every Linux program makes, from files and processes ',
-          'to pipes, signals, threads and sockets, with nothing to install and no account.'),
-        h('div', { class: 'hero-action' },
-          action.slug
-            ? h('a', { class: 'button button-primary', href: `#/ex/${action.slug}`, dataset: { focusKey: 'main' } }, action.text)
-            : h('p', { class: ['hero-status', action.kind === 'done' && 'hero-done'] }, action.text),
-          action.kind === 'start' || action.kind === 'continue'
-            ? h('p', { class: 'hero-count' }, doneText(total.passed, total.total))
-            : null),
-        h('p', { class: 'hero-note' },
-          'Prefer your own editor and compiler? Every lesson downloads with one command: ',
-          h('a', { href: '#/local' }, 'work locally'), '.')),
-      sampleSession(index),
-    );
+    const hero = [
+      h('h1', { id: 'home-title', class: 'hero-title', tabindex: '-1', dataset: { focusKey: 'title' } }, 'You write the C. A real Linux kernel answers.'),
+      h('p', { class: 'hero-lead' },
+        'Short lessons in C on the calls every Linux program makes, from files and processes ',
+        'to pipes, signals, threads and sockets, with nothing to install and no account.'),
+      h('div', { class: 'hero-action' },
+        action.slug
+          ? h('a', { class: 'button button-primary', href: `#/ex/${action.slug}`, dataset: { focusKey: 'main' } }, action.text)
+          : h('p', { class: ['hero-status', action.kind === 'done' && 'hero-done'] }, action.text),
+        action.kind === 'start' || action.kind === 'continue'
+          ? h('p', { class: 'hero-count' }, doneText(total.passed, total.total))
+          : null),
+      h('p', { class: 'hero-note' },
+        'Prefer your own editor and compiler? Every lesson downloads with one command: ',
+        h('a', { href: '#/local' }, 'work locally'), '.'),
+    ];
 
     // A re-render keeps keyboard focus on the same row or button.
     const focused = content.contains(document.activeElement) ? document.activeElement.dataset.focusKey : undefined;
-    content.replaceChildren(hero, h('div', { class: 'units' }, units));
+    you.replaceChildren(...hero);
+    units.replaceChildren(...sections);
     if (focused) {
       // The main button is gone once every lesson is done: the heading then.
       const again = content.querySelector(`[data-focus-key="${CSS.escape(focused)}"]`) ?? content.querySelector('h1');
@@ -237,9 +221,14 @@ export async function renderHome(root, ctx) {
     shown = now;
     render();
   });
-  return () => {
-    unsubscribe();
-    resize.disconnect();
-    cancelAnimationFrame(frame);
+  return {
+    name: 'home',
+    leaveQuestion: shell.leaveQuestion,
+    dispose() {
+      unsubscribe();
+      resize.disconnect();
+      cancelAnimationFrame(frame);
+      shell.dispose();
+    },
   };
 }

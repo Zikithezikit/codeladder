@@ -111,7 +111,8 @@ Two columns, 1.25 to 1, with the boundary running the full height.
 - Hero: "You write the C. A real Linux kernel answers.", one sentence, the
   one main button ("Start with lesson 1: Write a Message", "Continue lesson
   3: Copy a File", or a finished message), "2 of 30 done", and the link to
-  working locally. Opposite: a short sample session.
+  working locally. Opposite: a short sample session
+  (later a real shell: docs/ARCHITECTURE.md, "Home's shell").
 - Each unit: title and summary on your side, "2 of 6 done" on Linux's side.
 - Each lesson is one row and one link across both sides: number, title,
   difficulty or state in words | the calls it uses. A done row has a yellow

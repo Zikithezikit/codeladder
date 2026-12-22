@@ -12,7 +12,8 @@
 // prepare() (optional, async) runs before every new shell once Linux is
 // ready, so the folder can be written first. The page says what a restart
 // of Linux lost (its folder is written again), and calls vmCtrl.markUsed()
-// when the learner changes a file in the guest.
+// when the learner changes a file in the guest. note is the line under the
+// header (null: none) and restartConfirm what the restart dialog says.
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
 
@@ -33,6 +34,7 @@ import {
   noteLines,
   shellStatusText,
   showsShellOutput,
+  wrapWords,
 } from './shell-text.js';
 import {
   FONT_WAIT_MS, TERMINAL_FONT_SIZE, TERMINAL_LINE_HEIGHT, fontStack, settleWithin, terminalTheme,
@@ -46,7 +48,9 @@ const RESIZE_EVERY_MS = 100;
 
 let nextId = 1;
 
-export function createShellPanel(vmCtrl, { dir, onUsed = () => {}, prepare = async () => {} }) {
+export function createShellPanel(vmCtrl, {
+  dir, onUsed = () => {}, prepare = async () => {}, note = HEADER_NOTE, restartConfirm = RESTART_CONFIRM,
+}) {
   // closed: no shell (not started yet, or Linux is restarting)
   // opening: TOPEN sent; open: the shell runs; ended: waits for Enter
   let shell = 'closed';
@@ -54,7 +58,7 @@ export function createShellPanel(vmCtrl, { dir, onUsed = () => {}, prepare = asy
   let fg = { busy: false, name: '' };
   let disposed = false;
   let used = false; // onUsed fired for this panel
-  const deferredNotes = [];  // notes held while a program owns the screen
+  const deferredNotes = [];  // notes held back (see noteMustWait)
   const queuedCommands = []; // typeCommand before the shell runs
   const waiters = new Set(); // cancel functions of whenReady()
 
@@ -74,7 +78,7 @@ export function createShellPanel(vmCtrl, { dir, onUsed = () => {}, prepare = asy
     'aria-describedby': `shell-restart-desc-${id}`,
   },
     h('h2', { id: `shell-restart-${id}` }, RESTART_TITLE),
-    h('p', { id: `shell-restart-desc-${id}` }, RESTART_CONFIRM),
+    h('p', { id: `shell-restart-desc-${id}` }, restartConfirm),
     h('div', { class: 'shell-dialog-buttons' }, cancelButton, confirmButton));
   // The terminal is Linux's side wherever it stands.
   const el = h('section', { class: 'shell kernel', 'aria-label': 'Linux terminal' },
@@ -82,7 +86,7 @@ export function createShellPanel(vmCtrl, { dir, onUsed = () => {}, prepare = asy
       h('h2', { class: 'shell-title' }, 'Terminal'),
       status,
       restartButton),
-    h('p', { class: 'shell-note muted small' }, HEADER_NOTE),
+    note && h('p', { class: 'shell-note muted small' }, note),
     screen,
     pauseLine,
     keysNote,
@@ -136,9 +140,14 @@ export function createShellPanel(vmCtrl, { dir, onUsed = () => {}, prepare = asy
     if (!term.element) {
       applyTheme();
       term.open(screen);
+      // xterm.js draws no cursor before the terminal was in focus once, but
+      // it is what says "type here". Leaving the alternate screen, which it
+      // is not on, makes it draw one (an outline, until then).
+      term.write('\x1b[?47l');
       term.textarea?.setAttribute('aria-describedby', keysNote.id);
     }
     fit.fit();
+    flushDeferred();
   };
   const resizeObserver = new ResizeObserver(fitToScreen);
   resizeObserver.observe(screen);
@@ -199,13 +208,15 @@ export function createShellPanel(vmCtrl, { dir, onUsed = () => {}, prepare = asy
     });
   };
 
+  // Until the terminal is on the page its width is not known, and a
+  // program such as vi owns the screen while it runs.
+  const noteMustWait = () => !term.element || (shell === 'open' && fg.busy);
+  const writeNote = (text) => aboveThePrompt(noteLines(wrapWords(text, term.cols)));
+
   function printNote(text) {
-    if (shell === 'open' && fg.busy) {
-      // Each :w in vi may bring the same note: show it once.
-      if (!deferredNotes.includes(text)) deferredNotes.push(text);
-    } else {
-      aboveThePrompt(noteLines(text));
-    }
+    if (!noteMustWait()) writeNote(text);
+    // Each :w in vi may bring the same note: show it once.
+    else if (!deferredNotes.includes(text)) deferredNotes.push(text);
   }
 
   function printTranscript(text) {
@@ -215,8 +226,7 @@ export function createShellPanel(vmCtrl, { dir, onUsed = () => {}, prepare = asy
   }
 
   const flushDeferred = () => {
-    if (!deferredNotes.length || (shell === 'open' && fg.busy)) return;
-    aboveThePrompt(noteLines(deferredNotes.splice(0).join('\n')));
+    if (deferredNotes.length && !noteMustWait()) writeNote(deferredNotes.splice(0).join('\n'));
   };
 
   function isIdle() {
@@ -296,8 +306,9 @@ export function createShellPanel(vmCtrl, { dir, onUsed = () => {}, prepare = asy
     return opening;
   }
 
-  function typeCommand(cmd) {
-    markUsed();
+  /** Type cmd at the prompt and run it. markUsed: false for commands that make nothing worth keeping. */
+  function typeCommand(cmd, { markUsed: uses = true } = {}) {
+    if (uses) markUsed();
     if (shell === 'open') {
       vm()?.shellInput(commandKeys(cmd));
     } else {
@@ -318,7 +329,7 @@ export function createShellPanel(vmCtrl, { dir, onUsed = () => {}, prepare = asy
   });
   const confirmRestart = () => new Promise((resolve) => {
     if (typeof dialog.showModal !== 'function') {
-      resolve(window.confirm(`${RESTART_TITLE} ${RESTART_CONFIRM}`));
+      resolve(window.confirm(`${RESTART_TITLE} ${restartConfirm}`));
       return;
     }
     answer = resolve;

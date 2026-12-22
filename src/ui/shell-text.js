@@ -12,9 +12,15 @@ export const RESTART_CONFIRM = 'Running programs stop and files made in the term
 /** After a reboot, once the exercise folder is written again (src/ui/exercise.js). */
 export const RESTARTED_NOTE = 'Linux was restarted: programs stopped and files made in the terminal are gone. '
   + 'Your solution was written back.';
-/** When the exercise folder could not be written (src/ui/sync.js, folderPreparer). */
-export const FOLDER_FAILED_NOTE = 'The exercise files could not be written into Linux; '
+/** When a page's files could not be written (src/ui/sync.js, src/ui/home-shell.js). */
+export const FOLDER_FAILED_NOTE = 'The files for this page could not be written into Linux; '
   + 'they are written again when the next shell starts.';
+
+/** The same three on the home page, whose terminal has no solution behind it. */
+export const HOME_GREETING = 'Nothing you do here can hurt your computer, so poke around. '
+  + 'Files you make are gone when you close or reload the tab.';
+export const HOME_RESTART_CONFIRM = 'Running programs stop and files made in the terminal are deleted.';
+export const HOME_RESTARTED_NOTE = 'Linux was restarted: programs stopped and files made in the terminal are gone.';
 export const SHELL_ENDED = '[shell ended: press Enter for a new one]';
 /** Linux did not answer the request for a shell (src/vm/client.js, openShell). */
 export const SHELL_NO_ANSWER = '[the shell did not start: press Enter to try again]';
@@ -108,6 +114,19 @@ export function noteLines(text) {
     .join('');
 }
 
+/** Text broken between words into lines of at most `cols` characters; a longer word stays whole. */
+export function wrapWords(text, cols) {
+  return String(text).split('\n').flatMap((line) => {
+    const lines = [];
+    for (const word of line.split(' ')) {
+      const last = lines.length - 1;
+      if (last >= 0 && lines[last].length + 1 + word.length <= cols) lines[last] += ` ${word}`;
+      else lines.push(word);
+    }
+    return lines;
+  }).join('\n');
+}
+
 /**
  * fn(...args) at most once every `ms`, always with the last arguments, and
  * never sooner than `ms` after the first call: a drag of the boundary
@@ -136,16 +155,25 @@ const MODIFIERS = new Set(['Shift', 'Control', 'Alt', 'Meta']);
 /**
  * xterm.js key handler (term.attachCustomKeyEventHandler) that keeps the
  * terminal from trapping the keyboard: a Tab or Shift+Tab right after Esc is
- * left to the browser, which moves focus. Esc itself goes to the shell only
+ * left to the browser, which moves focus. So is one right after the Tab that
+ * brought focus here (its keyup comes without its keydown): tabbing through
+ * the page passes a terminal nobody typed in. Esc itself goes to the shell only
  * when escapeToShell() says so: a program like vi needs it, but busybox's
  * prompt reads a lone ESC as the start of a key sequence and throws away the
  * next burst of input. Returns false for the events xterm.js must not handle.
  */
 export function createFocusEscape(escapeToShell = () => true) {
+  const plainTab = (event) => event.key === 'Tab' && !event.ctrlKey && !event.altKey && !event.metaKey;
   let armed = false;
+  let tabDown = false; // a Tab the shell got, not released yet
   return (event) => {
+    if (event.type === 'keyup' && plainTab(event)) {
+      if (!tabDown) armed = true;
+      tabDown = false;
+    }
     if (event.type !== 'keydown' || MODIFIERS.has(event.key)) return true;
-    const leave = armed && event.key === 'Tab' && !event.ctrlKey && !event.altKey && !event.metaKey;
+    const leave = armed && plainTab(event);
+    tabDown = event.key === 'Tab' && !leave;
     armed = event.key === 'Escape';
     if (armed) return escapeToShell();
     return !leave;

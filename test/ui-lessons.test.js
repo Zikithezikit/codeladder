@@ -3,7 +3,9 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { SAMPLE_LESSON, SAMPLE_SESSION, difficultyLabel, doneText, fitCalls, lessonState, mainAction } from '../src/ui/lessons.js';
+import {
+  SAMPLE_COMMANDS, SAMPLE_FILE, SAMPLE_LESSON, difficultyLabel, doneText, fitCalls, lessonState, mainAction,
+} from '../src/ui/lessons.js';
 
 const LESSONS = [
   { slug: 'write-message', title: 'Write a Message' },
@@ -138,27 +140,18 @@ describe('calls that fit', () => {
   });
 });
 
-describe('the sample session', () => {
-  // [[command, ...its output lines], ...]
-  const runs = (lines) => {
-    const out = [];
-    for (const line of lines) {
-      if (line.startsWith('$ ')) out.push([line]);
-      else if (out.length) out.at(-1).push(line);
-    }
-    return out.map((run) => run.join('\n'));
-  };
-
-  test("each command and its whole output are copied from the lesson's README, in order", async () => {
+describe('the commands to try on the home page', () => {
+  test("they are the sample lesson's own, in the order its README runs them", async () => {
     const { readFile } = await import('node:fs/promises');
     const readme = await readFile(new URL(`../exercises/${SAMPLE_LESSON}/README.md`, import.meta.url), 'utf8');
-    const blocks = [...readme.matchAll(/```console\n([\s\S]*?)```/g)].map((m) => runs(m[1].trimEnd().split('\n')));
-    const wanted = runs(SAMPLE_SESSION.map((l) => ('command' in l ? `$ ${l.command}` : l.output)));
+    const blocks = [...readme.matchAll(/```console\n([\s\S]*?)```/g)]
+      .map((m) => m[1].split('\n').filter((line) => line.startsWith('$ ')).map((line) => line.slice(2)));
     const found = blocks.some((block) => {
       let at = 0;
-      for (const run of block) if (run === wanted[at]) at += 1;
-      return at === wanted.length;
+      for (const command of block) if (command === SAMPLE_COMMANDS[at]) at += 1;
+      return at === SAMPLE_COMMANDS.length;
     });
-    assert.ok(found, `no console block in ${SAMPLE_LESSON}/README.md has these runs in order`);
+    assert.ok(found, `no console block in ${SAMPLE_LESSON}/README.md has these commands in order`);
+    assert.match(readme, new RegExp(`^\`\`\`c ${SAMPLE_FILE.replaceAll('.', '\\.')}$`, 'm'), 'the program is one of its demos');
   });
 });

@@ -20,10 +20,11 @@ const main = document.getElementById('main');
 const headerSlot = document.getElementById('header-slot');
 let cleanup = null;
 let renderToken = 0;
-// The exercise page shown ({slug, showStep, leaveQuestion}), and the hash
-// and history entry it is shown at: a step change keeps the page, leaving
-// it may ask first, and cancelling returns to that entry (src/ui/router.js).
-let exercisePage = null;
+// The page shown, if it has a terminal (home, or an exercise with its
+// showStep: {name, slug, leaveQuestion}), and the hash and history entry it
+// is shown at: a step change keeps the page, leaving it may ask first, and
+// cancelling returns to that entry (src/ui/router.js).
+let shownPage = null;
 let shownHash = location.hash;
 
 const INDEX_KEY = 'codeladderIndex';
@@ -56,7 +57,7 @@ function nameStep(r) {
 
 async function route() {
   const token = ++renderToken;
-  exercisePage = null;
+  shownPage = null;
   if (cleanup) {
     try {
       cleanup();
@@ -83,7 +84,7 @@ async function route() {
     else if (r.name === 'about') result = renderAbout(view, ctx);
     else if (r.name === 'local') result = await renderLocal(view, ctx);
     else result = renderNotFound(view);
-    // Pages return a cleanup function; the exercise page returns itself.
+    // The pages with a terminal return themselves.
     const page = result && typeof result === 'object' ? result : null;
     const dispose = page ? page.dispose : result;
     if (token !== renderToken) {
@@ -91,7 +92,7 @@ async function route() {
       if (typeof dispose === 'function') dispose();
       return;
     }
-    exercisePage = page;
+    shownPage = page;
     if (typeof dispose === 'function') cleanup = dispose;
   } catch (err) {
     console.error(err);
@@ -104,15 +105,17 @@ async function route() {
   }
   // Move focus to the new content for keyboard and screen reader users,
   // except on the first load.
-  if (route.loaded) {
-    const heading = main.querySelector('h1');
-    if (heading) {
-      heading.setAttribute('tabindex', '-1');
-      heading.focus({ preventScroll: true });
-    }
-    window.scrollTo(0, 0);
-  }
+  if (route.loaded) focusTitle();
   route.loaded = true;
+}
+
+function focusTitle() {
+  const heading = main.querySelector('h1');
+  if (heading) {
+    heading.setAttribute('tabindex', '-1');
+    heading.focus({ preventScroll: true });
+  }
+  window.scrollTo(0, 0);
 }
 
 /** Move focus to an element on the current page (skip link, README anchors). */
@@ -148,11 +151,11 @@ window.addEventListener('hashchange', () => {
     index,
     shownHash,
     shownIndex,
-    page: exercisePage,
-    // Leaving the exercise ends its shell: a program still running there
+    page: shownPage,
+    // Leaving the page ends its shell: a program still running there
     // (vi, a demo waiting for input) asks first.
     confirmLeave: () => {
-      const question = exercisePage.leaveQuestion();
+      const question = shownPage.leaveQuestion();
       return !question || window.confirm(question);
     },
   });
@@ -166,7 +169,8 @@ window.addEventListener('hashchange', () => {
   if (index === undefined) markEntry(shownIndex);
   if (decision.action === 'step') {
     nameStep(r);
-    exercisePage.showStep(r.step);
+    if (r.name === 'exercise') shownPage.showStep(r.step);
+    else focusTitle(); // home again: its terminal runs on
     shownHash = location.hash;
     return;
   }

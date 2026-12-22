@@ -25,7 +25,8 @@ function browser(startHash, { busy = () => false, asks = () => true } = {}) {
   };
   const show = (hash) => {
     const r = parseRoute(hash);
-    h.page = r.name === 'exercise' ? { slug: r.slug } : null;
+    // The pages that have a terminal say which address they are.
+    h.page = r.name === 'exercise' || r.name === 'home' ? { name: r.name, slug: r.slug } : null;
     h.rendered.push(hash);
   };
   show(startHash);
@@ -156,20 +157,35 @@ describe('router', () => {
     assert.deepEqual(b.rendered, ['#/ex/copy-file/learn']);
   });
 
-  test('leaving is asked only from an exercise page, and only when it says so', () => {
+  test('home again, by its other address, keeps the page: its terminal runs on', () => {
+    const b = browser('', { busy: () => true, asks: () => false });
+    b.link('#/');
+    assert.equal(b.questions, 0);
+    assert.deepEqual(b.rendered, ['']);
+    assert.deepEqual(b.steps, ['#/']);
+  });
+
+  test('leaving home while a program runs in its terminal asks', () => {
+    const b = browser('#/', { busy: () => true, asks: () => false });
+    b.link('#/ex/copy-file');
+    assert.equal(b.questions, 1);
+    assert.deepEqual(b.rendered, ['#/']);
+  });
+
+  test('leaving is asked only from a page with a terminal, and only when it says so', () => {
     const base = { hash: '#/about', index: 3, shownHash: '#/', shownIndex: 2, route: parseRoute('#/about') };
     let asked = 0;
     const confirmLeave = () => { asked += 1; return false; };
     assert.deepEqual(hashChangeDecision({ ...base, page: null, confirmLeave }), { action: 'route' });
     assert.equal(asked, 0);
-    assert.deepEqual(hashChangeDecision({ ...base, page: { slug: 'a' }, confirmLeave }), { action: 'undo', delta: -1 });
-    assert.deepEqual(hashChangeDecision({ ...base, page: { slug: 'a' }, confirmLeave: () => true }), { action: 'route' });
+    assert.deepEqual(hashChangeDecision({ ...base, page: { name: 'exercise', slug: 'a' }, confirmLeave }), { action: 'undo', delta: -1 });
+    assert.deepEqual(hashChangeDecision({ ...base, page: { name: 'exercise', slug: 'a' }, confirmLeave: () => true }), { action: 'route' });
   });
 
   test('the return to the shown entry after an undo does nothing', () => {
     const d = hashChangeDecision({
       route: parseRoute('#/ex/a/learn'), hash: '#/ex/a/learn', index: 4,
-      shownHash: '#/ex/a/learn', shownIndex: 4, page: { slug: 'a' }, confirmLeave: () => assert.fail('asked'),
+      shownHash: '#/ex/a/learn', shownIndex: 4, page: { name: 'exercise', slug: 'a' }, confirmLeave: () => assert.fail('asked'),
     });
     assert.deepEqual(d, { action: 'none' });
   });

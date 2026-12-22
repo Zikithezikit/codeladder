@@ -395,17 +395,27 @@ programming:
   `#/ex/<slug>`, which every link to a lesson uses, opens Learn, and the
   address is rewritten to name it; a reload, Back and an address that names
   a step open that step. A step change keeps the page (editor,
-  terminal and file sync); leaving the exercise while a program runs in
-  the terminal's foreground asks "vi is still running in the terminal;
-  leave anyway?", and a cancel puts the previous address back.
-- Home (`src/ui/home.js`): a hero with the main button and a short session
-  from a real lesson, then each lesson as one link across both sides, the
+  terminal and file sync), and so does `#/` from home's other address, no
+  hash at all; leaving home or an exercise while a program runs in the
+  terminal's foreground asks "vi is still running in the terminal; leave
+  anyway?", and a cancel puts the previous address back.
+- Home (`src/ui/home.js`): a hero with the main button and, on Linux's
+  side, a real shell, then each lesson as one link across both sides, the
   calls it uses on Linux's side. Which lesson is current (the first not
   passed), the button's text, the state in words and which calls a row
   shows (all if they fit whole, else those that fit and "and more") are in
   `src/ui/lessons.js`,
-  tested without a DOM. A change of status in another tab redraws the list
-  and keeps focus on the same row.
+  tested without a DOM. A change of status in another tab redraws the
+  title's side and the list, keeps focus on the same row, and leaves the
+  terminal alone.
+- Home's shell (`src/ui/home-shell.js`): the terminal panel below, in
+  `/home/learner/demo`, which has the demo program of a real lesson
+  (written once per boot of Linux), and three commands from that lesson's
+  README with Run buttons (`src/ui/run-buttons.js`, as in the lessons).
+  Those three do not count as using the terminal (see "Leaving"); typing
+  does. Under 48rem, where the prompt alone would fill a line, Linux's side
+  is empty and Linux is neither downloaded nor started: it starts when the
+  terminal first has a size.
 - Exercise page (`src/ui/exercise.js`), in three steps, from the build's
   `<section data-step>` parts of README.html. The header's slot holds
   the lesson's number and title, the steps (Learn, Example, Exercise)
@@ -476,17 +486,22 @@ programming:
   results' head shows it), and Restart Linux (asks in a page dialog,
   then reboots); on Example the line "Files you make in the terminal
   live only in this tab: ..." is under it, on Exercise it is in
-  "Keyboard and terminal". After `exit` the panel offers a new shell on
+  "Keyboard and terminal", and on home the terminal's own first lines say
+  it. The cursor shows from the start, an outline until the terminal has
+  focus (xterm.js would draw none before that). After `exit` the panel offers a new shell on
   Enter; after any reboot it opens a new one. If Linux does not answer
   the request for a shell (`openShell` times out), the panel says "[the
   shell did not start: press Enter to try again]". Notes and transcripts
   (`src/ui/shell-text.js`, `src/ui/transcript.js`) go above the prompt
   only while no program owns the screen (the shell redraws its line on a
-  size change, so the panel sends one); they are in bright black, which
+  size change, so the panel sends one); notes break between words at the
+  terminal's width, so they also wait until it is on the page. Both are in bright black, which
   the theme makes the muted text of Linux's side (not SGR 2, dim, which
   would halve the contrast). While a test job pauses the learner's
   programs a line under the terminal says so. Tab goes to the shell; Esc
-  and then Tab moves focus out (a note under the terminal says so). Esc
+  and then Tab moves focus out (a note under the terminal says so), and so
+  does a Tab right after the one that brought focus in: who tabs through
+  the page passes the terminal. Esc
   itself reaches the shell only while a program (vi, less) runs: at
   busybox's prompt a lone ESC would make it throw away the next burst of
   input as an unknown key sequence.

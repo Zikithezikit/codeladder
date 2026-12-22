@@ -151,47 +151,56 @@ body[data-route="home"] .site-footer::after {
   color: var(--muted);
 }
 
-/* A short session from a real lesson, as the terminal shows it. */
-.hero-session {
-  margin: 0;
+/* Linux's side: a few commands to try, and the terminal they run in, which
+   takes the height the title's side leaves it. */
+.hero-linux {
+  display: flex;
+  flex-direction: column;
 }
 
-.hero-session figcaption {
-  margin-block: 0.4rem 1.125rem;
+.hero-try {
+  margin-block: 0.4rem 1rem;
   color: var(--muted);
 }
 
-.hero-session pre {
-  margin: 0;
+.hero-commands {
+  margin: 0 0 1.5rem;
   padding: 0;
-  background: none;
-  line-height: 1.7;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  list-style: none;
+}
+
+.hero-commands li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding-block: 0.25rem;
 }
 
 /* A command too long for the column wraps under itself, not under "$". */
-.session-line {
-  display: block;
+.hero-commands code {
   padding-inline-start: 2ch;
   text-indent: -2ch;
+  overflow-wrap: anywhere;
 }
 
-.session-output {
-  padding-inline-start: 0;
-  text-indent: 0;
+.hero-linux .shell {
+  flex: 1;
 }
 
-.session-prompt {
-  color: var(--line);
+/* Its rows are cut to the screen, so they must not hold the screen open.
+   The terminal keeps 14px for its scroll bar: that goes in the gutter. */
+.hero-linux .shell-screen {
+  contain: size;
+  min-block-size: 14rem;
+  margin-inline-end: -14px;
 }
 
-.session-cursor {
-  display: inline-block;
-  inline-size: 0.6em;
-  block-size: 1.15em;
-  vertical-align: -0.2em;
-  background: var(--line);
+/* Narrower than this the prompt alone fills a line: Linux's side stays
+   empty, and Linux is not downloaded (src/ui/home-shell.js). */
+@media (max-width: 47.99rem) {
+  .home-hero .hero-linux > * {
+    display: none;
+  }
 }
 
 /* ---- units ---- */
@@ -399,11 +408,6 @@ body[data-route="home"] .site-footer::after {
 
   .hero-lead {
     font-size: var(--text);
-  }
-
-  /* The session needs more room than a phone's Linux column. */
-  .hero-session > * {
-    display: none;
   }
 
   .unit-title {

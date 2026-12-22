@@ -4,6 +4,8 @@ import { describe, test } from 'node:test';
 
 import {
   HEADER_NOTE,
+  HOME_GREETING,
+  HOME_RESTART_CONFIRM,
   RESTART_CONFIRM,
   KEYS_NOTE,
   beforeUnloadNeeded,
@@ -16,6 +18,7 @@ import {
   leaveQuestion,
   shellStatusText,
   showsShellOutput,
+  wrapWords,
 } from '../src/ui/shell-text.js';
 
 describe('terminal panel helpers', () => {
@@ -44,6 +47,13 @@ describe('terminal panel helpers', () => {
     assert.match(RESTART_CONFIRM, /running programs stop/i);
     assert.match(RESTART_CONFIRM, /files made in the terminal are deleted/i);
     assert.match(RESTART_CONFIRM, /solution is kept and written back/i);
+  });
+
+  test('on the home page, where there is no solution, nothing is said about one', () => {
+    assert.match(HOME_RESTART_CONFIRM, /running programs stop/i);
+    assert.match(HOME_RESTART_CONFIRM, /files made in the terminal are deleted/i);
+    assert.match(HOME_GREETING, /close or reload/i);
+    for (const text of [HOME_RESTART_CONFIRM, HOME_GREETING]) assert.doesNotMatch(text, /solution/i);
   });
 
   test('leaving with a program in the foreground asks, in the spec\'s words', () => {
@@ -87,6 +97,18 @@ describe('terminal panel helpers', () => {
   test('note lines are in the muted color (bright black, not dim: dim halves the contrast), end in CR LF and reset the color', () => {
     assert.equal(noteLines('a\nb'), '\x1b[90ma\x1b[39m\r\n\x1b[90mb\x1b[39m\r\n');
     assert.equal(noteLines('one\r\n'), '\x1b[90mone\x1b[39m\r\n');
+  });
+
+  describe('notes break between words at the terminal\'s width', () => {
+    test('no line is longer than the terminal, and no word is cut', () => {
+      assert.equal(wrapWords('one two three four', 9), 'one two\nthree\nfour');
+      assert.equal(wrapWords('one two', 7), 'one two', 'a line as long as the terminal stays whole');
+    });
+    test('line breaks stay, and a word longer than the terminal stays whole', () => {
+      assert.equal(wrapWords('a b\nc d', 80), 'a b\nc d');
+      assert.equal(wrapWords('see /home/learner/demo now', 10), 'see\n/home/learner/demo\nnow');
+      assert.equal(wrapWords('', 10), '');
+    });
   });
 
   describe('Esc and then Tab moves focus out of the terminal', () => {
@@ -134,6 +156,49 @@ describe('terminal panel helpers', () => {
       program = true;
       assert.equal(handle(down('Escape')), true, 'vi gets it');
       assert.equal(handle(down('Tab')), false);
+    });
+
+    test('a learner who only tabs through the page passes the terminal', () => {
+      // Tab moved focus here: its keydown went to the element before, and
+      // only its keyup comes here.
+      const handle = createFocusEscape();
+      assert.equal(handle(up('Tab')), true);
+      assert.equal(handle(down('Tab')), false);
+    });
+
+    test('and backwards, with Shift held or pressed again', () => {
+      const handle = createFocusEscape();
+      handle(up('Tab'));
+      handle(up('Shift'));
+      assert.equal(handle(down('Shift', { shiftKey: true })), true);
+      assert.equal(handle(down('Tab', { shiftKey: true })), false);
+    });
+
+    test('every time: the Tab that left is not remembered as held', () => {
+      const handle = createFocusEscape();
+      handle(up('Tab'));
+      assert.equal(handle(down('Tab')), false); // its keyup goes to the next element
+      handle(up('Tab')); // back again
+      assert.equal(handle(down('Tab')), false);
+    });
+
+    test('coming back with Alt+Tab or Ctrl+Tab is not tabbing through the page', () => {
+      for (const mod of ['altKey', 'ctrlKey', 'metaKey']) {
+        const handle = createFocusEscape();
+        handle(down('l'));
+        handle({ ...up('Tab'), [mod]: true });
+        assert.equal(handle(down('Tab')), true, mod);
+      }
+    });
+
+    test('once something was typed, Tab completes again', () => {
+      const handle = createFocusEscape();
+      handle(up('Tab'));
+      assert.equal(handle(down('l')), true);
+      assert.equal(handle(up('l')), true);
+      assert.equal(handle(down('Tab')), true);
+      assert.equal(handle(up('Tab')), true, 'the keyup of a Tab typed here');
+      assert.equal(handle(down('Tab')), true, 'a second Tab lists the completions');
     });
 
     test('the terminal says how to leave it', () => {

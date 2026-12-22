@@ -17,8 +17,9 @@ import {
 import { runLint } from './feedback.js';
 import { VM_UNAVAILABLE_TEXT, downloadUrl, localCommand, summaryText } from './format.js';
 import { outcomeLine, renderResults } from './results.js';
+import { createRunButtons } from './run-buttons.js';
 import { createShellPanel } from './shell.js';
-import { HEADER_NOTE, leaveQuestion, runButtonState } from './shell-text.js';
+import { HEADER_NOTE, leaveQuestion } from './shell-text.js';
 import { createSplitter } from './splitter.js';
 import { STEPS, isStep } from './steps.js';
 import { createFileSync, folderPreparer } from './sync.js';
@@ -70,7 +71,7 @@ export function workLocallyBox(slug) {
 
 /**
  * Render the exercise page at `step`. Returns null when the exercise is not
- * found, else {slug, showStep(step), leaveQuestion(), dispose()}:
+ * found, else {name, slug, showStep(step), leaveQuestion(), dispose()}:
  * leaveQuestion() is the question to ask before leaving the exercise, or null.
  */
 export async function renderExercise(root, slug, ctx, step = 'learn') {
@@ -585,34 +586,13 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
     mainEditor.focus();
   });
 
-  // ---- click-to-run: a Run button on every `$ ` line of Example and
-  // Exercise; before the shell runs, the panel queues the command ----
-  const runCommandButtons = [];
+  // ---- click-to-run: a Run button on every `$ ` line of Example and Exercise ----
+  const runButtons = createRunButtons(ctx.vm, shell);
   for (const name of ['example', 'exercise']) {
     for (const command of stepViews.get(name).querySelectorAll('.console-command[data-command]')) {
-      const cmd = command.dataset.command;
-      const button = h('button', {
-        type: 'button',
-        class: 'console-run',
-        'aria-label': `Run in the terminal: ${cmd}`,
-        onclick: () => shell.typeCommand(cmd),
-      }, icon('play'), 'Run');
-      command.after(button);
-      runCommandButtons.push(button);
+      command.after(runButtons.button(command.dataset.command));
     }
   }
-  // A foreground program such as vi would take the click's keystrokes as input.
-  const renderRunButtons = () => {
-    const { disabled, title } = runButtonState({ vmStatus: ctx.vm.state().status, ...shell.foreground() });
-    for (const button of runCommandButtons) {
-      button.disabled = disabled;
-      button.title = title;
-    }
-  };
-  // The panel hears these first, so shell.foreground() is up to date here.
-  const unsubscribeRunButtons = [ctx.vm.subscribe(renderRunButtons),
-    ...['foreground', 'shellExit', 'rebooted'].map((event) => ctx.vm.on(event, renderRunButtons))];
-  renderRunButtons();
 
   // Linux boots and the folder is written while the learner reads Learn.
   shell.open();
@@ -669,7 +649,7 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
     disposed = true;
     clearTimeout(lintTimer);
     document.removeEventListener('keydown', onKey);
-    for (const off of unsubscribeRunButtons) off();
+    runButtons.dispose();
     unsubscribeProgress();
     unsubscribeSettings();
     unsubscribeServer();
@@ -684,6 +664,7 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
   };
 
   return {
+    name: 'exercise',
     slug,
     showStep,
     leaveQuestion: () => leaveQuestion(shell.foreground()),

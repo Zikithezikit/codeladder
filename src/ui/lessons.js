@@ -73,15 +73,14 @@ export function fitCalls(widths, { width, gap, more, lines = 1, maxCalls = Infin
 }
 
 /**
- * The sample session on the home page, from copy-file's demo (its
- * README's console block): what Linux answers there is real.
- * test/ui-lessons.test.js checks that the README still has these lines.
+ * What the home page's terminal has to try: a real lesson's demo program
+ * and commands its README runs on it (test/ui-lessons.test.js checks that
+ * it still does).
  */
 export const SAMPLE_LESSON = 'copy-file';
-export const SAMPLE_SESSION = [
-  { command: 'gcc -Wall -Wextra -o upper upper.c' },
-  { command: "echo 'hello, kernel' | ./upper" },
-  { output: 'HELLO, KERNEL' },
-  { command: './upper < /etc' },
-  { output: 'upper: read: Is a directory' },
+export const SAMPLE_FILE = 'upper.c';
+export const SAMPLE_COMMANDS = [
+  'gcc -Wall -Wextra -o upper upper.c',
+  "echo 'hello, kernel' | ./upper",
+  './upper < /etc',
 ];
