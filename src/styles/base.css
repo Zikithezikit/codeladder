@@ -30,6 +30,17 @@ body {
   color: var(--ink);
 }
 
+/* Scroll bars are thin, with the side's thumb on its own ground. The color
+   is inherited as it is computed, so Linux's side sets it again. */
+* {
+  scrollbar-width: thin;
+}
+
+:root,
+.kernel {
+  scrollbar-color: var(--scrollbar) transparent;
+}
+
 main {
   flex: 1;
   inline-size: 100%;

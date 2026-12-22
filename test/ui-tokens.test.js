@@ -1,6 +1,6 @@
 // The color tokens in src/styles/tokens.css meet WCAG 2.2 AA in both
 // themes and on both sides of the boundary: text 4.5:1 on every ground it
-// is used on, focus rings and the boundary 3:1.
+// is used on, focus rings, scroll bars and the boundary 3:1.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -90,11 +90,13 @@ for (const theme of ['light', 'dark']) {
       assert.deepEqual(failures, []);
     });
 
-    test(`${theme} theme, ${side} side: the focus ring has 3:1 on its grounds`, () => {
+    test(`${theme} theme, ${side} side: the focus ring and scroll bars have 3:1 on its grounds`, () => {
       const tokens = scope(theme, side);
-      for (const bg of GROUNDS) {
-        const ratio = contrast(color(tokens, '--focus'), color(tokens, bg));
-        assert.ok(ratio >= 3, `--focus on ${bg}: ${ratio.toFixed(2)}`);
+      for (const fg of ['--focus', '--scrollbar']) {
+        for (const bg of GROUNDS) {
+          const ratio = contrast(color(tokens, fg), color(tokens, bg));
+          assert.ok(ratio >= 3, `${fg} on ${bg}: ${ratio.toFixed(2)}`);
+        }
       }
     });
   }

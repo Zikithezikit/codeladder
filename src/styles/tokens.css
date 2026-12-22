@@ -70,6 +70,8 @@
   --ok: #12714f;
   --bad: #b3202f;
   --warn: #8a5300;
+  /* A scroll bar's thumb, 3:1 on both grounds of its side. */
+  --scrollbar: #768a8e;
 
   --tok-keyword: #0a5a6b;
   --tok-type: #0a5a6b;
@@ -97,6 +99,7 @@
   --ok: #8be3b9;
   --bad: #ffb0aa;
   --warn: #f6c27a;
+  --scrollbar: #6fa3a6;
 
   --tok-keyword: #9fdde6;
   --tok-type: #9fdde6;
@@ -128,8 +131,6 @@
   --term-bright-cyan: #b0ecf2;
   --term-bright-white: #ffffff;
   --term-selection: #2d6b76;
-  --term-scrollbar: #a9cfcf40;
-  --term-scrollbar-hover: #a9cfcf80;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -149,6 +150,7 @@
     --ok: #6fd3a8;
     --bad: #ff8f8a;
     --warn: #f0c26a;
+    --scrollbar: #6f8588;
 
     --tok-keyword: #8fd0dc;
     --tok-type: #8fd0dc;
@@ -169,6 +171,7 @@
     --ok: #8be3b9;
     --bad: #ffb0aa;
     --warn: #f6c27a;
+    --scrollbar: #5f9599;
   }
 }
 
