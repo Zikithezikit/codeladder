@@ -252,7 +252,7 @@ export function parseJobOutput(output, status, exercise = {}, source = null) {
         const t = testFor(id);
         t.status = 'timeout';
         t.seconds = Number(f[3]) || null;
-        t.hint = safeHint(explainTimeout, t.seconds);
+        t.hint = safeHint(explainTimeout);
         break;
       }
       case 'WARN': {
@@ -290,7 +290,7 @@ export function parseJobOutput(output, status, exercise = {}, source = null) {
     else if (vmCrashed) overall = 'crashed';
     else {
       overall = 'internal-error';
-      error = status === 254 ? 'The guest could not unpack the job.' : `The job ended unexpectedly (status ${status}).`;
+      error = status === 254 ? "Linux couldn't unpack the test files." : `The job ended unexpectedly (status ${status}).`;
     }
   } else if (compiledCode !== 0) {
     overall = 'compile-error';
@@ -307,7 +307,7 @@ export function parseJobOutput(output, status, exercise = {}, source = null) {
     if (t.status !== 'running') continue;
     if (overall === 'timeout') {
       t.status = 'timeout';
-      t.hint = safeHint(explainTimeout, null);
+      t.hint = safeHint(explainTimeout);
     } else if (overall === 'crashed') {
       t.status = 'crash';
     } else {

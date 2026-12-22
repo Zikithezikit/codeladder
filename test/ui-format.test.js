@@ -97,7 +97,7 @@ describe('summaries', () => {
     assert.deepEqual(summaryText({ status: 'failed', summary: { passed: 3, total: 9 } }), { kind: 'fail', text: '3 of 9 tests pass so far.' });
     assert.match(summaryText({ status: 'compile-error', summary: {} }).text, /didn't compile/);
     assert.equal(summaryText({ status: 'timeout', summary: { passed: 1, total: 9 } }, { timeoutSeconds: 10 }).text,
-      'Time ran out after 10 seconds, so the tests were stopped. 1 of 9 tests had passed by then.');
+      'Time ran out after 10 seconds, so the tests were stopped. 1 of the 9 tests had passed by then.');
     assert.equal(summaryText({ status: 'crashed', error: 'Linux stopped responding and was restarted.', summary: {} }).kind, 'error');
     assert.equal(summaryText({ status: 'internal-error' }).kind, 'error');
   });

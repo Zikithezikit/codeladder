@@ -45,7 +45,7 @@
 import { loadFolderFiles } from './data.js';
 import { FOLDER_FAILED_NOTE, RESTARTED_NOTE } from './shell-text.js';
 
-export const conflictNotice = (name) => `${name} was changed in the terminal and replaced by the editor's version.`;
+export const conflictNotice = (name) => `You changed ${name} in the editor and in the terminal. The editor's version was kept.`;
 export const notTextNotice = (name) => `${name} in the terminal is too large or not text; the editor keeps its version.`;
 /**
  * When a change made in the terminal replaces the editor's text: a quiet

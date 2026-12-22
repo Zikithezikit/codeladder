@@ -85,7 +85,9 @@ export function sanitizeEntry(entry) {
 export function validateData(data) {
   if (!isPlainObject(data)) throw new Error("This isn't a CodeLadder progress file.");
   if (data.version !== VERSION) {
-    throw new Error(`Unsupported progress file version (${String(data.version)}).`);
+    throw new Error(data.version > VERSION
+      ? 'This file comes from a newer version of CodeLadder. Reload the page and import it again.'
+      : "This isn't a CodeLadder progress file.");
   }
   if (!isPlainObject(data.exercises)) throw new Error('The file has no list of exercises.');
   const exercises = {};

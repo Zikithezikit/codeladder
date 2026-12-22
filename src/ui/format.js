@@ -156,7 +156,7 @@ export function storageProblemText(problem) {
         'Until you do, nothing you do here is saved.';
     case 'unsaved':
       return "Your browser couldn't save your latest progress; its storage may be full. " +
-        "Export your progress to a file so you don't lose it.";
+        "Export your progress to a file (at the bottom of the home page) so you don't lose it.";
     case 'corrupt':
       return problem.backupKey
         ? "Sorry, the progress saved in this browser couldn't be read, so it starts over. " +
@@ -206,12 +206,12 @@ export function summaryText(result, { timeoutSeconds, built, before } = {}) {
     case 'failed':
       return { kind: 'fail', text: countText(passed, total, before) };
     case 'compile-error':
-      return { kind: 'fail', text: "That didn't compile, so the tests didn't run. Fix the errors below, then run them again." };
+      return { kind: 'fail', text: "That didn't compile, so the tests didn't run. Fix the errors below and try again." };
     case 'timeout':
       return {
         kind: 'fail',
         text: `${timeoutSeconds ? `Time ran out after ${timeoutSeconds} seconds` : 'Time ran out'}, so the tests were stopped. ` +
-          `${passed ? passed : 'None'} of ${plural(total, 'test')} had passed by then.`,
+          `${passed || 'None'} of the ${plural(total, 'test')} had passed by then.`,
       };
     case 'crashed':
       if (result.outputFlood) {

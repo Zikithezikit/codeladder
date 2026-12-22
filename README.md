@@ -1,7 +1,7 @@
 # CodeLadder
 
-Learn the Linux system-call API in C, one lesson at a time: files,
-processes, pipes, signals, threads and sockets, in 30 short exercises.
+Thirty short lessons on the Linux system-call API in C: files, processes,
+pipes, signals, threads and sockets.
 
 **https://codeladder.pages.dev**
 
@@ -13,7 +13,7 @@ program to compile and run; and Exercise, a small C function you write
 yourself and check with real tests. The page is drawn as the two sides of
 a system call: what you read and write on a light side, what Linux offers
 and answers (the calls, commands, test results and the terminal) on a
-petrol side, with a yellow line between them.
+dark teal side, with a yellow line between them.
 
 A real 64-bit Linux (RISC-V, Linux 4.15, musl, TinyCC) runs inside your
 browser tab. It compiles your code there, and the tests run against its
@@ -31,14 +31,14 @@ processes, and common Linux API mistakes in your code.
 The editor has a C assistant: clangd, the C language server, also compiled
 to WebAssembly and running in your browser, for completions, documentation
 on hover, signature help, live errors and go to definition. It sees the
-same headers as the compiler in the Linux guest. There's a vim mode too.
+same headers as the compiler in that Linux. There's a vim mode too.
 
 Found a mistake, or a lesson that lost you?
 [Open an issue](https://github.com/Zikithezikit/codeladder/issues).
 
 ## Work locally
 
-Every exercise also downloads with one command, and runs with `make test`
+Every lesson also downloads with one command, and runs with `make test`
 and your own compiler on any Linux machine (or WSL):
 
 ```bash
@@ -50,7 +50,7 @@ UndefinedBehaviorSanitizer.
 
 ## The lessons
 
-| Unit | Exercises |
+| Unit | Lessons |
 | --- | --- |
 | File I/O with file descriptors | write-message, read-file, copy-file, count-lines, append-log, file-offsets |
 | Errors and robust I/O | explain-errno, write-all, redirect-stdout |

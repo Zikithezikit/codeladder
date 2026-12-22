@@ -12,7 +12,7 @@
 //   root filesystem) is cached in the background, so a later visit can
 //   boot and compile offline even if the first visit loaded some files
 //   before this worker controlled the page.
-// - /clangd/* (the C language server, about 15 MB): cache-first, in a cache
+// - /clangd/* (the C language server, about 13 MB): cache-first, in a cache
 //   named after a hash of vendor/clangd. The language server's worker asks
 //   for its files with ?v=<that hash> (src/lsp/worker.js); a request for
 //   another version goes to the network uncached.

@@ -167,7 +167,10 @@ describe('export and import', () => {
     const p = make();
     assert.throws(() => p.importJSON('nope'), /JSON/);
     assert.throws(() => p.importJSON('[]'), /CodeLadder/);
-    assert.throws(() => p.importJSON(JSON.stringify({ version: 2, exercises: {} })), /version/);
+    assert.throws(() => p.importJSON(JSON.stringify({ version: 2, exercises: {} })), /newer version/);
+    for (const version of ['0.2.0', undefined, 0]) {
+      assert.throws(() => p.importJSON(JSON.stringify({ name: 'some-other-file', version })), /isn't a CodeLadder progress file/);
+    }
     assert.throws(() => p.importJSON(JSON.stringify({ version: 1 })), /list of exercises/);
   });
 

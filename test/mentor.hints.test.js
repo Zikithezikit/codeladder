@@ -203,14 +203,11 @@ describe('explainWarning', () => {
 
 describe('explainTimeout', () => {
   test('names the usual causes', () => {
-    const h = isHint(explainTimeout(5), 'timeout');
+    const h = isHint(explainTimeout(), 'timeout');
     assert.equal(h.id, 'timeout');
-    assert.match(h.title, /5 seconds/);
+    assert.match(h.title, /waiting or looping/);
     assert.match(h.explanation, /write end/);
     assert.match(h.explanation, /waitpid/);
-    assert.match(explainTimeout(1).title, /1 second$/);
-    assert.doesNotMatch(isHint(explainTimeout(), 'no seconds').title, /undefined|NaN/);
-    assert.doesNotMatch(explainTimeout('abc').title, /NaN/);
   });
 });
 

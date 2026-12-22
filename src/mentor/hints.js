@@ -107,7 +107,7 @@ const ERRNO = {
     'A write would make the file larger than allowed. Tests run with a file size limit (`ulimit -f`), so a runaway write loop hits it.',
     'Check that your write loop advances and stops; a loop that never updates its counters writes forever.'],
   ENOSPC: [28, 'No space left on device',
-    'The file system is full. In the browser guest the work directories live in a small RAM disk, so a write loop that never stops fills it.',
+    'The file system is full. On the website\'s machine the work directories live in a small RAM disk, so a write loop that never stops fills it.',
     'Make sure loops that write stop, and that you write `n` bytes (what `read()` returned), not the whole buffer size.'],
   ESPIPE: [29, 'Illegal seek',
     '`lseek()` (or `pread()`/`pwrite()`) on a pipe, FIFO or socket. These are streams: there\'s no position to move.',
@@ -138,7 +138,7 @@ const ERRNO = {
     'The system can\'t create another file lock.',
     'Release locks you no longer need.'],
   ENOSYS: [38, 'Function not implemented',
-    'The kernel doesn\'t provide this system call. The guest runs Linux 4.15 without SysV IPC or POSIX message queues.',
+    'The kernel doesn\'t provide this system call. The website\'s machine runs Linux 4.15 without SysV IPC or POSIX message queues.',
     'Use a call the exercise asks for (pipes, sockets, `mmap()`) instead.'],
   ENOTEMPTY: [39, 'Directory not empty',
     '`rmdir()` only removes empty directories.',
@@ -184,10 +184,10 @@ const ERRNO = {
     'The address you bind or connect to doesn\'t belong to this machine, often because the port or address wasn\'t converted with `htons()`/`htonl()`.',
     'Use `htons(port)` and `htonl(INADDR_LOOPBACK)` (or `inet_pton()`) when filling `sockaddr_in`.'],
   ENETDOWN: [100, 'Network is down',
-    'The network interface is down. Only loopback (`127.0.0.1`) works in the guest.',
+    'The network interface is down. Only loopback (`127.0.0.1`) works on the website\'s machine.',
     'Connect to `127.0.0.1`.'],
   ENETUNREACH: [101, 'Network is unreachable',
-    'There\'s no route to that address. The guest has only the loopback interface.',
+    'There\'s no route to that address. The website\'s machine has only the loopback interface.',
     'Connect to `127.0.0.1`, and check the byte order of the address (`htonl(INADDR_LOOPBACK)`).'],
   ECONNABORTED: [103, 'Software caused connection abort',
     'A pending connection was aborted before `accept()` returned it.',
@@ -214,7 +214,7 @@ const ERRNO = {
     'Nothing is listening on that address and port: the server hasn\'t called `listen()` yet, already exited, or the port is wrong (often missing `htons()`).',
     'Start the server (`bind()` + `listen()`) before the client connects, and use the same `htons(port)` on both sides.'],
   EHOSTUNREACH: [113, 'No route to host',
-    'The address can\'t be reached. Only loopback works in the guest.',
+    'The address can\'t be reached. Only loopback works on the website\'s machine.',
     'Connect to `127.0.0.1`.'],
   EALREADY: [114, 'Operation already in progress',
     'A non-blocking `connect()` is still in progress.',
@@ -422,18 +422,16 @@ export function explainWarning(kind, detail = '') {
 
 // ----------------------------------------------------------------- timeout
 
-/** Explain a test (or whole run) that hit its time limit. */
-export function explainTimeout(seconds) {
-  const s = Number(seconds);
-  const after = Number.isFinite(s) && s > 0 ? ` after ${s} second${s === 1 ? '' : 's'}` : '';
-  return hint('timeout', `The test was stopped${after}`,
-    'The test didn\'t finish in time, so the harness killed it with `SIGKILL`. Something is waiting forever or looping forever. The usual suspects: ' +
+/** Explain a test that hit its time limit (the page has just said that it did). */
+export function explainTimeout() {
+  return hint('timeout', 'Something is probably waiting or looping forever',
+    'The usual suspects: ' +
     '`read()` on a pipe whose write end is still open in some process (EOF only arrives when every write end is closed, including the copy in the reader itself); ' +
     '`waitpid()` for a child that never exits (it\'s blocked, or it forgot to `_exit()` and is running the parent\'s code); ' +
     '`accept()`/`read()` on a socket nobody connects to or writes to; ' +
     'a loop whose exit condition never becomes true, for example `while (n != 0)` when `read()` returns -1 forever; or `pause()`/`sigsuspend()` for a signal that was never sent or was blocked.',
     'Close every pipe end you don\'t need right after `fork()` (in parent and child), end each child with `_exit()`, and check that each loop handles -1 and 0 from `read()`. ' +
-    'The guest is slower than a laptop, so also avoid long `sleep()` calls.');
+    'The website\'s machine is slower than a laptop, so also avoid long `sleep()` calls.');
 }
 
 // -------------------------------------------------------- compiler output
@@ -495,7 +493,7 @@ const DIAGNOSTICS = [
         'so arguments aren\'t checked, and on 64-bit Linux a returned pointer is cut down to 32 bits (a crash later). gcc 14 and clang 16 treat this as an error.';
       if (name === 'gets') {
         return hint('diag-gets', 'gets() no longer exists',
-          '`gets()` can\'t know how big your buffer is, so a long line overflows it. It was removed from C in C11, so the C library doesn\'t declare it in C11 mode (gcc\'s default) and some don\'t declare it at all.',
+          '`gets()` can\'t know how big your buffer is, so a long line overflows it. It was removed from C in C11, so C libraries don\'t declare it in C11 mode or later (gcc\'s default), and some don\'t declare it at all.',
           'Use `fgets(buf, sizeof buf, stdin)` from `<stdio.h>`, which stops at the buffer size (it keeps the `\'\\n\'`, which you can strip with `buf[strcspn(buf, "\\n")] = \'\\0\';`).');
       }
       if (header && includesHeader(ctx, name, header)) {

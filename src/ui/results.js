@@ -157,7 +157,11 @@ function warningsSection(tests) {
   const byKind = new Map();
   for (const t of tests) {
     for (const w of t.warnings ?? []) {
-      if (!byKind.has(w.kind)) byKind.set(w.kind, { hint: w.hint, tests: new Set() });
+      if (!byKind.has(w.kind)) {
+        // Paths as in the test's own line, where the test's directory itself has none left.
+        const hint = w.hint && { ...w.hint, explanation: tidyPath(w.hint.explanation).replace(': ``', '') };
+        byKind.set(w.kind, { hint, tests: new Set() });
+      }
       byKind.get(w.kind).tests.add(t.description || t.id);
     }
   }
@@ -165,8 +169,8 @@ function warningsSection(tests) {
   return h('section', { class: 'panel-section' },
     h('h3', null, 'Resource warnings'),
     h('p', { class: 'muted small' },
-      'After each test the site looks for file descriptors left open and child processes nobody waited for. ',
-      "They don't fail the test, but they're real bugs."),
+      'When a test passes, the site also looks for file descriptors left open and child processes nobody waited for. ',
+      'The test still counts, but these are real bugs.'),
     h('ul', { class: 'finding-list' }, [...byKind].map(([kind, { hint, tests: names }]) =>
       h('li', { class: 'finding finding-warning' },
         h('div', { class: 'diag-head' },

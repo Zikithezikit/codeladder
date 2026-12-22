@@ -218,7 +218,7 @@ describe('file sync', () => {
     assert.equal(editor.text, 'int typed;\n');
     assert.deepEqual(editor.sets, []);
     assert.deepEqual(vm.puts.map((p) => p.files), [{ 'copy_file.c': 'int typed;\n' }]);
-    assert.deepEqual(notes, ["copy_file.c was changed in the terminal and replaced by the editor's version."]);
+    assert.deepEqual(notes, ["You changed copy_file.c in the editor and in the terminal. The editor's version was kept."]);
     assert.equal(notes[0], conflictNotice('copy_file.c'));
     assert.equal(guestChanges.length, 1);
     mock.timers.tick(1000); // the pending write was the one just made

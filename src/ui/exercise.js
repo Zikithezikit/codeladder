@@ -46,13 +46,13 @@ export function workLocallyBox(slug) {
         await navigator.clipboard.writeText(command);
         message.textContent = 'Copied.';
       } catch {
-        // No clipboard access: select the text so Ctrl+C works.
+        // No clipboard access: select the text, ready to copy.
         const range = document.createRange();
         range.selectNodeContents(code);
         const sel = window.getSelection();
         sel.removeAllRanges();
         sel.addRange(range);
-        message.textContent = 'Press Ctrl+C to copy.';
+        message.textContent = `Press ${isMac ? '⌘C' : 'Ctrl+C'} to copy.`;
       }
       setTimeout(() => {
         message.textContent = '';
@@ -278,7 +278,11 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
     keyboardNote,
     h('p', null, MAKE_TEST_NOTE),
     h('p', null, HEADER_NOTE));
-  stepViews.get('exercise').append(workLocallyBox(slug), keyboardHelp);
+  // Every lesson ends with its man pages, and Linux here has no man.
+  stepViews.get('exercise').append(
+    h('p', { class: 'muted small' }, 'The terminal here has no ', h('code', null, 'man'), '. Read these on your own Linux, or at ',
+      h('a', { href: 'https://man7.org/linux/man-pages/', rel: 'noopener noreferrer', target: '_blank' }, 'man7.org'), '.'),
+    workLocallyBox(slug), keyboardHelp);
   const lessonColumn = h('section', { class: 'ex-lesson', 'aria-label': 'Lesson' }, intro, tocNav, [...stepViews.values()]);
 
   // ---- editor settings: vim keys and the C language server ----
@@ -516,6 +520,7 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
     running = true;
     clearTimeout(lintTimer);
     runButton.disabled = true;
+    resetButton.disabled = true; // the results are for the code it would clear
     runLabel.textContent = 'Running...';
     results.setAttribute('aria-busy', 'true');
     const source = mainEditor.getValue();
@@ -560,6 +565,7 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
     markLint(findings, diagnostics);
     updateNextSlot();
     runButton.disabled = false;
+    resetButton.disabled = false;
     runLabel.textContent = 'Run tests';
     results.setAttribute('aria-busy', 'false');
     announce(spokenOutcome(result, outcomeOptions(result)));
