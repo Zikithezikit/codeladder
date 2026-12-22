@@ -129,8 +129,9 @@ recap. `exercises/copy-file/README.md` is the model.
 
 ## <One idea>            (two to five of these concept sections)
 
-<Short paragraphs. Show each new call as a ```call diagram, and how data
-or processes connect as a ```flow diagram. One idea per section.>
+<Short paragraphs. Show each new call as a ```call diagram, right after
+the paragraph that introduces it (see "Where a call stands" below), and
+how data or processes connect as a ```flow diagram. One idea per section.>
 
 ## Demo: <what the program shows>
 
@@ -165,8 +166,7 @@ tests check, and end with a sentence on what the tests try.>
 ## Summary
 
 <3-6 bullets that restate the lesson's facts. Then one line pointing to the
-next lesson, linked as [Title](#/ex/<slug>); the last lesson of the
-ladder says so.>
+next lesson, linked as [Title](#/ex/<slug>); the last lesson says so.>
 
 ## Useful man pages
 
@@ -187,10 +187,29 @@ size: the most to read; never more than `buf` holds
 ````
 
 The first line is the call; each other line labels a part of it (a whole
-word that occurs in the call). Keep the call short, about 36 characters at
-most, so the labeled lines fit beside the lesson. Label the result too.
-Split a call with many flags into two diagrams (the call with `flags`, then
-the flags), as in write-message and append-log.
+word that occurs in the call; labels may use `code` and **stress**). Keep
+the call short, about 36 characters at most, so the labeled lines fit
+beside the lesson. Label the result too. Split a call with many flags into
+two diagrams (the call with `flags`, then the flags), as in write-message
+and append-log.
+
+Where a call stands: on the Learn step, from 1100 px wide, each call
+diagram moves out of the text into Linux's column on the right (the page
+keeps the README's order for phones and screen readers, where the call
+stays in the text). Everything else stays in the text column: flow
+diagrams, code, tables and console blocks.
+
+- Put the ```` ```call ```` block right after the paragraph that
+  introduces it, usually one that ends with a colon ("You open a file
+  with `open`:"). The call then stands beside that paragraph's last line.
+  After a list, a heading or a code block it starts below them instead.
+- Calls never overlap: a call that would reach the one before it moves
+  down, under it. A section never starts beside the calls of the one
+  before: the next heading waits until they end. So a short section with
+  two or three calls leaves a gap in the text. Give each call a few
+  sentences of its own after it, or split the section.
+- On the Example step the terminal fills Linux's column, so calls there
+  stay in the text, on petrol like the console blocks.
 
 ````markdown
 ```flow

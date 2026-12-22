@@ -13,7 +13,7 @@ Language: American English everywhere (UI, docs, exercises, comments).
 ## Repository layout
 
 ```
-exercises/units.json        the ladder: ordered units and their exercises
+exercises/units.json        the lessons: ordered units and their exercises
 exercises/<slug>/           one exercise (see docs/EXERCISES.md)
 harness/ladder.h            the C test harness every test file uses
 image/                      how the Linux guest is built (Docker, pinned versions)
@@ -42,6 +42,10 @@ vendor/linux/               the guest as served to browsers (built, committed)
   licenses/                   license texts (a copy of image/licenses/)
   SOURCES.md                  licenses and where each component's source is
 src/                        the web app (ES modules, bundled by esbuild)
+  styles.css, styles/         the stylesheet: styles.css imports xterm's rules, the
+                              two fonts and one file per part of the site (tokens,
+                              base, header, home, lesson, exercise, results,
+                              terminal, pages), bundled into one dist/styles.css
 tools/                      build, packaging and checking scripts
 dist/                       build output (git-ignored), deployed by Cloudflare Pages
 ```
@@ -363,6 +367,28 @@ programming:
 
 ## UI: `src/`
 
+- The look (spec: `docs/superpowers/specs/2026-12-22-boundary-redesign-design.md`):
+  the page is drawn as the two sides of a system call. Your side (light)
+  holds what the learner reads and writes; Linux's side (petrol) holds
+  what Linux runs, offers or says (calls, commands, results, the
+  terminal); one yellow line, the boundary, runs between them, and yellow
+  otherwise marks only the screen's main action and the current place.
+  Every color is a custom property in `src/styles/tokens.css`, light and
+  dark following the system. Components use generic names (`--ground`,
+  `--ink`, `--muted`, `--link`, `--ok`, ...), which the `.kernel` class
+  remaps to petrol values, so the same markup works on both sides;
+  `test/ui-tokens.test.js` checks every text color against the grounds of
+  its side in both themes (4.5:1, 3:1 for scroll bars and focus). Type is
+  Atkinson Hyperlegible Next for text and Atkinson Hyperlegible Mono for
+  code and the terminal, self-hosted (the CSP allows only same-origin
+  fonts) and preloaded: lessons 18px, the workbench 16px, code 15px, the
+  terminal 14px, nothing smaller. Square corners but 4px on buttons and
+  inputs; a shadow only on the dialog and tooltips.
+- Header: one 52px bar. Home, Work locally and About show the mark and
+  "CodeLadder", then Lessons, Work locally and About; on home that part is
+  petrol, over Linux's column. An exercise page fills the header's slot
+  instead (below). Work locally, About and the not-found page are one
+  reading column on your side, their commands on petrol (`src/ui/pages.js`).
 - Hash router: `#/` (the lessons), `#/ex/<slug>/<step>` with step `learn`,
   `example` or `exercise`, `#/about`, `#/local` (how to work locally).
   `#/ex/<slug>` opens the step last visited for that exercise
@@ -380,78 +406,85 @@ programming:
   tested without a DOM. A change of status in another tab redraws the list
   and keeps focus on the same row.
 - Exercise page (`src/ui/exercise.js`), in three steps, from the build's
-  `<section data-step>` parts of README.html. The header's slot holds the
-  lesson's number and title, the steps (Learn, Example, Exercise) and "All
-  lessons"; the title and hook head the lesson column of every step. Words
-  and small rules (the lesson's name, section ids and "On this page", the
-  C assistant's short status, the link after a pass, when a run scrolls)
-  are in `src/ui/exercise-text.js`, tested without a DOM. From 1100 px,
-  Learn and Example are two sides like home: Learn's prose on your side,
-  "On this page" and each call diagram on Linux's side (a call floats out
-  of the prose, level with the last line of the paragraph that introduces
-  it, so the DOM keeps
-  the README's order; `src/styles/exercise.css`), and Example's terminal
-  filling Linux's column, sticky. Exercise, from 1100 x 600, fills the
-  window: the task column (the rest of the lesson, "Work locally" and a
-  "Keyboard and terminal" note), the file tabs with Vim keys, the C
-  assistant and Reset, the editor, the yellow boundary with Run tests
-  (Ctrl/Cmd+Enter) on it, then the results and the terminal on petrol.
-  There the boundary is a splitter (`role="separator"`, its value Linux's
-  share of the height under the tabs, in percent; `src/ui/splitter.js`,
-  its rules in `src/ui/boundary.js`, tested without a DOM): drag it with
-  a mouse, finger or pen, or focus it and press Up or Down (2%), Page Up
-  or Page Down (10%), Home (Linux's least) or End (Linux's most). Enter,
-  and the button beside Run tests, toggle between the size the learner
-  had and Linux's most, for a long result or vi; a double click goes back
-  to the default (40%). The editor keeps six lines and Linux's side
-  8.5rem: the heads, the keys note and what rows of the terminal fit. The share is kept in `localStorage` key
-  `codeladder:boundary` (a bad value or blocked storage gives the
-  default). Smaller, the parts stack in that order and the page scrolls; a run whose
-  outcome is off screen scrolls it into view. Learn never waits for Linux:
-  Linux boots and the folder is written while it is read. One terminal panel per visit moves between Example and Exercise
-  (same shell). On Example and Exercise every `$ ` line of a console block
-  has a Run button that types the command at the prompt, after Ctrl-E and
-  Ctrl-U, which clear a half-typed line (`commandKeys` in
-  `src/ui/shell-text.js`; queued until the shell runs). The buttons are
-  disabled when Linux cannot run here, and while a program other than the
-  shell is in the terminal's foreground (their title says so): the
-  command's keys would go to that program, vi's buffer for one.
-  The results' head shows the Linux VM state ("Linux: booting... 2.1 s",
-  "Linux: ready"). Results: the outcome first, then compile diagnostics
-  with hints (click jumps to the line), per-test status (failing first)
-  with failure details (expected/actual, errno names), fd-leak/zombie
-  warnings with explanations, crash signals and timeouts explained, and
-  mentor lint findings; after a pass, the next lesson.
-- Terminal panel (`src/ui/shell.js`, xterm.js and its fit addon, bundled;
-  xterm's stylesheet is part of `styles.css`): the clmux shell, as
-  `learner` in `/home/learner/<slug>`, opened once Linux is ready with the
-  panel's size (resizes follow, to the guest at most every 100 ms while
-  the boundary is dragged: `lastWithin` in `src/ui/shell-text.js`). Every
-  byte xterm.js sends goes to the shell, including its answers to
-  busybox's cursor-position query. The panel is Linux's side itself, with
-  no frame: Atkinson Hyperlegible Mono at 14px, its colors (the 16 ANSI
-  colors, each but black at 4.5:1 on petrol, tested with the other
-  tokens) read from `src/styles/tokens.css` (`src/ui/terminal-theme.js`)
-  and read again when the system theme changes. xterm.js measures its
-  font once, when it opens, so it waits up to 1 s for the webfont, else
-  opens with the fallback fonts and measures again when the webfont
-  comes. The header shows "Terminal", the status (on Exercise only to
-  screen readers: the results' head shows it), and Restart Linux (asks in
-  a page dialog, then reboots); on Example the line "Files you make in
-  the terminal live only in this tab: ..." is under it, on Exercise it is
-  in "Keyboard and terminal". After `exit` the panel offers a new shell
-  on Enter; after any reboot it opens a new one. If Linux does not answer the request for a
-  shell (`openShell` times out), the panel says "[the shell did not start:
-  press Enter to try again]". Notes and transcripts (`src/ui/shell-text.js`,
-  `src/ui/transcript.js`) go above the prompt only while no program owns
-  the screen (the shell redraws its line on a size change, so the panel
-  sends one); they are in bright black, which the theme makes the muted
-  text of Linux's side (not SGR 2, dim, which would halve the contrast).
-  While a test job pauses the learner's programs a line under the
-  terminal says so. Tab goes to the shell; Esc and then Tab moves focus out (a note
-  under the terminal says so). Esc itself reaches the shell only while a
-  program (vi, less) runs: at busybox's prompt a lone ESC would make it
-  throw away the next burst of input as an unknown key sequence.
+  `<section data-step>` parts of README.html. The header's slot holds
+  the lesson's number and title, the steps (Learn, Example, Exercise)
+  and "All lessons"; the title and hook head the lesson column of every
+  step. Words and small rules (the lesson's name, section ids and "On
+  this page", the C assistant's short status, the link after a pass,
+  when a run scrolls) are in `src/ui/exercise-text.js`, tested without a
+  DOM. From 1100 px, Learn and Example are two sides like home: Learn's
+  prose on your side, "On this page" and each call diagram on Linux's
+  side (a call floats out of the prose, level with the last line of the
+  paragraph that introduces it, so the DOM keeps the README's order;
+  `src/styles/exercise.css`), and Example's terminal filling Linux's
+  column, sticky. Flow diagrams, code and console blocks stay in the
+  prose; calls and console blocks are petrol wherever they stand (the
+  page gives them the `.kernel` class). Narrower, the steps are one
+  column and a call stands in the text where the README has it. Exercise, from 1100 x 600, fills the window: the task
+  column (the rest of the lesson, "Work locally" and a "Keyboard and
+  terminal" note), the file tabs with Vim keys, the C assistant and
+  Reset, the editor, the yellow boundary with Run tests (Ctrl/Cmd+Enter)
+  on it, then the results and the terminal on petrol. There the boundary
+  is a splitter (`role="separator"`, its value Linux's share of the
+  height under the tabs, in percent; `src/ui/splitter.js`, its rules in
+  `src/ui/boundary.js`, tested without a DOM): drag it with a mouse,
+  finger or pen, or focus it and press Up or Down (2%), Page Up or Page
+  Down (10%), Home (Linux's least) or End (Linux's most). Enter, and the
+  button beside Run tests, toggle between the size the learner had and
+  Linux's most, for a long result or vi; a double click goes back to the
+  default (40%). The editor keeps six lines and Linux's side 8.5rem: the
+  heads, the keys note and what rows of the terminal fit. The share is
+  kept in `localStorage` key `codeladder:boundary` (a bad value or
+  blocked storage gives the default). Smaller, the parts stack in that
+  order and the page scrolls; a run whose outcome is off screen scrolls
+  it into view. Learn never waits for Linux: Linux boots and the folder
+  is written while it is read. One terminal panel per visit moves
+  between Example and Exercise (same shell). On Example and Exercise
+  every `$ ` line of a console block has a Run button that types the
+  command at the prompt, after Ctrl-E and Ctrl-U, which clear a
+  half-typed line (`commandKeys` in `src/ui/shell-text.js`; queued until
+  the shell runs). The buttons are disabled when Linux cannot run here,
+  and while a program other than the shell is in the terminal's
+  foreground (their title says so): the command's keys would go to that
+  program, vi's buffer for one. The results' head shows the Linux VM
+  state ("Linux: booting... 2.1 s", "Linux: ready"). Results: the
+  outcome first, then compile diagnostics with hints (click jumps to the
+  line), per-test status (failing first) with failure details
+  (expected/actual, errno names), fd-leak/zombie warnings with
+  explanations, crash signals and timeouts explained, and mentor lint
+  findings; after a pass, the next lesson.
+- Terminal panel (`src/ui/shell.js`, xterm.js and its fit addon,
+  bundled; xterm's stylesheet is part of `styles.css`): the clmux shell,
+  as `learner` in `/home/learner/<slug>`, opened once Linux is ready
+  with the panel's size (resizes follow, to the guest at most every
+  100 ms while the boundary is dragged: `lastWithin` in
+  `src/ui/shell-text.js`). Every byte xterm.js sends goes to the shell,
+  including its answers to busybox's cursor-position query. The panel is
+  Linux's side itself, with no frame: Atkinson Hyperlegible Mono at
+  14px, its colors (the 16 ANSI colors, each but black at 4.5:1 on
+  petrol, tested with the other tokens) read from
+  `src/styles/tokens.css` (`src/ui/terminal-theme.js`) and read again
+  when the system theme changes. xterm.js measures its font once, when
+  it opens, so it waits up to 1 s for the webfont, else opens with the
+  fallback fonts and measures again when the webfont comes. The header
+  shows "Terminal", the status (on Exercise only to screen readers: the
+  results' head shows it), and Restart Linux (asks in a page dialog,
+  then reboots); on Example the line "Files you make in the terminal
+  live only in this tab: ..." is under it, on Exercise it is in
+  "Keyboard and terminal". After `exit` the panel offers a new shell on
+  Enter; after any reboot it opens a new one. If Linux does not answer
+  the request for a shell (`openShell` times out), the panel says "[the
+  shell did not start: press Enter to try again]". Notes and transcripts
+  (`src/ui/shell-text.js`, `src/ui/transcript.js`) go above the prompt
+  only while no program owns the screen (the shell redraws its line on a
+  size change, so the panel sends one); they are in bright black, which
+  the theme makes the muted text of Linux's side (not SGR 2, dim, which
+  would halve the contrast). While a test job pauses the learner's
+  programs a line under the terminal says so. Tab goes to the shell; Esc
+  and then Tab moves focus out (a note under the terminal says so). Esc
+  itself reaches the shell only while a program (vi, less) runs: at
+  busybox's prompt a lone ESC would make it throw away the next burst of
+  input as an unknown key sequence.
 - Run tests in the exercise step prints a `make test`-style transcript in
   the terminal (`src/ui/transcript.js`): the lines `make test` would have
   printed for the same run (compiler messages, each test's `RUN`/`OK`/
@@ -548,12 +581,13 @@ programming:
   and a folder write that failed after it may have written is not
   repeated with the editor's solution on a later visit, which waits for
   the watch's report instead (see the folder above).
-- Editor settings below the editor, kept in `localStorage` key
+- Editor settings in the tab row above the editor, after the files, with
+  Reset; kept in `localStorage` key
   `codeladder:editor` (`src/editor-settings.js`): "Vim keys"
   (`@replit/codemirror-vim`; `:w` runs the tests, `:format` formats,
   `gd`/`gr`/`K` go to a definition, list references, show documentation)
   and "C assistant" (on by default).
-- "Work locally" box on every exercise page with a copy button:
+- "Work locally" box in the task column of the Exercise step, with a copy button:
   `curl -fsSL https://codeladder.pages.dev/dl/<slug>.tar.gz | tar xz && cd <slug> && make test`
   and a link to download the tarball directly.
 - Progress (`src/progress.js`): `localStorage` key `codeladder:v1`,
@@ -581,13 +615,16 @@ signature help, live diagnostics, go to definition (F12), references
   page opens with the assistant on: the worker downloads
   `clangd/clangd.wasm.gz` (inflated with `DecompressionStream`) and
   `clangd/headers.json.gz`, writes the headers into clangd's in-memory
-  file system and starts it. The status line below the editor shows the
-  download progress.
+  file system and starts it. A few words beside the "C assistant"
+  checkbox show the download's progress, the full text is their tooltip,
+  and screen readers hear each step once (`assistStatus` in
+  `src/ui/exercise-text.js`).
 - clangd's threads share memory, so the page must be cross-origin
   isolated: `_headers` sends `Cross-Origin-Opener-Policy: same-origin` and
   `Cross-Origin-Embedder-Policy: require-corp`. Without isolation (or
   without WebAssembly, workers or `DecompressionStream`) the editor works
-  as before and the status line says why the assistant is unavailable.
+  as before, and beside the checkbox it says "Unavailable", with the
+  reason in the tooltip.
   A page shell cached by an older service worker can lack these headers;
   `src/main.js` then reloads once (per tab session) when the new service
   worker takes over.

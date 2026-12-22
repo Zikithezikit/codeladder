@@ -1,24 +1,27 @@
 # CodeLadder
 
-Learn the Linux system-call API in C, one rung at a time: files, processes,
-pipes, signals, threads and sockets, in 30 short exercises.
+Learn the Linux system-call API in C, one lesson at a time: files,
+processes, pipes, signals, threads and sockets, in 30 short exercises.
 
 **https://codeladder.pages.dev**
 
 Each exercise is a small C function you implement against real tests, and
 a page in three steps: Learn (the lesson), Example (a demo program to
-compile and run) and Exercise (the editor and the tests). The site runs a
-real 64-bit Linux (RISC-V, Linux 4.15, musl, TinyCC) inside your browser
-tab, compiles your code there and runs the tests against the real kernel.
-On the Example and Exercise steps you also get a terminal in that Linux
-(`sh`, `vi`, `gcc`, `make`, `strace`): click a command in the lesson to run
-it, edit your solution in `vi` or in the editor (they share the exercise
-folder), and run `make test` yourself. No install, no account; your code
-and progress stay in your browser. Files you make in the terminal live only
-in that tab; your solution in the editor is saved.
-When a test fails, the mentor explains what went wrong: errno and signal
-names in plain English, compiler messages, leaked file descriptors, zombie
-processes, and common Linux API mistakes in your code.
+compile and run) and Exercise (the editor and the tests). The page is
+drawn as the two sides of a system call: what you read and write on a
+light side, what Linux offers and answers (the calls, commands, test
+results and the terminal) on a petrol side, with a yellow line between
+them. The site runs a real 64-bit Linux (RISC-V, Linux 4.15, musl, TinyCC)
+inside your browser tab, compiles your code there and runs the tests
+against the real kernel. On the Example and Exercise steps you also get a
+terminal in that Linux (`sh`, `vi`, `gcc`, `make`, `strace`): click a
+command in the lesson to run it, edit your solution in `vi` or in the
+editor (they share the exercise folder), and run `make test` yourself. No
+install, no account; your code and progress stay in your browser. Files
+you make in the terminal live only in that tab; your solution in the
+editor is saved. When a test fails, the mentor explains what went wrong:
+errno and signal names in plain English, compiler messages, leaked file
+descriptors, zombie processes, and common Linux API mistakes in your code.
 
 The editor has a C assistant: clangd, the C language server, also compiled
 to WebAssembly and running in your browser, for completions, documentation
@@ -37,7 +40,7 @@ curl -fsSL https://codeladder.pages.dev/dl/copy-file.tar.gz | tar xz && cd copy-
 `make sanitize` runs the same tests with AddressSanitizer and
 UndefinedBehaviorSanitizer.
 
-## The ladder
+## The lessons
 
 | Unit | Exercises |
 | --- | --- |
