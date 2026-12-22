@@ -27,16 +27,18 @@ function escapeHtml(text) {
   return String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 }
 
-/** Escape text, turning `code` spans into <code>. */
+/** Escape text, turning `code` spans into <code> and **stressed** words into <strong>. */
 function inline(text) {
   return String(text)
     .split(/(`[^`]+`)/)
-    .map((part) => (part.length > 2 && part.startsWith('`') && part.endsWith('`') ? `<code>${escapeHtml(part.slice(1, -1))}</code>` : escapeHtml(part)))
+    .map((part) => (part.length > 2 && part.startsWith('`') && part.endsWith('`')
+      ? `<code>${escapeHtml(part.slice(1, -1))}</code>`
+      : escapeHtml(part).replace(/\*\*(\S(?:.*?\S)?)\*\*/g, '<strong>$1</strong>')))
     .join('');
 }
 
 const isWord = (c) => /[A-Za-z0-9_]/.test(c);
-const plain = (text) => text.replace(/`/g, '');
+const plain = (text) => text.replace(/`|\*\*/g, '');
 const longestWord = (text) => Math.max(0, ...plain(text).split(/\s+/).map((w) => w.length));
 
 function findPart(call, part, taken) {

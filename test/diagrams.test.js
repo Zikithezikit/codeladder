@@ -21,6 +21,13 @@ describe('call diagrams', () => {
     assert.throws(() => renderCall('x = f(a)\nb: missing\n'), /does not occur/);
     assert.throws(() => renderCall('x = f(a)\n'), /at least one/);
   });
+
+  test('a label may stress a word, as the lesson text does', () => {
+    const html = renderCall('c = accept(lfd)\nc: a **new** socket, or `-1`\nlfd: the **listening** `socket`\n');
+    assert.match(html, /a <strong>new<\/strong> socket, or <code>-1<\/code>/);
+    assert.match(html, /the <strong>listening<\/strong> <code>socket<\/code>/);
+    assert.doesNotMatch(html, /\*\*/);
+  });
 });
 
 describe('flow diagrams', () => {
