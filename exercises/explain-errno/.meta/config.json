@@ -5,6 +5,7 @@
   "difficulty": 1,
   "concepts": ["errno", "error numbers", "strerror()", "perror()", "saving errno", "standard error"],
   "syscalls": ["open", "close", "write"],
+  "built": "You have your own `perror` now, and it leaves `errno` the way it found it.",
   "files": {
     "solution": "explain_errno.c",
     "header": "explain_errno.h",

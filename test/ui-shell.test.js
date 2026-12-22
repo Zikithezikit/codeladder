@@ -45,13 +45,13 @@ describe('terminal panel helpers', () => {
     assert.equal(HEADER_NOTE, 'Files you make in the terminal live only in this tab: closing or reloading '
       + 'the page clears them. Your solution in the editor is saved.');
     assert.match(RESTART_CONFIRM, /running programs stop/i);
-    assert.match(RESTART_CONFIRM, /files made in the terminal are deleted/i);
+    assert.match(RESTART_CONFIRM, /files you made in the terminal are deleted/i);
     assert.match(RESTART_CONFIRM, /solution is kept and written back/i);
   });
 
   test('on the home page, where there is no solution, nothing is said about one', () => {
     assert.match(HOME_RESTART_CONFIRM, /running programs stop/i);
-    assert.match(HOME_RESTART_CONFIRM, /files made in the terminal are deleted/i);
+    assert.match(HOME_RESTART_CONFIRM, /files you made in the terminal are deleted/i);
     assert.match(HOME_GREETING, /close or reload/i);
     for (const text of [HOME_RESTART_CONFIRM, HOME_GREETING]) assert.doesNotMatch(text, /solution/i);
   });
@@ -68,7 +68,7 @@ describe('terminal panel helpers', () => {
     assert.equal(shellStatusText('ready'), 'Linux ready');
     assert.equal(shellStatusText('busy'), 'Linux ready');
     assert.equal(shellStatusText('crashed'), 'Linux stopped');
-    assert.match(shellStatusText('unavailable'), /not available/);
+    assert.match(shellStatusText('unavailable'), /can't run in this browser/);
   });
 
   test('the terminal\'s own answers are not keystrokes', () => {

@@ -15,7 +15,7 @@ import {
   scrollToRead, tocEntries,
 } from './exercise-text.js';
 import { runLint } from './feedback.js';
-import { VM_UNAVAILABLE_TEXT, downloadUrl, localCommand, summaryText } from './format.js';
+import { VM_UNAVAILABLE_TEXT, downloadUrl, localCommand, spokenOutcome } from './format.js';
 import { outcomeLine, renderResults } from './results.js';
 import { createRunButtons } from './run-buttons.js';
 import { createShellPanel } from './shell.js';
@@ -30,7 +30,7 @@ const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigat
 const RUN_SHORTCUT = isMac ? '⌘ Enter' : 'Ctrl+Enter';
 const UNDO_KEY = isMac ? '⌘Z' : 'Ctrl+Z';
 const STEP_LABELS = { learn: 'Learn', example: 'Example', exercise: 'Exercise' };
-const MAKE_TEST_NOTE = 'Typing make test in the terminal runs the same tests; only Run tests records your progress.';
+const MAKE_TEST_NOTE = 'You can also type make test in the terminal. It runs the same tests, but only Run tests records your progress.';
 
 /** The "Work locally" box: copyable one-liner and a direct download link. */
 export function workLocallyBox(slug) {
@@ -61,8 +61,8 @@ export function workLocallyBox(slug) {
   }, icon('copy'), 'Copy');
   return h('section', { class: 'work-locally', 'aria-labelledby': `local-${slug}` },
     h('h2', { id: `local-${slug}` }, 'Work locally'),
-    h('p', null, 'Prefer your own editor? Run this in a Linux terminal (or WSL) with ', h('code', null, 'gcc'),
-      ' or ', h('code', null, 'clang'), ' and ', h('code', null, 'make'), ' installed:'),
+    h('p', null, "Rather use your own editor? If you're on Linux (or WSL) and have ", h('code', null, 'gcc'),
+      ' or ', h('code', null, 'clang'), ' and ', h('code', null, 'make'), ', run this in a terminal:'),
     h('div', { class: 'command-row' }, h('pre', { class: 'command-box kernel' }, code), copy),
     h('p', { class: 'small' },
       h('a', { href: downloadUrl(slug), download: `${slug}.tar.gz` }, icon('download'), ` Download ${slug}.tar.gz`),
@@ -453,9 +453,18 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
     return h('a', { class: 'button button-next', href: link.href }, link.text);
   };
   let lastResult = null;
+  // How many tests passed in the last run that finished, and in the one
+  // before the result shown: the outcome says whether it got further.
+  let lastCount;
+  let countBefore;
+  const outcomeOptions = (result) => ({
+    timeoutSeconds: result?.timeLimitSeconds ?? ex.timeout_seconds,
+    built: ex.built,
+    before: countBefore,
+  });
   const showResults = (result, findings) => {
     lastResult = result;
-    showOutcome(result && outcomeLine(result, { timeoutSeconds: result.timeLimitSeconds ?? ex.timeout_seconds }));
+    showOutcome(result && outcomeLine(result, outcomeOptions(result)));
     resultsBody.replaceChildren(...renderResults(result, findings, {
       exercise: ex,
       testFile: test,
@@ -519,7 +528,7 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
       h('span', { class: 'spinner', 'aria-hidden': 'true' }),
       vmState === 'ready' || vmState === 'busy'
         ? 'Compiling and running the tests in Linux...'
-        : 'Waiting for Linux to boot, then compiling and running the tests...'));
+        : "Linux is still booting. The tests will run as soon as it's up..."));
     announce('Running the tests.');
     let result;
     const failed = (status, error) => ({
@@ -540,6 +549,8 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
     if (result.status !== 'internal-error' && result.status !== 'crashed') {
       progress.recordRun(slug, result.status === 'passed');
     }
+    countBefore = lastCount;
+    if (result.status === 'passed' || result.status === 'failed') lastCount = result.summary?.passed;
     showResults(result, findings);
     // Nothing is printed while a program (vi) holds the terminal.
     shell.printTranscript(transcriptFor(result, ex));
@@ -551,8 +562,7 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
     runButton.disabled = false;
     runLabel.textContent = 'Run tests';
     results.setAttribute('aria-busy', 'false');
-    // The same sentence the results panel starts with.
-    announce(summaryText(result, { timeoutSeconds: result?.timeLimitSeconds ?? ex.timeout_seconds }).text);
+    announce(spokenOutcome(result, outcomeOptions(result)));
     // Stacked, the results may be below the window: bring Run tests and the
     // outcome up, unless the learner can already read it.
     if (resultsOffScreen(results.getBoundingClientRect(), window.innerHeight)) {
@@ -574,11 +584,12 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
 
   runButton.addEventListener('click', runTests);
   resetButton.addEventListener('click', () => {
-    if (!window.confirm(`Reset ${solution} to the starting code? Your changes to this file will be lost.`)) return;
+    if (!window.confirm(`Reset ${solution} to the starting code? You'll lose your changes to this file.`)) return;
     mainEditor.setValue(ex.stub);
     progress.clearCode(slug);
     sync?.reset(ex.stub);
     const findings = runLint(ex.stub);
+    lastCount = undefined;
     showResults(null, findings);
     markLint(findings);
     updateNextSlot();
@@ -675,9 +686,9 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
 function renderNotFound(root, slug, loadFailed) {
   document.title = 'Not found · CodeLadder';
   root.replaceChildren(h('section', { class: 'page narrow' },
-    h('h1', null, loadFailed ? 'This lesson could not be loaded' : 'Lesson not found'),
+    h('h1', null, loadFailed ? "This lesson didn't load" : 'Lesson not found'),
     loadFailed
-      ? h('p', null, 'Check your connection and reload the page.')
-      : h('p', null, 'There is no lesson called ', h('code', null, slug), '. Maybe the link is old?'),
+      ? h('p', null, 'Check your connection, then reload the page.')
+      : h('p', null, "There's no lesson called ", h('code', null, slug), '. Maybe the link is old?'),
     h('p', null, h('a', { class: 'button', href: '#/' }, 'See all lessons'))));
 }

@@ -26,6 +26,7 @@ exercises/<slug>/
   "difficulty": 2,
   "concepts": ["open()", "read()", "write()", "close()", "short reads", "partial writes", "errno"],
   "syscalls": ["open", "read", "write", "close"],
+  "built": "That's `cp` without the options: two descriptors, a buffer and a loop.",
   "files": {
     "solution": "copy_file.c",
     "header": "copy_file.h",
@@ -40,6 +41,10 @@ exercises/<slug>/
   comes from that file.
 - `syscalls`: the functions the student calls, by their man-page names
   (`opendir`, `execvp`), not the kernel calls underneath (`getdents64`).
+- `built`: a sentence or two shown when every test passes, saying what
+  the student just built and where they have met it before. Backticks
+  mark code. Keep it true and specific; without it the site says "Well
+  done!".
 - `difficulty`: 1 (easy) to 3 (hard).
 - `timeout_seconds` (default 10): the time budget of a test run in the
   browser guest (which is ~10-30x slower than a laptop). Each test may

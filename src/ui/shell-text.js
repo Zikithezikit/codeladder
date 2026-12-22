@@ -6,24 +6,24 @@ export const HEADER_NOTE = 'Files you make in the terminal live only in this tab
   + 'the page clears them. Your solution in the editor is saved.';
 
 export const RESTART_TITLE = 'Restart Linux?';
-export const RESTART_CONFIRM = 'Running programs stop and files made in the terminal are deleted. '
+export const RESTART_CONFIRM = 'Running programs stop, and files you made in the terminal are deleted. '
   + 'Your solution is kept and written back.';
 
 /** After a reboot, once the exercise folder is written again (src/ui/exercise.js). */
-export const RESTARTED_NOTE = 'Linux was restarted: programs stopped and files made in the terminal are gone. '
-  + 'Your solution was written back.';
+export const RESTARTED_NOTE = 'Linux was restarted. Programs stopped and files you made in the terminal are gone, '
+  + 'but your solution is back in its folder.';
 /** When a page's files could not be written (src/ui/sync.js, src/ui/home-shell.js). */
-export const FOLDER_FAILED_NOTE = 'The files for this page could not be written into Linux; '
-  + 'they are written again when the next shell starts.';
+export const FOLDER_FAILED_NOTE = "This page's files couldn't be written into Linux. "
+  + 'They get another try when the next shell starts.';
 
 /** The same three on the home page, whose terminal has no solution behind it. */
 export const HOME_GREETING = 'Nothing you do here can hurt your computer, so poke around. '
   + 'Files you make are gone when you close or reload the tab.';
-export const HOME_RESTART_CONFIRM = 'Running programs stop and files made in the terminal are deleted.';
-export const HOME_RESTARTED_NOTE = 'Linux was restarted: programs stopped and files made in the terminal are gone.';
+export const HOME_RESTART_CONFIRM = 'Running programs stop, and files you made in the terminal are deleted.';
+export const HOME_RESTARTED_NOTE = 'Linux was restarted. Programs stopped and files you made in the terminal are gone.';
 export const SHELL_ENDED = '[shell ended: press Enter for a new one]';
 /** Linux did not answer the request for a shell (src/vm/client.js, openShell). */
-export const SHELL_NO_ANSWER = '[the shell did not start: press Enter to try again]';
+export const SHELL_NO_ANSWER = "[the shell didn't start: press Enter to try again]";
 
 /** Under the terminal: the way out for keyboard users (see createFocusEscape). */
 export const KEYS_NOTE = 'Tab completes. To leave the terminal, press Esc and then Tab.';
@@ -86,7 +86,7 @@ export function shellStatusText(status) {
     case 'crashed':
       return 'Linux stopped';
     case 'unavailable':
-      return 'Linux is not available in this browser';
+      return "Linux can't run in this browser";
     default:
       return 'Starting Linux…';
   }

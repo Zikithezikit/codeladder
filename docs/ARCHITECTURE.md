@@ -463,7 +463,10 @@ programming:
   foreground (their title says so): the command's keys would go to that
   program, vi's buffer for one. The results' head shows the Linux VM
   state ("Linux: booting... 2.1 s", "Linux: ready"). Results: the
-  outcome first (in the head, in place of the title "Results"), then compile diagnostics with hints (click jumps to the
+  outcome first (in the head, in place of the title "Results"; from the
+  second run on it says how many more or fewer tests pass than last time),
+  after a clean pass the lesson's own line about what was built (`built`
+  in its config.json), then compile diagnostics with hints (click jumps to the
   line), per-test status (failing first) with failure details
   (expected/actual, errno names), fd-leak/zombie warnings with
   explanations, crash signals and timeouts explained, and mentor lint

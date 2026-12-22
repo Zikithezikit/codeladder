@@ -5,6 +5,7 @@
   "difficulty": 2,
   "concepts": ["file offsets", "lseek()", "pread()", "pwrite()", "file holes", "ESPIPE"],
   "syscalls": ["lseek", "pread", "pwrite"],
+  "built": "Fixed-size records, found with one multiplication. Some simple databases keep their tables this way.",
   "files": {
     "solution": "file_offsets.c",
     "header": "file_offsets.h",

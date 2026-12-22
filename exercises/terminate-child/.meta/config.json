@@ -5,6 +5,7 @@
   "difficulty": 2,
   "concepts": ["kill()", "SIGTERM", "SIGKILL", "grace periods", "waitpid(WNOHANG)", "pid reuse"],
   "syscalls": ["kill", "waitpid", "nanosleep", "clock_gettime"],
+  "built": "`docker stop` does the same: `SIGTERM`, a few seconds to clean up, and `SIGKILL` if that didn't help.",
   "files": {
     "solution": "terminate_child.c",
     "header": "terminate_child.h",

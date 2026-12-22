@@ -29,7 +29,7 @@ export function mainAction(lessons, statusOf) {
   if (lessons.length === 0) return { kind: 'empty', slug: null, number: null, text: 'No lessons yet.' };
   const i = lessons.findIndex((l) => statusOf(l.slug) !== 'passed');
   if (i < 0) {
-    return { kind: 'done', slug: null, number: null, text: `You finished all ${lessons.length} lessons.` };
+    return { kind: 'done', slug: null, number: null, text: `You finished all ${lessons.length} lessons. Now go build something.` };
   }
   const { slug, title } = lessons[i];
   const number = i + 1;

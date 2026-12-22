@@ -384,6 +384,7 @@ export function loadExercise(root, slug, unitId) {
   need(Number.isInteger(config.difficulty) && config.difficulty >= 1 && config.difficulty <= 3, '"difficulty" must be 1, 2 or 3');
   need(isStringArray(config.concepts), '"concepts" must be an array of strings');
   need(config.syscalls === undefined || isStringArray(config.syscalls), '"syscalls" must be an array of strings');
+  need(config.built === undefined || (typeof config.built === 'string' && config.built.trim()), '"built" must be a sentence or two');
   const timeout = config.timeout_seconds ?? 10;
   need(typeof timeout === 'number' && timeout > 0 && timeout <= 600, '"timeout_seconds" must be a positive number');
   const files = config.files ?? {};
@@ -448,6 +449,7 @@ export function loadExercise(root, slug, unitId) {
       difficulty: config.difficulty,
       concepts: config.concepts,
       syscalls: config.syscalls ?? [],
+      built: config.built?.trim() ?? '',
       files: { solution: files.solution, header: files.header, test: files.test },
       timeout_seconds: timeout,
       extra_files: extra.map((rel) => path.basename(rel)),

@@ -2,8 +2,8 @@
 // per-test results (expected/actual, errno names, crash signals, timeouts),
 // fd-leak/zombie warnings and the mentor's lint findings, each with its
 // explanation. Input: a result from src/runner/run.js (docs/ARCHITECTURE.md).
-import { h, icon } from './dom.js';
-import { failureLeads, failureText, showsValues, summaryText, tidyPath, warningText, warningTitle } from './format.js';
+import { h, icon, inlineCode } from './dom.js';
+import { failureLeads, failureText, passedCleanly, showsValues, summaryText, tidyPath, warningText, warningTitle } from './format.js';
 
 function basename(file) {
   return String(file ?? '').split('/').pop();
@@ -12,12 +12,6 @@ function basename(file) {
 /** Segments ([string | {code}]) -> nodes. */
 export function rich(segments) {
   return (segments ?? []).map((s) => (s && typeof s === 'object' ? h('code', null, s.code) : s));
-}
-
-/** Text with `backtick code` -> nodes (mentor hints use backticks). */
-export function inlineCode(text) {
-  const parts = String(text ?? '').split(/(`[^`\n]+`)/);
-  return parts.filter(Boolean).map((p) => (p.length > 2 && p.startsWith('`') && p.endsWith('`') ? h('code', null, p.slice(1, -1)) : p));
 }
 
 /** A hint box: title, explanation, fix. */
@@ -58,9 +52,9 @@ function jumpButton(ctx, file, line, column, label, cls = 'diag-loc') {
   }, label);
 }
 
-/** The outcome in a sentence, which heads the panel. */
-export function outcomeLine(result, { timeoutSeconds } = {}) {
-  const { kind, text } = summaryText(result, { timeoutSeconds });
+/** The outcome in a sentence, which heads the panel (options: see summaryText). */
+export function outcomeLine(result, options) {
+  const { kind, text } = summaryText(result, options);
   return h('p', { class: ['status-line', `status-line-${kind}`] },
     icon(kind === 'ok' ? 'pass' : kind === 'error' ? 'warning' : 'fail'), h('span', null, text));
 }
@@ -104,7 +98,7 @@ function testItem(test, ctx) {
     details.push(h('p', { class: 'failure-text' },
       test.seconds
         ? `Still running after ${test.seconds} seconds, so the test was stopped.`
-        : 'This test was running when the time limit stopped the tests.'));
+        : 'This test was running when the time ran out.'));
     if (test.hint) details.push(onceHint(test.hint, ctx));
   }
   if (f?.line > 0 && ctx.testFile) {
@@ -171,8 +165,8 @@ function warningsSection(tests) {
   return h('section', { class: 'panel-section' },
     h('h3', null, 'Resource warnings'),
     h('p', { class: 'muted small' },
-      'After every test the harness checks for leaked file descriptors and child processes that were never waited for. ',
-      'They do not fail a test, but they are real bugs.'),
+      'After each test the site looks for file descriptors left open and child processes nobody waited for. ',
+      "They don't fail the test, but they're real bugs."),
     h('ul', { class: 'finding-list' }, [...byKind].map(([kind, { hint, tests: names }]) =>
       h('li', { class: 'finding finding-warning' },
         h('div', { class: 'diag-head' },
@@ -189,11 +183,16 @@ const RANK = { crash: 0, timeout: 1, fail: 2, 'not-run': 3, pass: 4 };
  *   findings: lint findings for the current code
  *   ctx:      {exercise, testFile, jumpableFiles: Set, onJump(file, line, col),
  *              nextLink: Node|null}
+ * After a clean pass the lesson's own line comes first: what the learner
+ * just built (exercise.built, from config.json).
  */
 export function renderResults(result, findings, context) {
   const ctx = { ...context, seenHints: new Set() };
   const parts = [];
   if (result) {
+    if (passedCleanly(result) && ctx.exercise?.built) {
+      parts.push(h('p', { class: 'built' }, inlineCode(ctx.exercise.built)));
+    }
     if (result.status === 'passed' && ctx.nextLink) parts.push(ctx.nextLink);
 
     if (result.status === 'internal-error' && result.error) {
@@ -201,7 +200,7 @@ export function renderResults(result, findings, context) {
     }
     if (result.truncated) {
       parts.push(h('p', { class: 'muted small' },
-        'The program printed so much output that the rest was cut off. Is a loop printing without end?'));
+        'The program printed so much that the rest was cut off. Is there a loop that never stops printing?'));
     }
 
     const diags = result.compile?.diagnostics ?? [];
@@ -230,7 +229,7 @@ export function renderResults(result, findings, context) {
   if (findings && findings.length) {
     parts.push(h('section', { class: 'panel-section' },
       h('h3', null, 'Mentor notes'),
-      h('p', { class: 'muted small' }, 'A quick read of your code for common Linux API mistakes. Notes are advice: they do not fail the tests.'),
+      h('p', { class: 'muted small' }, "From a quick look through your code for common mistakes with Linux calls. They're suggestions: they don't affect the tests."),
       h('ul', { class: 'finding-list' }, findings.map((f) => findingItem(f, ctx)))));
   }
 
@@ -241,7 +240,7 @@ export function renderResults(result, findings, context) {
   }
 
   if (!parts.length) {
-    parts.push(h('p', { class: 'muted' }, 'Test results will show up here. Write your solution and press "Run tests".'));
+    parts.push(h('p', { class: 'muted' }, 'Nothing here yet. Write your solution, press Run tests, and see what Linux makes of it.'));
   }
   return parts;
 }

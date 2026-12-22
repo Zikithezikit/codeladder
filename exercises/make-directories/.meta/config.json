@@ -5,6 +5,7 @@
   "difficulty": 2,
   "concepts": ["mkdir()", "umask", "EEXIST", "ENOTDIR", "path components"],
   "syscalls": ["mkdir", "stat"],
+  "built": "`mkdir -p` works like this. It doesn't mind being run twice, which is why install scripts lean on it.",
   "files": {
     "solution": "make_directories.c",
     "header": "make_directories.h",

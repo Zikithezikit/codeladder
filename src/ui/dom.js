@@ -33,6 +33,12 @@ export function append(el, children) {
   return el;
 }
 
+/** Text with `backtick code` -> nodes (mentor hints, unit summaries). */
+export function inlineCode(text) {
+  const parts = String(text ?? '').split(/(`[^`\n]+`)/);
+  return parts.filter(Boolean).map((p) => (p.length > 2 && p.startsWith('`') && p.endsWith('`') ? h('code', null, p.slice(1, -1)) : p));
+}
+
 export function clear(el) {
   while (el.firstChild) el.removeChild(el.firstChild);
   return el;

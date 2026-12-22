@@ -4,49 +4,49 @@
     {
       "id": "file-io",
       "title": "File I/O with file descriptors",
-      "summary": "open, read, write, close, lseek: the system calls under every file operation.",
+      "summary": "Opening, reading, writing and closing files, and jumping around inside them.",
       "exercises": ["write-message", "read-file", "copy-file", "count-lines", "append-log", "file-offsets"]
     },
     {
       "id": "robust-io",
       "title": "Errors and robust I/O",
-      "summary": "errno, partial reads and writes, EINTR, and redirecting descriptors with dup2.",
+      "summary": "What to do when a call fails, or does only half of what you asked. Also, how the shell's `>` works.",
       "exercises": ["explain-errno", "write-all", "redirect-stdout"]
     },
     {
       "id": "filesystem",
       "title": "Files and directories",
-      "summary": "stat, directories, links and permissions.",
+      "summary": "What a file is, who may use it, and what's in a directory. You'll also delete a whole tree without following a link out of it.",
       "exercises": ["file-info", "list-directory", "make-directories", "remove-tree"]
     },
     {
       "id": "processes",
       "title": "Processes",
-      "summary": "fork, exec, wait, exit status, and why zombies happen.",
+      "summary": "How one program starts another and finds out how it ended. Zombies included.",
       "exercises": ["fork-basics", "wait-for-child", "decode-status", "run-command", "reap-children"]
     },
     {
       "id": "ipc",
       "title": "Pipes and shared memory",
-      "summary": "Moving data between processes: pipes, FIFOs and shared mappings.",
+      "summary": "How processes talk to each other, from the shell's `|` to a piece of memory they share.",
       "exercises": ["pipe-message", "capture-output", "pipeline", "named-pipe", "shared-counter"]
     },
     {
       "id": "signals",
       "title": "Signals",
-      "summary": "sigaction, async-signal safety, timeouts and terminating processes.",
+      "summary": "Counting signals, giving up on a read that takes too long, and stopping a process that won't stop by itself.",
       "exercises": ["signal-counter", "read-with-timeout", "terminate-child"]
     },
     {
       "id": "threads",
       "title": "Threads",
-      "summary": "pthread_create, pthread_join, and protecting shared data with a mutex.",
+      "summary": "Splitting work between threads, and keeping them from stepping on each other.",
       "exercises": ["parallel-sum", "mutex-counter"]
     },
     {
       "id": "sockets",
       "title": "Sockets",
-      "summary": "Talking over socketpair and TCP on the loopback interface.",
+      "summary": "A conversation between two processes: first over a connected pair of sockets, then over real TCP.",
       "exercises": ["socketpair-echo", "tcp-echo"]
     }
   ]

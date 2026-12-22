@@ -5,6 +5,7 @@
   "difficulty": 1,
   "concepts": ["stat()", "lstat()", "fstat()", "file types", "permission bits", "symbolic links", "hard links"],
   "syscalls": ["stat", "lstat", "fstat"],
+  "built": "Nearly every column `ls -l` prints comes from the `struct stat` you just read.",
   "files": {
     "solution": "file_info.c",
     "header": "file_info.h",

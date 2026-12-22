@@ -5,6 +5,7 @@
   "difficulty": 2,
   "concepts": ["pipe()", "fork()", "closing unused pipe ends", "end of file on a pipe", "waitpid()"],
   "syscalls": ["pipe", "fork", "read", "write", "close", "waitpid", "_exit"],
+  "built": "`git log` feeds its pager this way: the parent writes into a pipe, and the child reads until the pipe is closed.",
   "files": {
     "solution": "pipe_message.c",
     "header": "pipe_message.h",

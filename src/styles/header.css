@@ -125,6 +125,12 @@ body[data-route="exercise"] .site-nav {
   font-size: var(--text-small);
 }
 
-.site-footer p {
+.footer-text {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 2.5rem;
+}
+
+.footer-text p {
   margin: 0;
 }

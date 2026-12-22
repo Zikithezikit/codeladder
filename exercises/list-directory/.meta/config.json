@@ -16,6 +16,7 @@
     "readdir",
     "closedir"
   ],
+  "built": "You have your own `ls -A` now, minus the printing.",
   "files": {
     "solution": "list_directory.c",
     "header": "list_directory.h",

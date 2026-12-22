@@ -19,6 +19,7 @@
     "unlink",
     "rmdir"
   ],
+  "built": "That's `rm -r`. Yours removes a symbolic link and leaves whatever it points to alone.",
   "files": {
     "solution": "remove_tree.c",
     "header": "remove_tree.h",

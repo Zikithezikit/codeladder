@@ -5,6 +5,7 @@
   "difficulty": 2,
   "concepts": ["sigaction()", "signal handlers", "volatile sig_atomic_t", "async-signal safety", "SA_RESTART", "pending signals"],
   "syscalls": ["sigaction", "sigemptyset"],
+  "built": "Your handler adds one and gets out. Good signal handlers are about that short.",
   "files": {
     "solution": "signal_counter.c",
     "header": "signal_counter.h",

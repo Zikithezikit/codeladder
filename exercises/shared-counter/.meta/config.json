@@ -5,6 +5,7 @@
   "difficulty": 3,
   "concepts": ["mmap(MAP_SHARED | MAP_ANONYMOUS)", "memory shared with child processes", "process-shared semaphore", "race conditions", "munmap()"],
   "syscalls": ["mmap", "sem_init", "sem_wait", "sem_post", "sem_destroy", "munmap"],
+  "built": "Several processes just added to the same number at the same time, and no addition got lost.",
   "files": {
     "solution": "shared_counter.c",
     "header": "shared_counter.h",

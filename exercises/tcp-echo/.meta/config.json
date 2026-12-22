@@ -5,6 +5,7 @@
   "difficulty": 3,
   "concepts": ["socket()", "bind()", "listen()", "accept()", "connect()", "getsockname()", "SO_REUSEADDR", "byte order", "ECONNREFUSED"],
   "syscalls": ["socket", "setsockopt", "bind", "listen", "getsockname", "accept", "connect", "send", "recv", "close"],
+  "built": "That's a server. All it does is repeat what it hears, but web servers start with the same calls: `socket`, `bind`, `listen`, `accept`.",
   "files": {
     "solution": "tcp_echo.c",
     "header": "tcp_echo.h",

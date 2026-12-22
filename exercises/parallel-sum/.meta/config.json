@@ -5,6 +5,7 @@
   "difficulty": 2,
   "concepts": ["pthread_create()", "pthread_join()", "passing arguments to a thread", "splitting work", "error numbers from pthread functions"],
   "syscalls": ["pthread_create", "pthread_join"],
+  "built": "You split one sum between threads and never needed a lock, because no two of them wrote to the same place.",
   "files": {
     "solution": "parallel_sum.c",
     "header": "parallel_sum.h",

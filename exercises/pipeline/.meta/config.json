@@ -5,6 +5,7 @@
   "difficulty": 3,
   "concepts": ["pipe()", "dup2()", "fork() and exec", "closing every unused pipe end", "SIGPIPE", "exit status of a pipeline"],
   "syscalls": ["pipe", "fork", "dup2", "execvp", "close", "waitpid", "_exit"],
+  "built": "That's the shell's `|`: one pipe, two children, and a parent that remembers to close its ends.",
   "files": {
     "solution": "pipeline.c",
     "header": "pipeline.h",

@@ -2,7 +2,7 @@
 // order, each one row across both sides: on your side its number, title and
 // state; on Linux's side the calls it uses.
 import { loadIndex, orderedExercises } from './data.js';
-import { h, icon } from './dom.js';
+import { h, icon, inlineCode } from './dom.js';
 import { createHomeShell } from './home-shell.js';
 import { doneText, fitCalls, lessonState, mainAction } from './lessons.js';
 
@@ -49,9 +49,9 @@ function progressTools(ctx) {
     try {
       if (file.size > 5_000_000) throw new Error('The file is too large.');
       const { added, updated, skipped, saved } = progress.importJSON(await file.text());
-      let text = `Imported: ${added} new exercise${added === 1 ? '' : 's'}, ${updated} updated.`;
+      let text = `Imported: ${added} new lesson${added === 1 ? '' : 's'}, ${updated} updated.`;
       if (skipped) text += ` ${skipped} invalid entr${skipped === 1 ? 'y was' : 'ies were'} skipped.`;
-      if (!saved) text += ' Your browser could not save the result, so it lasts only until you close this tab.';
+      if (!saved) text += " Your browser couldn't save it, though, so it lasts only until you close this tab.";
       // The message is a status region: screen readers announce it.
       message.textContent = text;
       message.className = saved ? 'tools-message ok' : 'tools-message error';
@@ -67,8 +67,8 @@ function progressTools(ctx) {
       h('h2', { id: 'tools-title', class: 'tools-title' }, 'Your progress'),
       h('p', { class: 'muted' },
         progress.persistent
-          ? 'Your progress and code are saved in this browser only. To move to another computer, export a file and import it there.'
-          : 'This browser blocks local storage, so your progress lasts only until you close the tab. Export a file to keep it.'),
+          ? 'Your code and progress live in this browser and nowhere else. Changing computers? Export them to a file here and import it there.'
+          : "This browser won't let the site save anything, so your progress is gone once you close the tab. Export it to a file to keep it."),
       h('div', { class: 'button-row' },
         h('button', {
           type: 'button',
@@ -156,7 +156,7 @@ export async function renderHome(root, ctx) {
           h('div', { class: 'sides unit-head' },
             h('div', { class: 'home-you' },
               h('h2', { id: titleId, class: 'unit-title' }, unit.title),
-              unit.summary ? h('p', { class: 'unit-summary' }, unit.summary) : null),
+              unit.summary ? h('p', { class: 'unit-summary' }, inlineCode(unit.summary)) : null),
             h('p', { class: 'kernel home-linux unit-count' }, doneText(sum.passed, sum.total))),
           h('ol', { class: 'lessons', start: String(counter + 1) },
             unit.exercises.map((meta) => {
@@ -167,10 +167,10 @@ export async function renderHome(root, ctx) {
       });
 
     const hero = [
-      h('h1', { id: 'home-title', class: 'hero-title', tabindex: '-1', dataset: { focusKey: 'title' } }, 'You write the C. A real Linux kernel answers.'),
+      h('h1', { id: 'home-title', class: 'hero-title', tabindex: '-1', dataset: { focusKey: 'title' } }, 'You write the\u00a0C. A real Linux kernel answers.'),
       h('p', { class: 'hero-lead' },
-        'Short lessons in C on the calls every Linux program makes, from files and processes ',
-        'to pipes, signals, threads and sockets, with nothing to install and no account.'),
+        `These ${all.length} short lessons show you what happens when a Linux program opens a file, starts another `,
+        "program, catches a signal or talks over a socket. There's nothing to install and no account to make."),
       h('div', { class: 'hero-action' },
         action.slug
           ? h('a', { class: 'button button-primary', href: `#/ex/${action.slug}`, dataset: { focusKey: 'main' } }, action.text)
@@ -179,7 +179,10 @@ export async function renderHome(root, ctx) {
           ? h('p', { class: 'hero-count' }, doneText(total.passed, total.total))
           : null),
       h('p', { class: 'hero-note' },
-        'Prefer your own editor and compiler? Every lesson downloads with one command: ',
+        'You read for ten minutes or so, run a finished program, then write a small function yourself and test it. ',
+        "Expect some of the tests to fail at first. They'll tell you what went wrong."),
+      h('p', { class: 'hero-note' },
+        'Rather use your own editor and compiler? Every lesson also downloads with one command: ',
         h('a', { href: '#/local' }, 'work locally'), '.'),
     ];
 

@@ -5,6 +5,7 @@
   "difficulty": 1,
   "concepts": ["fork()", "getpid()", "getppid()", "_exit()", "waitpid()", "process IDs"],
   "syscalls": ["fork", "getpid", "getppid", "_exit", "waitpid", "open", "write", "close"],
+  "built": "One process went in and two came out. Every program on your system, except the first, began as somebody's child.",
   "files": {
     "solution": "fork_basics.c",
     "header": "fork_basics.h",

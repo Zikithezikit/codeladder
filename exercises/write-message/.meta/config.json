@@ -5,6 +5,7 @@
   "difficulty": 1,
   "concepts": ["file descriptors", "open()", "O_CREAT and its mode", "umask", "write()", "close()", "errno"],
   "syscalls": ["open", "write", "close"],
+  "built": "When a text editor saves a file, this is what happens underneath: `open`, `write` until it's all out, `close`.",
   "files": {
     "solution": "write_message.c",
     "header": "write_message.h",

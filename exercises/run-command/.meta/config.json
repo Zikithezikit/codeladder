@@ -5,6 +5,7 @@
   "difficulty": 2,
   "concepts": ["fork()", "execvp()", "waitpid()", "PATH search", "exit status 127", "_exit()", "EINTR"],
   "syscalls": ["fork", "execvp", "waitpid", "_exit"],
+  "built": "Put this in a loop that reads a line and splits it into words, and you have a small shell.",
   "files": {
     "solution": "run_command.c",
     "header": "run_command.h",

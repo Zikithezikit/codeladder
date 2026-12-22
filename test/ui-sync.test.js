@@ -639,7 +639,7 @@ describe('exercise folder', () => {
     assert.equal(vm.puts.length, 2);
     assert.equal(vm.puts[1].files['copy_file.c'], 'after');
     assert.equal(vm.puts[1].files.Makefile, 'test: ...');
-    assert.match(RESTARTED_NOTE, /^Linux was restarted: programs stopped and files made in the terminal are gone\. Your solution was written back\.$/);
+    assert.match(RESTARTED_NOTE, /^Linux was restarted\. Programs stopped and files you made in the terminal are gone, but your solution is back in its folder\.$/);
   });
 
   test('the folder written after a restart counts as the guest copy', async () => {

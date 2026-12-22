@@ -106,7 +106,7 @@ export function vmStatusText(status, { loadedBytes = 0, seconds = 0 } = {}) {
 
 /** Shown when the browser cannot run the emulator at all. */
 export const VM_UNAVAILABLE_TEXT =
-  'Linux cannot run in this browser: it needs WebAssembly and Web Workers, which are missing or turned off ' +
+  "Linux can't run in this browser: it needs WebAssembly and Web Workers, which are missing or turned off " +
   '(some security or lockdown modes do this). Try another browser, or work locally.';
 
 /** A complete sentence ending in punctuation. */
@@ -123,25 +123,25 @@ function sentence(text) {
  */
 export function vmErrorText(error) {
   const e = String(error ?? '').trim();
-  if (!e) return 'Linux stopped unexpectedly. It is not your code: run the tests again.';
+  if (!e) return "Linux stopped unexpectedly. It isn't your code: run the tests again.";
   if (e === VM_UNAVAILABLE_TEXT) return e;
   if (/WebAssembly|wasm.*(compile|instantiat)|CompileError/i.test(e) && !/HTTP \d/.test(e)) {
-    return 'Linux could not start because this browser does not allow WebAssembly ' +
+    return "Linux couldn't start because this browser doesn't allow WebAssembly " +
       '(some security or lockdown modes turn it off). Try another browser, or work locally.';
   }
   if (/failed to fetch|networkerror|load failed|network|HTTP \d{3}/i.test(e)) {
-    return 'Linux could not start because its files could not be downloaded. ' +
+    return "Linux couldn't start because its files couldn't be downloaded. " +
       'Check your internet connection and run the tests again.';
   }
   if (/cannot start the VM worker/i.test(e)) {
-    return 'Linux could not start in this browser (it could not start a background worker). ' +
+    return "Linux couldn't start in this browser: it needs a background worker, and the browser refused one. " +
       'Run the tests again; if it keeps happening, try another browser or work locally.';
   }
   if (/did not finish booting in time/i.test(e)) {
-    return 'Linux did not finish booting in time. Run the tests again; closing other busy tabs can help.';
+    return "Linux took too long to boot. Run the tests again; it can help to close other busy tabs.";
   }
   const detail = e.replace(/^(the emulator stopped|the VM worker failed):\s*/i, '');
-  if (detail !== e) return `The Linux emulator stopped unexpectedly (${detail.replace(/[.\s]+$/, '')}). It is not your code: run the tests again.`;
+  if (detail !== e) return `The Linux emulator stopped unexpectedly (${detail.replace(/[.\s]+$/, '')}). It isn't your code: run the tests again.`;
   return `${sentence(e)} Run the tests again.`;
 }
 
@@ -152,16 +152,16 @@ export function vmErrorText(error) {
 export function storageProblemText(problem) {
   switch (problem?.kind) {
     case 'newer':
-      return 'Your saved progress was written by a newer version of CodeLadder. Reload the page to get it. ' +
-        'Until then, nothing you do on this page is saved.';
+      return 'Your progress was saved by a newer version of CodeLadder than this page. Reload to get that version. ' +
+        'Until you do, nothing you do here is saved.';
     case 'unsaved':
-      return 'Your browser did not let CodeLadder save your latest progress (its storage may be full). ' +
-        'Export your progress to a file to keep it.';
+      return "Your browser couldn't save your latest progress; its storage may be full. " +
+        "Export your progress to a file so you don't lose it.";
     case 'corrupt':
       return problem.backupKey
-        ? 'The progress saved in this browser could not be read, so it starts over. ' +
-          `A copy of the unreadable data was kept in this browser's local storage under "${problem.backupKey}".`
-        : 'The progress saved in this browser could not be read, so it starts over.';
+        ? "Sorry, the progress saved in this browser couldn't be read, so it starts over. " +
+          `A copy of the unreadable data is still in this browser's local storage, under "${problem.backupKey}".`
+        : "Sorry, the progress saved in this browser couldn't be read, so it starts over.";
     default:
       return null;
   }
@@ -169,37 +169,66 @@ export function storageProblemText(problem) {
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-/** One-line summary of a run result: {kind: 'ok'|'fail'|'error', text}. */
-export function summaryText(result, { timeoutSeconds } = {}) {
+/** Whether every test passed and none left a descriptor open or a child behind. */
+export function passedCleanly(result) {
+  return result?.status === 'passed' && !(result.tests ?? []).some((t) => t.warnings?.length);
+}
+
+/** "3 of 9 tests pass so far."; from the second run on, compared with the last. */
+function countText(passed, total, before) {
+  if (total === 1) return "The test doesn't pass yet.";
+  if (before > 0 && passed === 0) return `None of the ${total} tests pass now. Last time ${before} did.`;
+  if (passed === 0) return `None of the ${total} tests pass yet.`;
+  const verb = passed === 1 ? 'passes' : 'pass';
+  if (!before || before === passed) return `${passed} of ${total} tests ${verb} so far.`;
+  const change = passed - before;
+  return `${passed} of ${total} tests ${verb}, ${Math.abs(change)} ${change > 0 ? 'more' : 'fewer'} than last time.`;
+}
+
+/**
+ * One-line summary of a run result: {kind: 'ok'|'fail'|'error', text}.
+ *   built:  the lesson's line for a clean pass (config.json), which follows
+ *           the summary where there is one, in place of "Well done!"
+ *   before: how many tests passed in the run before this one
+ */
+export function summaryText(result, { timeoutSeconds, built, before } = {}) {
   const { passed = 0, total = 0 } = result?.summary ?? {};
   switch (result?.status) {
     case 'passed': {
       const warned = (result.tests ?? []).filter((t) => t.warnings?.length).length;
       const all = total === 1 ? 'The test passed' : `All ${total} tests passed`;
-      return warned
-        ? { kind: 'ok', text: `${all}, but ${warned === 1 ? 'one test' : `${warned} tests`} left resources behind: see the warnings below.` }
-        : { kind: 'ok', text: `${all}. Well done!` };
+      if (warned) {
+        const which = total === 1 ? 'it' : warned === 1 ? 'one of them' : `${warned} of them`;
+        return { kind: 'ok', text: `${all}, but ${which} left something behind. The warnings below say what.` };
+      }
+      return { kind: 'ok', text: built ? `${all}.` : `${all}. Well done!` };
     }
     case 'failed':
-      return { kind: 'fail', text: `${passed} of ${plural(total, 'test')} passed.` };
+      return { kind: 'fail', text: countText(passed, total, before) };
     case 'compile-error':
-      return { kind: 'fail', text: 'Your code did not compile, so the tests did not run. Fix the errors below and run again.' };
+      return { kind: 'fail', text: "That didn't compile, so the tests didn't run. Fix the errors below, then run them again." };
     case 'timeout':
       return {
         kind: 'fail',
-        text: `The tests were stopped after ${timeoutSeconds ? `${timeoutSeconds} seconds` : 'the time limit'}` +
-          ` (${passed} of ${plural(total, 'test')} passed before that).`,
+        text: `${timeoutSeconds ? `Time ran out after ${timeoutSeconds} seconds` : 'Time ran out'}, so the tests were stopped. ` +
+          `${passed ? passed : 'None'} of ${plural(total, 'test')} had passed by then.`,
       };
     case 'crashed':
       if (result.outputFlood) {
-        return { kind: 'fail', text: 'Your program printed without end, so Linux had to be restarted. Look for a loop that never stops (and remove debug prints inside loops).' };
+        return { kind: 'fail', text: "Your program wouldn't stop printing, so Linux had to be restarted. Look for a loop that never ends, and take out any debug prints inside loops." };
       }
       return result.error
         ? { kind: 'error', text: vmErrorText(result.error) }
-        : { kind: 'fail', text: `The test program stopped before all tests finished (${passed} of ${total} passed).` };
+        : { kind: 'fail', text: `The test program stopped before it got through all the tests (${passed} of ${total} passed).` };
     default:
-      return { kind: 'error', text: 'Something went wrong while running the tests. It is not your code: please try again.' };
+      return { kind: 'error', text: "Something broke on the site's side, not in your code. Please run the tests again." };
   }
+}
+
+/** What screen readers hear after a run: what the panel starts with. */
+export function spokenOutcome(result, options = {}) {
+  const { text } = summaryText(result, options);
+  return passedCleanly(result) && options.built ? `${text} ${options.built.replaceAll('`', '')}` : text;
 }
 
 /**
@@ -286,7 +315,7 @@ export function failureText(failure) {
     case 'bool':
       return ['Expected ', { code: expr }, ` to be ${expected}, but it was ${actual}.`];
     case 'null':
-      return ['Expected ', { code: expr }, ' to be ', { code: 'NULL' }, ', but it was not.'];
+      return ['Expected ', { code: expr }, ' to be ', { code: 'NULL' }, ", but it wasn't."];
     case 'notnull':
       return ['Expected ', { code: expr }, ' to be a valid pointer, but it was ', { code: 'NULL' }, '.'];
     case 'exit':
@@ -302,28 +331,28 @@ export function failureText(failure) {
         ', the child must finish with ', { code: '_exit()' }, ' (or replace itself with ', { code: 'exec' },
         '), or it goes on running the caller\'s code as a second copy of the program.'];
     case 'setup':
-      return ['The test could not prepare its files (', { code: expr }, ' failed', actual ? [' with ', { code: String(actual).replace(/^-1 /, '') }] : '',
+      return ["The test couldn't prepare its files (", { code: expr }, ' failed', actual ? [' with ', { code: String(actual).replace(/^-1 /, '') }] : '',
         '). This is usually not your code, unless it left many descriptors open or changed the permissions of the test directory.'].flat();
     case 'file': {
       const file = String(expr).replace(/^contents of /, '');
       if (actual === 'NULL') {
-        return ['Expected the file ', { code: file }, ' to exist, but there is no such file.'];
+        return ['Expected the file ', { code: file }, " to exist, but there's no such file."];
       }
       const unreadable = /^UNREADABLE (\w+)/.exec(String(actual));
       if (unreadable) {
         if (unreadable[1] === 'EISDIR') {
-          return ['Expected ', { code: file }, ' to be a file, but it is a directory.'];
+          return ['Expected ', { code: file }, " to be a file, but it's a directory."];
         }
-        return ['The file ', { code: file }, ' exists, but the test cannot read it (', { code: unreadable[1] },
+        return ['The file ', { code: file }, " exists, but the test can't read it (", { code: unreadable[1] },
           '). Check the permission bits your code created it with.'];
       }
-      return ['The file ', { code: file }, ' does not hold the expected contents.'];
+      return ['The file ', { code: file }, " doesn't hold what the test expected."];
     }
     case 'int':
     case 'oct':
     case 'str':
     case 'mem':
-      return [{ code: expr }, ' does not have the value the test expected:'];
+      return [{ code: expr }, " doesn't have the value the test expected:"];
     default:
       return ['Expected ', { code: expected }, ' but got ', { code: actual }, ' for ', { code: expr }, '.'];
   }

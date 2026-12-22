@@ -5,6 +5,7 @@
   "difficulty": 3,
   "concepts": ["fork()", "waitpid(-1)", "zombies", "parallel processes", "function pointers", "EAGAIN"],
   "syscalls": ["fork", "waitpid", "_exit"],
+  "built": "`make -j` does this for a living: start jobs side by side, collect each one as it ends, leave no zombies.",
   "files": {
     "solution": "reap_children.c",
     "header": "reap_children.h",

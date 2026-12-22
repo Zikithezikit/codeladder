@@ -5,6 +5,7 @@
   "difficulty": 2,
   "concepts": ["mkfifo()", "EEXIST", "open() blocks on a FIFO", "end of file on a FIFO", "stat()"],
   "syscalls": ["mkfifo", "stat", "open", "read", "write", "close"],
+  "built": "Two programs that know nothing about each other can now pass a message. All they have to agree on is a file name.",
   "files": {
     "solution": "named_pipe.c",
     "header": "named_pipe.h",

@@ -256,7 +256,7 @@ describe('exercise collection', () => {
     assert.deepEqual(index.units.map((u) => [u.id, u.exercises.map((e) => e.slug)]), [['file-io', ['copy-file']], ['later', []]]);
     const meta = index.units[0].exercises[0];
     assert.deepEqual(Object.keys(meta).sort(), [
-      'concepts', 'demos', 'difficulty', 'extra_files', 'files', 'slug', 'syscalls', 'tests', 'timeout_seconds', 'title', 'unit',
+      'built', 'concepts', 'demos', 'difficulty', 'extra_files', 'files', 'slug', 'syscalls', 'tests', 'timeout_seconds', 'title', 'unit',
     ]);
     assert.deepEqual(meta.files, { solution: 'copy_file.c', header: 'copy_file.h', test: 'test_copy_file.c' });
     const fixtureTests = fs.readFileSync(path.join(ROOT, 'exercises', 'copy-file', 'test_copy_file.c'), 'utf8');
@@ -295,6 +295,7 @@ describe('exercise collection', () => {
     breakIt(editConfig((c) => { c.unit = 'other'; }), /"unit"/);
     breakIt(editConfig((c) => { c.slug = 'copy'; }), /"slug"/);
     breakIt(editConfig((c) => { c.difficulty = 7; }), /difficulty/);
+    breakIt(editConfig((c) => { c.built = ' '; }), /"built"/);
     breakIt(editConfig((c) => { delete c.title; }), /title/);
     breakIt(editConfig((c) => { c.extra_files = ['.meta/example.c']; }), /\.meta/);
     breakIt(editConfig((c) => { c.extra_files = ['nope.txt']; }), /nope\.txt/);
@@ -307,6 +308,24 @@ describe('exercise collection', () => {
       { id: 'a', title: 'A', exercises: ['copy-file'] },
       { id: 'b', title: 'B', exercises: ['copy-file'] },
     ] } })), /listed twice/);
+  });
+
+  test('the line after a pass is optional, and every lesson here has a good one', () => {
+    const root = fixtureRoot();
+    editConfig((c) => { delete c.built; })(path.join(root, 'exercises', 'copy-file'));
+    const { index } = collectExercises(root, { allowMissing: true });
+    assert.equal(index.units[0].exercises[0].built, '');
+
+    const { units } = JSON.parse(fs.readFileSync(path.join(ROOT, 'exercises', 'units.json'), 'utf8'));
+    const seen = new Set();
+    for (const slug of units.flatMap((u) => u.exercises)) {
+      const { built } = JSON.parse(fs.readFileSync(path.join(ROOT, 'exercises', slug, '.meta', 'config.json'), 'utf8'));
+      assert.match(built ?? '', /^[A-Z`].*[.!?]$/, `${slug}: whole sentences`);
+      assert.ok(built.length <= 180, `${slug}: short enough to read at a glance`);
+      assert.equal((built.match(/`/g) ?? []).length % 2, 0, `${slug}: backticks in pairs`);
+      assert.ok(!seen.has(built), `${slug}: its own line`);
+      seen.add(built);
+    }
   });
 
   test('the real repository: every listed exercise that exists is well-formed', (t) => {

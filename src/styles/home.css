@@ -87,7 +87,7 @@ body[data-route="home"] .site-footer {
   background: var(--line);
 }
 
-body[data-route="home"] .site-footer p {
+body[data-route="home"] .footer-text {
   padding-block: 1.5rem;
   padding-inline: var(--you-padding);
   border-block-start: 1px solid var(--rule);
@@ -147,6 +147,7 @@ body[data-route="home"] .site-footer::after {
 }
 
 .hero-note {
+  max-inline-size: 40em;
   margin-block: 1.5rem 0;
   color: var(--muted);
 }

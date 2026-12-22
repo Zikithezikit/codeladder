@@ -14,6 +14,8 @@ import {
   parseRoute,
   siteBase,
   storageProblemText,
+  passedCleanly,
+  spokenOutcome,
   summaryText,
   tidyPath,
   vmErrorText,
@@ -91,12 +93,41 @@ describe('summaries', () => {
   test('per status', () => {
     assert.equal(summaryText({ status: 'passed', summary: { passed: 9, total: 9 } }).text, 'All 9 tests passed. Well done!');
     assert.match(summaryText({ status: 'passed', summary: { passed: 2, total: 2 }, tests: [{ warnings: [{}] }, { warnings: [] }] }).text,
-      /^All 2 tests passed, but one test left resources behind/);
-    assert.deepEqual(summaryText({ status: 'failed', summary: { passed: 3, total: 9 } }), { kind: 'fail', text: '3 of 9 tests passed.' });
-    assert.match(summaryText({ status: 'compile-error', summary: {} }).text, /did not compile/);
-    assert.match(summaryText({ status: 'timeout', summary: { passed: 1, total: 9 } }, { timeoutSeconds: 10 }).text, /after 10 seconds/);
+      /^All 2 tests passed, but one of them left something behind/);
+    assert.deepEqual(summaryText({ status: 'failed', summary: { passed: 3, total: 9 } }), { kind: 'fail', text: '3 of 9 tests pass so far.' });
+    assert.match(summaryText({ status: 'compile-error', summary: {} }).text, /didn't compile/);
+    assert.equal(summaryText({ status: 'timeout', summary: { passed: 1, total: 9 } }, { timeoutSeconds: 10 }).text,
+      'Time ran out after 10 seconds, so the tests were stopped. 1 of 9 tests had passed by then.');
     assert.equal(summaryText({ status: 'crashed', error: 'Linux stopped responding and was restarted.', summary: {} }).kind, 'error');
     assert.equal(summaryText({ status: 'internal-error' }).kind, 'error');
+  });
+
+  test('a run that fails is compared with the one before', () => {
+    const text = (passed, before) => summaryText({ status: 'failed', summary: { passed, total: 9 } }, { before }).text;
+    assert.equal(text(0), 'None of the 9 tests pass yet.');
+    assert.equal(text(0, 0), 'None of the 9 tests pass yet.');
+    assert.equal(text(1), '1 of 9 tests passes so far.');
+    assert.equal(text(6, 0), '6 of 9 tests pass so far.');
+    assert.equal(text(6, 4), '6 of 9 tests pass, 2 more than last time.');
+    assert.equal(text(4, 9), '4 of 9 tests pass, 5 fewer than last time.');
+    assert.equal(text(4, 4), '4 of 9 tests pass so far.');
+    assert.equal(text(0, 4), 'None of the 9 tests pass now. Last time 4 did.');
+    assert.equal(summaryText({ status: 'failed', summary: { passed: 0, total: 1 } }).text, "The test doesn't pass yet.");
+  });
+
+  test('after a clean pass the lesson says what was built, in place of "Well done!"', () => {
+    const built = 'That is `cp`.';
+    const clean = { status: 'passed', summary: { passed: 9, total: 9 }, tests: [{ warnings: [] }] };
+    const leaky = { ...clean, tests: [{ warnings: [{ kind: 'fd-leak' }] }] };
+    assert.equal(passedCleanly(clean), true);
+    assert.equal(passedCleanly(leaky), false);
+    assert.equal(passedCleanly({ status: 'failed' }), false);
+    assert.equal(passedCleanly(null), false);
+    assert.equal(summaryText(clean, { built }).text, 'All 9 tests passed.');
+    assert.equal(spokenOutcome(clean, { built }), 'All 9 tests passed. That is cp.');
+    assert.equal(spokenOutcome(clean), 'All 9 tests passed. Well done!');
+    assert.doesNotMatch(spokenOutcome(leaky, { built }), /cp/, 'not while something is left to fix');
+    assert.equal(spokenOutcome({ status: 'failed', summary: { passed: 3, total: 9 } }, { built }), '3 of 9 tests pass so far.');
   });
 });
 
@@ -108,18 +139,18 @@ describe('Linux errors', () => {
   };
   test('client errors become complete sentences with advice', () => {
     const cases = [
-      ['the emulator stopped: Failed to fetch', /could not be downloaded.*connection/],
-      ['the emulator stopped: NetworkError when attempting to fetch resource.', /could not be downloaded/],
-      ['the emulator stopped: tinyemu.wasm: HTTP 404', /could not be downloaded/],
-      ['the emulator stopped: WebAssembly is not defined', /does not allow WebAssembly/],
+      ['the emulator stopped: Failed to fetch', /couldn't be downloaded.*connection/],
+      ['the emulator stopped: NetworkError when attempting to fetch resource.', /couldn't be downloaded/],
+      ['the emulator stopped: tinyemu.wasm: HTTP 404', /couldn't be downloaded/],
+      ['the emulator stopped: WebAssembly is not defined', /doesn't allow WebAssembly/],
       ['the emulator stopped: CompileError: WebAssembly.instantiate(): out of memory', /WebAssembly/],
-      ['Linux did not finish booting in time', /^Linux did not finish booting in time\. Run the tests again/],
+      ['Linux did not finish booting in time', /^Linux took too long to boot\. Run the tests again/],
       ['cannot start the VM worker: SecurityError', /background worker/],
-      ['the VM worker failed: oops', /^The Linux emulator stopped unexpectedly \(oops\)\. It is not your code/],
+      ['the VM worker failed: oops', /^The Linux emulator stopped unexpectedly \(oops\)\. It isn't your code/],
       ['the emulator stopped: abort(42)', /^The Linux emulator stopped unexpectedly \(abort\(42\)\)/],
       ['Linux stopped responding and was restarted.', /^Linux stopped responding and was restarted\. Run the tests again\.$/],
       ['the guest went away', /^The guest went away\. Run the tests again\.$/],
-      ['', /not your code/],
+      ['', /isn't your code/],
     ];
     for (const [error, re] of cases) {
       const text = vmErrorText(error);
@@ -130,7 +161,7 @@ describe('Linux errors', () => {
   test('the crashed summary uses them', () => {
     const r = summaryText({ status: 'crashed', error: 'the emulator stopped: Failed to fetch', summary: { passed: 0, total: 9 } });
     assert.equal(r.kind, 'error');
-    assert.match(r.text, /^Linux could not start because its files could not be downloaded\./);
+    assert.match(r.text, /^Linux couldn't start because its files couldn't be downloaded\./);
     assert.equal(summaryText({ status: 'crashed', error: VM_UNAVAILABLE_TEXT, summary: {} }).text, VM_UNAVAILABLE_TEXT);
     complete(VM_UNAVAILABLE_TEXT);
   });
@@ -177,7 +208,7 @@ describe('failure explanations', () => {
     assert.match(flat(failureText({ kind: 'exit', expr: 'exit()', expected: 'return', actual: 'exit(2)' })), /called `exit\(2\)`/);
     assert.match(flat(failureText({ kind: 'exit', expr: 'exit()', expected: 'return', actual: 'the test process exited' })), /ended before the test finished/);
     assert.match(flat(failureText({ kind: 'file', expr: 'contents of "out.txt"', expected: '"a"', actual: 'NULL' })), /no such file/);
-    assert.match(flat(failureText({ kind: 'file', expr: 'contents of "out.txt"', expected: '"a"', actual: '"b"' })), /`"out.txt"` does not hold/);
+    assert.match(flat(failureText({ kind: 'file', expr: 'contents of "out.txt"', expected: '"a"', actual: '"b"' })), /`"out.txt"` doesn't hold/);
     assert.equal(flat(failureText({ kind: 'bool', expr: 'x > 0', expected: 'true', actual: 'false' })), 'Expected `x > 0` to be true, but it was false.');
     assert.match(flat(failureText({ kind: 'notnull', expr: 'p', expected: 'not NULL', actual: 'NULL' })), /valid pointer/);
   });

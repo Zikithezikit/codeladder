@@ -5,6 +5,7 @@
   "difficulty": 2,
   "concepts": ["socketpair()", "send()", "recv()", "shutdown(SHUT_WR)", "MSG_NOSIGNAL", "EPIPE", "end of file"],
   "syscalls": ["socketpair", "send", "recv", "shutdown", "fork", "waitpid", "close"],
+  "built": "You wrote both sides of a conversation. Over TCP the talking stays the same; what changes is how the two sides find each other.",
   "files": {
     "solution": "socketpair_echo.c",
     "header": "socketpair_echo.h",

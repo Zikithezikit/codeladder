@@ -5,6 +5,7 @@
   "difficulty": 2,
   "concepts": ["read() loop", "fixed-size buffer", "state across reads", "who owns a descriptor", "errno"],
   "syscalls": ["open", "read", "close"],
+  "built": "That's more or less `wc`. It never holds more than one buffer, so a file bigger than your computer's memory wouldn't bother it.",
   "files": {
     "solution": "count_lines.c",
     "header": "count_lines.h",

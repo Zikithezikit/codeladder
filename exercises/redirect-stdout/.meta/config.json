@@ -5,6 +5,7 @@
   "difficulty": 2,
   "concepts": ["standard descriptors 0, 1, 2", "dup()", "dup2()", "stdio buffering", "fflush()", "descriptor leaks"],
   "syscalls": ["open", "dup", "dup2", "close"],
+  "built": "You just did by hand what the shell does for `>`: open a file, then point descriptor 1 at it.",
   "files": {
     "solution": "redirect_stdout.c",
     "header": "redirect_stdout.h",

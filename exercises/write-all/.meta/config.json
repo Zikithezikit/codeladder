@@ -5,6 +5,7 @@
   "difficulty": 2,
   "concepts": ["partial writes", "short reads", "EINTR", "end of file", "EPIPE", "EFBIG"],
   "syscalls": ["read", "write"],
+  "built": "Keep these two. Plenty of C programs that talk over pipes and sockets carry their own copy of them.",
   "files": {
     "solution": "write_all.c",
     "header": "write_all.h",

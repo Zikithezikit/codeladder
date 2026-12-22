@@ -99,8 +99,8 @@ async function route() {
     if (token !== renderToken) return;
     headerSlot.replaceChildren();
     view.replaceChildren(h('section', { class: 'page narrow' },
-      h('h1', null, 'Something went wrong loading this page'),
-      h('p', null, 'Check your connection and reload the page.'),
+      h('h1', null, "This page didn't load"),
+      h('p', null, 'Check your connection, then reload the page.'),
       h('pre', { class: 'error-detail' }, String(err?.message ?? err))));
   }
   // Move focus to the new content for keyboard and screen reader users,

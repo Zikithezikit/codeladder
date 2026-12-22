@@ -5,6 +5,7 @@
   "difficulty": 2,
   "concepts": ["O_APPEND", "file offsets", "atomic appends", "one write() per record", "EINVAL"],
   "syscalls": ["open", "write", "close"],
+  "built": "Several programs can now write to the same log without cutting into each other's lines. `O_APPEND` and one `write` per line are the whole trick.",
   "files": {
     "solution": "append_log.c",
     "header": "append_log.h",

@@ -5,6 +5,7 @@
   "difficulty": 2,
   "concepts": ["waitpid()", "WIFEXITED", "WEXITSTATUS", "WNOHANG", "zombies", "ECHILD", "EINTR"],
   "syscalls": ["waitpid"],
+  "built": "So that's where the number in the shell's `$?` comes from. You also have a version that checks on a child without waiting for it.",
   "files": {
     "solution": "wait_for_child.c",
     "header": "wait_for_child.h",

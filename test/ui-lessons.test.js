@@ -50,7 +50,7 @@ describe('main action', () => {
 
   test('all done', () => {
     const all = statusOf({ 'write-message': 'passed', 'read-file': 'passed', 'copy-file': 'passed' });
-    assert.deepEqual(mainAction(LESSONS, all), { kind: 'done', slug: null, number: null, text: 'You finished all 3 lessons.' });
+    assert.deepEqual(mainAction(LESSONS, all), { kind: 'done', slug: null, number: null, text: 'You finished all 3 lessons. Now go build something.' });
   });
 
   test('no lessons', () => {
