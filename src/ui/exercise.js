@@ -189,7 +189,9 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
     class: 'button button-primary run-button',
     'aria-keyshortcuts': isMac ? 'Meta+Enter' : 'Control+Enter',
   }, icon('play'), runLabel, h('kbd', { class: 'shortcut' }, RUN_SHORTCUT));
-  const resetButton = h('button', { type: 'button', class: 'button button-quiet button-small' }, icon('reset'), 'Reset');
+  // Where the tab row is narrow only the icon shows; the word stays its name.
+  const resetButton = h('button', { type: 'button', class: 'button button-quiet button-small', title: 'Reset' },
+    icon('reset'), h('span', { class: 'reset-label' }, 'Reset'));
   const chip = vmChip(ctx.vm);
   // The terminal's folder, /home/learner/<slug>: the demos and the exercise's
   // files, written once per boot of Linux. Its solution follows the editor.
