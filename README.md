@@ -20,15 +20,16 @@ dark teal side, with a yellow line between them.
 A real 64-bit Linux (RISC-V, Linux 4.15, musl, TinyCC) runs inside your
 browser tab. It compiles your code there, and the tests run against its
 kernel. You also get a terminal in it (`sh`, `vi`, `gcc`, `make`,
-`strace`), on the home page and on the Example and Exercise steps: click a
-command to run it, edit your solution in `vi` or in the editor (they share
-the exercise folder), and run `make test` yourself. Your code and progress
-stay in your browser. Files you make in the terminal last until you close
-or reload the tab.
+`strace`), on the home page and on the Example and Exercise steps: press
+Run beside a command, edit your solution in `vi` or in the editor (they
+share the exercise folder), and run `make test` yourself. Your code and
+progress stay in your browser. Files you make in the terminal last until
+you close or reload the tab.
 
-When a test fails, the site explains what went wrong: errno and signal
-names in plain English, compiler messages, leaked file descriptors, zombie
-processes, and common Linux API mistakes in your code.
+When something goes wrong, the site explains it: compiler errors, errno
+and signal names in plain English, and common mistakes with Linux calls in
+your code. When a test passes, it also looks for file descriptors you left
+open and child processes nobody waited for.
 
 The editor has a C assistant: clangd, the C language server, also compiled
 to WebAssembly and running in your browser, for completions, documentation

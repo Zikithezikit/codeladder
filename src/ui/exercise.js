@@ -30,7 +30,6 @@ const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigat
 const RUN_SHORTCUT = isMac ? '⌘ Enter' : 'Ctrl+Enter';
 const UNDO_KEY = isMac ? '⌘Z' : 'Ctrl+Z';
 const STEP_LABELS = { learn: 'Learn', example: 'Example', exercise: 'Exercise' };
-const MAKE_TEST_NOTE = 'You can also type make test in the terminal. It runs the same tests, but only Run tests records your progress.';
 
 /** The "Work locally" box: copyable one-liner and a direct download link. */
 export function workLocallyBox(slug) {
@@ -276,7 +275,7 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
   const keyboardHelp = h('details', { class: 'keyboard-help' },
     h('summary', null, 'Keyboard and terminal'),
     keyboardNote,
-    h('p', null, MAKE_TEST_NOTE),
+    h('p', null, 'You can also type ', h('code', null, 'make test'), ' in the terminal. It runs the same tests, but only Run tests records your progress.'),
     h('p', null, HEADER_NOTE));
   // Every lesson ends with its man pages, and Linux here has no man.
   stepViews.get('exercise').append(
@@ -690,7 +689,9 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
 }
 
 function renderNotFound(root, slug, loadFailed) {
-  document.title = 'Not found · CodeLadder';
+  if (!root.isConnected) return; // overtaken by another navigation
+  document.body.dataset.route = 'not-found'; // the bar with the site's name and links
+  document.title = `${loadFailed ? "This lesson didn't load" : 'Lesson not found'} · CodeLadder`;
   root.replaceChildren(h('section', { class: 'page narrow' },
     h('h1', null, loadFailed ? "This lesson didn't load" : 'Lesson not found'),
     loadFailed

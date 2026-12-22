@@ -97,6 +97,7 @@ async function route() {
   } catch (err) {
     console.error(err);
     if (token !== renderToken) return;
+    document.body.dataset.route = 'not-found'; // the bar with the site's name and links
     headerSlot.replaceChildren();
     view.replaceChildren(h('section', { class: 'page narrow' },
       h('h1', null, "This page didn't load"),

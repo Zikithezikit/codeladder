@@ -1155,8 +1155,9 @@
 /* Click-to-run on a command line (Example and Exercise steps). */
 .console-run {
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
   gap: 0.25rem;
+  margin-block: 1.5px;
   margin-inline-start: 0.75rem;
   padding: 0 0.5rem;
   border: 1px solid var(--muted);
@@ -1164,9 +1165,13 @@
   background: transparent;
   color: var(--ink);
   font: 600 var(--text-small)/1.6 var(--font-sans);
-  vertical-align: 0.05em;
   cursor: pointer;
   user-select: none;
+}
+
+/* The word is on the command's baseline, the triangle in the button's middle. */
+.console-run .icon {
+  align-self: center;
 }
 
 .console-run:hover {

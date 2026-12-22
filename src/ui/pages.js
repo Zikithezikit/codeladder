@@ -103,7 +103,7 @@ export async function renderLocal(root) {
       h('li', null, 'Linux (any distribution, x86_64 or ARM), or WSL on Windows.'),
       h('li', null, code('gcc'), ' or ', code('clang'), ', and ', code('make'),
         '. On Debian or Ubuntu: ', code('sudo apt install build-essential'), '.'),
-      h('li', null, code('curl'), ' and ', code('tar'), ' to download it, or the links at the end of this page.')),
+      h('li', null, code('curl'), ' to download a lesson (or use the links at the end of this page), and ', code('tar'), ' to unpack it.')),
 
     h('h2', null, 'Get a lesson'),
     h('p', null, 'The Exercise step of every lesson has a command like this one in its "Work locally" box:'),
