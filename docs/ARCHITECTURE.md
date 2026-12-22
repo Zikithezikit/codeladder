@@ -374,8 +374,9 @@ programming:
 - Home (`src/ui/home.js`): a hero with the main button and a short session
   from a real lesson, then each lesson as one link across both sides, the
   calls it uses on Linux's side. Which lesson is current (the first not
-  passed), the button's text, the state in words and how many calls fit
-  whole in a row (the rest is "and more") are in `src/ui/lessons.js`,
+  passed), the button's text, the state in words and which calls a row
+  shows (all if they fit whole, else those that fit and "and more") are in
+  `src/ui/lessons.js`,
   tested without a DOM. A change of status in another tab redraws the list
   and keeps focus on the same row.
 - Exercise page (`src/ui/exercise.js`), in three steps, from the build's
@@ -387,7 +388,8 @@ programming:
   are in `src/ui/exercise-text.js`, tested without a DOM. From 1100 px,
   Learn and Example are two sides like home: Learn's prose on your side,
   "On this page" and each call diagram on Linux's side (a call floats out
-  of the prose beside the paragraph that introduces it, so the DOM keeps
+  of the prose, level with the last line of the paragraph that introduces
+  it, so the DOM keeps
   the README's order; `src/styles/exercise.css`), and Example's terminal
   filling Linux's column, sticky. Exercise, from 1100 x 600, fills the
   window: the task column (the rest of the lesson, "Work locally" and a
@@ -402,7 +404,7 @@ programming:
   and the button beside Run tests, toggle between the size the learner
   had and Linux's most, for a long result or vi; a double click goes back
   to the default (40%). The editor keeps six lines and Linux's side
-  about 8rem. The share is kept in `localStorage` key
+  8.5rem: the heads, the keys note and what rows of the terminal fit. The share is kept in `localStorage` key
   `codeladder:boundary` (a bad value or blocked storage gives the
   default). Smaller, the parts stack in that order and the page scrolls; a run whose
   outcome is off screen scrolls it into view. Learn never waits for Linux:
