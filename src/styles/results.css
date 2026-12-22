@@ -1,64 +1,94 @@
-/* ---- results ---- */
+/* ---- results: Linux's answer, on petrol. The outcome first, then
+   compiler messages, the tests (failing ones first), resource warnings,
+   mentor notes and the raw output. Hairlines and a state stroke part them;
+   nothing is boxed inside the panel. ---- */
 
 .results {
-  background: var(--ground);
-  border: 1px solid var(--rule);
-  padding: 1rem 1.2rem;
+  padding: 1.75rem var(--to-boundary) 1.5rem;
+}
+
+.results-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  margin-block-end: 0.75rem;
 }
 
 .results-title {
-  font-size: 1.1rem;
-  margin-block-end: 0.6rem;
-}
-
-.status-line {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  padding: 0.65rem 0.85rem;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text);
   font-weight: 600;
 }
 
-.status-line-ok {
-  border-inline-start: 4px solid var(--ok);
+.results-body > :first-child {
+  margin-block-start: 0;
+}
+
+/* The outcome, in a sentence; the icon repeats it. */
+.status-line {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  margin-block: 0 0.75rem;
+  font-size: var(--text-lesson);
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.status-line .icon {
+  align-self: flex-start;
+  margin-block-start: 0.2em;
+}
+
+.status-line-ok .icon {
   color: var(--ok);
 }
 
-.status-line-fail {
-  border-inline-start: 4px solid var(--bad);
+.status-line-fail .icon {
   color: var(--bad);
 }
 
-.status-line-error {
-  border-inline-start: 4px solid var(--warn);
+.status-line-error .icon {
   color: var(--warn);
 }
 
-.results .button-next {
-  margin-block: 0.75rem 0;
+.results-body .button-next {
+  margin-block-end: 0.75rem;
+}
+
+.next-slot:empty {
+  display: none;
+}
+
+.next-slot {
+  margin-block-end: 1rem;
 }
 
 .panel-section {
-  margin-block-start: 1.25rem;
+  margin-block-start: 1.5rem;
 }
 
 .panel-section h3 {
-  font-size: 1rem;
+  margin-block-end: 0.4rem;
+  font-size: var(--text);
 }
 
 .test-list,
 .diag-list,
 .finding-list {
-  list-style: none;
   margin: 0;
   padding: 0;
-  display: grid;
-  gap: 0.45rem;
+  list-style: none;
 }
 
+/* ---- tests ---- */
+
 .test {
-  border: 1px solid var(--rule);
-  padding: 0.5rem 0.75rem;
+  padding-block: 0.45rem;
+  border-block-start: 1px solid var(--rule);
 }
 
 .test-head {
@@ -69,11 +99,42 @@
 
 .test-icon {
   display: inline-flex;
-  align-self: center;
+  align-self: flex-start;
+  margin-block-start: 0.25em;
 }
 
-.test-pass .test-icon {
-  color: var(--ok);
+.test-desc {
+  flex: 1;
+}
+
+.test-status-label {
+  color: var(--muted);
+  font-size: var(--text-small);
+  white-space: nowrap;
+}
+
+/* A test that passed is a quiet line; one that did not carries a stroke. */
+.test-pass .test-icon,
+.test-pass .test-desc {
+  color: var(--muted);
+}
+
+.test-fail,
+.test-crash,
+.test-timeout,
+.test-pass.test-warned {
+  padding-inline-start: 0.75rem;
+  border-inline-start: var(--boundary) solid var(--bad);
+}
+
+.test-pass.test-warned {
+  border-inline-start-color: var(--warn);
+}
+
+.test-fail .test-desc,
+.test-crash .test-desc,
+.test-timeout .test-desc {
+  font-weight: 700;
 }
 
 .test-fail .test-icon,
@@ -86,39 +147,13 @@
   color: var(--muted);
 }
 
-.test-desc {
-  flex: 1;
-  font-size: 0.95rem;
-}
-
-.test-status-label {
-  font-size: 0.8rem;
-  color: var(--muted);
-  white-space: nowrap;
-}
-
-.test-fail,
-.test-crash,
-.test-timeout {
-  border-color: var(--bad);
-  border-inline-start-width: 4px;
-}
-
-.test-pass.test-warned {
-  border-inline-start: 4px solid var(--warn);
-}
-
 .test-body {
-  margin-block-start: 0.4rem;
+  margin-block-start: 0.35rem;
   padding-inline-start: 1.6rem;
 }
 
 .test-body p {
-  margin-block: 0.2rem;
-}
-
-.failure-text {
-  font-weight: 500;
+  margin-block: 0.25rem;
 }
 
 .test-link code {
@@ -129,25 +164,58 @@
   color: inherit;
 }
 
-.test-output summary,
-.run-stderr summary,
-.internal-error summary {
-  cursor: pointer;
-  color: var(--muted);
-  font-size: 0.9rem;
+.link-button.diag-loc,
+.link-button code {
+  text-underline-offset: 0.3em;
 }
 
-.test-output pre,
-.run-stderr pre {
-  margin-block: 0.4rem 0;
-  max-block-size: 14rem;
+.values {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.2rem 0.75rem;
+  margin: 0.4rem 0;
 }
+
+.value-row {
+  display: contents;
+}
+
+.values dt {
+  color: var(--muted);
+}
+
+.values dd {
+  min-inline-size: 0;
+  margin: 0;
+}
+
+.values code.value {
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.test-warning {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  color: var(--warn);
+}
+
+.test-warning .icon {
+  align-self: center;
+}
+
+.test-warning code {
+  color: var(--ink);
+}
+
+/* ---- compiler messages and mentor notes ---- */
 
 .diag,
 .finding {
-  border: 1px solid var(--rule);
-  border-inline-start: 4px solid var(--bad);
-  padding: 0.55rem 0.8rem;
+  margin-block-end: 0.75rem;
+  padding-inline-start: 0.75rem;
+  border-inline-start: var(--boundary) solid var(--bad);
 }
 
 .diag-warning,
@@ -163,13 +231,12 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 0.3rem 0.7rem;
-  margin-block-end: 0.35rem;
+  gap: 0.25rem 0.75rem;
+  margin-block-end: 0.3rem;
 }
 
 .diag-severity {
   font-weight: 700;
-  font-size: 0.85rem;
 }
 
 .diag-error .diag-severity {
@@ -187,120 +254,53 @@
 
 .diag-loc {
   font-family: var(--font-mono);
-  font-size: 0.88rem;
+  font-size: var(--text-small);
 }
 
 .rule-id {
-  font-family: var(--font-mono);
-  font-size: 0.78rem;
-  color: var(--muted);
   margin-inline-start: auto;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-small);
 }
 
 .diag-message {
+  margin-block: 0 0.5rem;
+  padding: 0.5rem 0.75rem;
+  font-size: var(--text-small);
   white-space: pre-wrap;
   word-break: break-word;
-  margin-block: 0 0.5rem;
-  padding: 0.45rem 0.65rem;
-  font-size: 0.86rem;
 }
 
-.diag-source {
-  color: var(--muted);
-}
-
-.hint {
-  background: var(--ground-2);
-  padding: 0.55rem 0.8rem;
-}
-
+/* A hint is part of its message: text, not a box. */
 .hint p {
-  margin-block: 0.15rem;
+  margin-block: 0.2rem;
 }
 
 .hint-title {
   font-weight: 700;
 }
 
-.hint-strong {
-  border-inline-start: 4px solid var(--warn);
+.hint-again summary,
+.test-output summary,
+.raw-output summary {
+  color: var(--muted);
+  font-size: var(--text-small);
+  cursor: pointer;
 }
 
-.term-en {
-  font-weight: 400;
-  color: var(--muted);
+.hint-again[open] summary {
+  margin-block-end: 0.3rem;
+}
+
+.test-output pre,
+.raw-output pre {
+  max-block-size: 18rem;
+  margin-block: 0.4rem 0;
+  font-size: var(--text-small);
 }
 
 .running-note {
   display: flex;
   align-items: center;
-}
-
-.values {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 0.2rem 0.75rem;
-  margin: 0.4rem 0;
-  font-size: 0.9rem;
-}
-
-.value-row {
-  display: contents;
-}
-
-.values dt {
-  color: var(--muted);
-}
-
-.values dd {
-  margin: 0;
-  min-inline-size: 0;
-}
-
-.values code.value {
-  white-space: pre-wrap;
-  word-break: break-all;
-}
-
-.test-warning {
-  display: flex;
-  align-items: baseline;
-  gap: 0.4rem;
-  color: var(--warn);
-  font-size: 0.9rem;
-}
-
-.test-warning .icon {
-  align-self: center;
-}
-
-.test-warning code {
-  color: var(--ink);
-}
-
-.raw-output summary {
-  cursor: pointer;
-  color: var(--muted);
-  font-size: 0.9rem;
-}
-
-.raw-output pre {
-  margin-block: 0.4rem 0;
-  max-block-size: 18rem;
-  font-size: 0.8rem;
-}
-
-.link-button.diag-loc,
-.link-button code {
-  text-underline-offset: 0.3em;
-}
-
-.hint-again summary {
-  cursor: pointer;
-  color: var(--muted);
-  font-size: 0.88rem;
-}
-
-.hint-again[open] summary {
-  margin-block-end: 0.3rem;
 }

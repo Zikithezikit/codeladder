@@ -1,5 +1,5 @@
 // One Linux VM for the whole app, created on the first exercise page, plus
-// the status chip shown in the exercise toolbar.
+// the status chip shown in the head of the exercise's results.
 import { LinuxVM } from '../vm/client.js';
 import { h } from './dom.js';
 import { vmStatusText } from './format.js';

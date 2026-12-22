@@ -53,11 +53,10 @@
   fill: var(--line);
 }
 
+/* The slot's parts (src/ui/exercise.js) are laid out as the bar's own, so
+   the steps can take a row of their own on narrow screens. */
 .header-slot {
-  display: flex;
-  flex: 1;
-  align-items: stretch;
-  min-inline-size: 0;
+  display: contents;
 }
 
 body:not([data-route="exercise"]) .header-slot,

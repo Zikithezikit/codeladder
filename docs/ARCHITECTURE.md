@@ -378,31 +378,38 @@ programming:
   whole in a row (the rest is "and more") are in `src/ui/lessons.js`,
   tested without a DOM. A change of status in another tab redraws the list
   and keeps focus on the same row.
-- Exercise page (`src/ui/exercise.js`), in three steps under a step bar,
-  from the build's `<section data-step>` parts of README.html; the title
-  and hook head every step. Learn: one reading column, which never waits
-  for Linux. Example: the demo part beside the terminal. Exercise: the
-  rest of the lesson and "Work locally" beside a CodeMirror 6 editor (C
-  mode) with tabs for the editable `.c`, the read-only `.h` and the
-  read-only test file, the toolbar, a note that `make test` in the
-  terminal records no progress, the results and the terminal. One terminal
-  panel per visit moves between Example and Exercise (same shell); it is
-  opened when the page opens, so Linux and the folder get ready during
-  Learn. On Example and Exercise every `$ ` line of a console block has a
-  Run button that types the command at the prompt, after Ctrl-E and
+- Exercise page (`src/ui/exercise.js`), in three steps, from the build's
+  `<section data-step>` parts of README.html. The header's slot holds the
+  lesson's number and title, the steps (Learn, Example, Exercise) and "All
+  lessons"; the title and hook head the lesson column of every step. Words
+  and small rules (the lesson's name, section ids and "On this page", the
+  C assistant's short status, the link after a pass, when a run scrolls)
+  are in `src/ui/exercise-text.js`, tested without a DOM. From 1100 px,
+  Learn and Example are two sides like home: Learn's prose on your side,
+  "On this page" and each call diagram on Linux's side (a call floats out
+  of the prose beside the paragraph that introduces it, so the DOM keeps
+  the README's order; `src/styles/exercise.css`), and Example's terminal
+  filling Linux's column, sticky. Exercise, from 1100 x 600, fills the
+  window: the task column (the rest of the lesson, "Work locally" and a
+  "Keyboard and terminal" note), the file tabs with Vim keys, the C
+  assistant and Reset, the editor, the yellow boundary with Run tests
+  (Ctrl/Cmd+Enter) on it, then the results and the terminal on petrol.
+  Smaller, the parts stack in that order and the page scrolls; a run whose
+  outcome is off screen scrolls it into view. Learn never waits for Linux:
+  Linux boots and the folder is written while it is read. One terminal panel per visit moves between Example and Exercise
+  (same shell). On Example and Exercise every `$ ` line of a console block
+  has a Run button that types the command at the prompt, after Ctrl-E and
   Ctrl-U, which clear a half-typed line (`commandKeys` in
   `src/ui/shell-text.js`; queued until the shell runs). The buttons are
   disabled when Linux cannot run here, and while a program other than the
   shell is in the terminal's foreground (their title says so): the
-  command's keys would go to that program, vi's buffer for one. Narrower
-  than 960 px the columns stack.
-  The Exercise step's toolbar has Run tests (Ctrl/Cmd+Enter) and Reset
-  (back to the stub), and a status chip that shows the
-  Linux VM state ("Linux: booting... 2.1 s", "Linux: ready"). Results:
-  per-test status with failure details (expected/actual, errno names),
-  compile diagnostics with hints (click jumps to the line), mentor lint
-  findings, fd-leak/zombie warnings with explanations, crash signals and
-  timeouts explained.
+  command's keys would go to that program, vi's buffer for one.
+  The results' head shows the Linux VM state ("Linux: booting... 2.1 s",
+  "Linux: ready"). Results: the outcome first, then compile diagnostics
+  with hints (click jumps to the line), per-test status (failing first)
+  with failure details (expected/actual, errno names), fd-leak/zombie
+  warnings with explanations, crash signals and timeouts explained, and
+  mentor lint findings; after a pass, the next lesson.
 - Terminal panel (`src/ui/shell.js`, xterm.js and its fit addon, bundled;
   xterm's stylesheet is part of `styles.css`): the clmux shell, as
   `learner` in `/home/learner/<slug>`, opened once Linux is ready with the

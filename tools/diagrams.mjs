@@ -94,7 +94,7 @@ export function renderCall(source) {
 
   // The width the lined-up layout needs (the call, and 16ch right of each
   // part for its label), in rem: monospace ch is about 0.6em, at the
-  // diagram's 0.95rem. Rounded up to a step of 4rem. In a narrower column
+  // diagram's 0.9375rem. Rounded up to a step of 4rem. In a narrower column
   // the CSS lists the labels under the call instead.
   const needCh = Math.max(call.length, ...notes.map((n) => mid(n) + 16));
   const fit = Math.min(64, Math.max(20, Math.ceil((needCh * 0.57) / 4) * 4));

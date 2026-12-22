@@ -8,11 +8,13 @@ import { createEditor } from '../editor.js';
 import { getEditorSettings, onEditorSettings, setEditorSettings } from '../editor-settings.js';
 import { fileUri, languageServer, unsupportedReason } from '../lsp/client.js';
 import { runExercise } from '../runner/run.js';
-import { loadExercise, loadIndex, nextExercise } from './data.js';
+import { loadExercise, loadIndex, nextExercise, orderedExercises } from './data.js';
 import { announce, h, icon } from './dom.js';
+import {
+  assistStatus, headingId, lessonName, metaLine, nextLesson, resultsOffScreen, tocEntries,
+} from './exercise-text.js';
 import { runLint } from './feedback.js';
 import { VM_UNAVAILABLE_TEXT, downloadUrl, localCommand, summaryText } from './format.js';
-import { difficultyLabel } from './lessons.js';
 import { renderResults } from './results.js';
 import { createShellPanel } from './shell.js';
 import { HEADER_NOTE, leaveQuestion, runButtonState } from './shell-text.js';
@@ -26,18 +28,6 @@ const RUN_SHORTCUT = isMac ? '⌘ Enter' : 'Ctrl+Enter';
 const UNDO_KEY = isMac ? '⌘Z' : 'Ctrl+Z';
 const STEP_LABELS = { learn: 'Learn', example: 'Example', exercise: 'Exercise' };
 const MAKE_TEST_NOTE = 'Typing make test in the terminal runs the same tests; only Run tests records your progress.';
-
-function difficultyBadge(level) {
-  const n = Math.min(3, Math.max(1, Number(level) || 1));
-  const label = difficultyLabel(n);
-  return h(
-    'span',
-    { class: 'difficulty', title: `Difficulty: ${label}` },
-    h('span', { class: 'difficulty-dots', 'aria-hidden': 'true' },
-      [1, 2, 3].map((i) => h('span', { class: ['dot', i <= n && 'on'] }))),
-    h('span', { class: 'difficulty-text' }, label),
-  );
-}
 
 /** The "Work locally" box: copyable one-liner and a direct download link. */
 export function workLocallyBox(slug) {
@@ -100,7 +90,9 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
   ctx.vm.warmUp();
 
   const unit = index.units.find((u) => u.id === ex.unit);
+  const lessons = orderedExercises(index);
   const next = nextExercise(index, slug);
+  const headerSlot = document.getElementById('header-slot');
   const { solution, header, test } = ex.files;
   const files = [
     { name: solution, editable: true, text: ex.stub },
@@ -111,34 +103,44 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
   // ---- the lesson, split into its steps at build time ----
   const lesson = document.createElement('div');
   lesson.innerHTML = ex.readmeHtml; // rendered at build time from the repo's README.md
+  // What Linux offers or says stands on its side: the calls, and the
+  // console sessions (src/styles/lesson.css places them).
+  for (const block of lesson.querySelectorAll('figure.call-diagram, pre.console-block')) block.classList.add('kernel');
   const part = (name) => [...(lesson.querySelector(`section[data-step="${name}"]`)?.childNodes ?? [])];
   const hook = h('div', { class: 'prose ex-hook' }, part('head'));
   hook.querySelector('h1')?.remove(); // the page shows its own title
-  const pageHeader = h('header', { class: 'ex-header' },
-    h('nav', { class: 'breadcrumb', 'aria-label': 'Breadcrumb' },
-      h('a', { href: '#/' }, 'Lessons'), h('span', { 'aria-hidden': 'true' }, ' / '),
-      h('span', null, unit?.title ?? '')),
+  const intro = h('header', { class: 'ex-intro' },
     h('h1', { id: 'ex-title', class: 'ex-title' }, ex.title),
-    h('div', { class: 'ex-tags' },
-      difficultyBadge(ex.difficulty),
-      ...(ex.syscalls ?? []).map((s) => h('code', { class: 'chip chip-code' }, s)),
-      ...(ex.concepts ?? []).filter((c) => !/\(\)$/.test(c)).map((c) => h('span', { class: 'chip' }, c))),
-    hook);
+    hook,
+    h('p', { class: 'ex-meta' }, metaLine(ex.difficulty, unit?.title)));
 
   const stepHref = (name) => `#/ex/${slug}/${name}`;
-  const stepLinks = new Map(STEPS.map((name, i) => [name, h('a', { class: 'step-link', href: stepHref(name) },
-    h('span', { class: 'step-number', 'aria-hidden': 'true' }, String(i + 1)), STEP_LABELS[name])]));
-  const stepBar = h('nav', { class: 'step-bar', 'aria-label': 'Steps' },
-    h('ol', null, STEPS.map((name) => h('li', null, stepLinks.get(name)))));
-  const nextStepLink = (name) => h('p', { class: 'step-next' },
-    h('a', { class: 'button button-primary', href: stepHref(name) },
-      `Next: ${STEP_LABELS[name]}`, h('span', { 'aria-hidden': 'true' }, ' →')));
+  const nextStepLink = (name, text) => h('p', { class: 'step-next' },
+    h('a', { class: 'button button-primary', href: stepHref(name) }, text));
   const stepViews = new Map(STEPS.map((name) => [name, h('div', { class: 'ex-step', dataset: { step: name } },
     h('div', { class: 'prose ex-body' }, part(name)))]));
-  stepViews.get('learn').append(nextStepLink('example'));
-  stepViews.get('example').append(nextStepLink('exercise'));
-  stepViews.get('exercise').append(workLocallyBox(slug));
-  const lessonColumn = h('section', { class: 'ex-lesson', 'aria-label': 'Lesson' }, [...stepViews.values()]);
+  // Section ids for "On this page" and in-page links; the step comes first,
+  // so a heading shared by two steps keeps two ids.
+  const ids = new Set();
+  for (const [name, view] of stepViews) {
+    for (const heading of view.querySelectorAll('h2')) heading.id = headingId(name, heading.textContent, ids);
+  }
+  const toc = tocEntries([...stepViews.get('learn').querySelectorAll('h2')]
+    .map((heading) => ({ id: heading.id, text: heading.textContent })));
+  const tocNav = h('nav', { class: 'ex-toc kernel', 'aria-labelledby': 'toc-title', hidden: !toc.length },
+    h('h2', { id: 'toc-title', class: 'toc-title' }, 'On this page'),
+    h('ol', null, toc.map((entry) => h('li', null, h('a', { href: entry.href }, entry.text)))));
+  stepViews.get('learn').append(nextStepLink('example', 'See the example'));
+  stepViews.get('example').append(nextStepLink('exercise', 'Start the exercise'));
+
+  // ---- the header: the lesson's name, its steps, the way back ----
+  const stepLinks = new Map(STEPS.map((name) => [name, h('a', { class: 'step-link', href: stepHref(name) }, STEP_LABELS[name])]));
+  const headerParts = [
+    h('span', { class: 'ex-name' }, lessonName(lessons, slug, ex.title)),
+    h('nav', { class: 'step-bar', 'aria-label': 'Steps' },
+      h('ol', null, STEPS.map((name) => h('li', null, stepLinks.get(name))))),
+    h('a', { class: 'all-lessons', href: '#/' }, 'All lessons'),
+  ];
 
   // ---- workspace column ----
   const editorHosts = new Map();
@@ -156,7 +158,9 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
       'aria-selected': i === 0 ? 'true' : 'false',
       tabindex: i === 0 ? '0' : '-1',
       onclick: () => selectTab(file.name),
-    }, h('span', { class: 'tab-name' }, file.name), file.editable ? null : h('span', { class: 'tab-note' }, 'read-only'));
+    }, h('span', { class: 'tab-name' }, file.name),
+    // The space keeps the two words apart in the tab's name.
+    file.editable ? null : [' ', h('span', { class: 'tab-note' }, 'read-only')]);
     tabButtons.set(file.name, button);
     tabList.append(button);
     const host = h('div', { class: 'editor-host', role: 'tabpanel', id: `panel-${i}`, 'aria-labelledby': `tab-${i}`, hidden: i !== 0 });
@@ -184,7 +188,7 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
     class: 'button button-primary run-button',
     'aria-keyshortcuts': isMac ? 'Meta+Enter' : 'Control+Enter',
   }, icon('play'), runLabel, h('kbd', { class: 'shortcut' }, RUN_SHORTCUT));
-  const resetButton = h('button', { type: 'button', class: 'button button-quiet' }, icon('reset'), 'Reset');
+  const resetButton = h('button', { type: 'button', class: 'button button-quiet button-small' }, icon('reset'), 'Reset');
   const chip = vmChip(ctx.vm);
   // The terminal's folder, /home/learner/<slug>: the demos and the exercise's
   // files, written once per boot of Linux. Its solution follows the editor.
@@ -202,15 +206,16 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
       printNote: (text) => shell.printNote(text),
     }),
   });
-  const nextSlot = h('span', { class: 'next-slot' });
-  const toolbar = h('div', { class: 'toolbar' }, runButton, resetButton, chip.el, nextSlot);
-  const makeTestNote = h('p', { class: 'muted small make-test-note' }, MAKE_TEST_NOTE);
+  const nextSlot = h('div', { class: 'next-slot' });
 
   const resultsBody = h('div', { class: 'results-body' });
   const results = h('section', { class: 'results', 'aria-labelledby': 'results-title', 'aria-busy': 'false' },
-    h('h2', { id: 'results-title', class: 'results-title' }, 'Results'),
+    h('div', { class: 'results-head' },
+      h('h2', { id: 'results-title', class: 'results-title' }, 'Results'),
+      chip.el),
+    nextSlot,
     resultsBody);
-  const keyboardNote = h('p', { class: 'muted small editor-note' });
+  const keyboardNote = h('p', { class: 'editor-note', id: `keys-${slug}` });
   const renderKeyboardNote = (settings) => {
     const k = (text) => h('kbd', null, text);
     const assist = settings.assist && server;
@@ -230,61 +235,80 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
     }
     keyboardNote.replaceChildren(...parts);
   };
+  // The editor's keys, what make test does not do, and what the terminal's
+  // files survive: closed by default, beside the task it supports.
+  const keyboardHelp = h('details', { class: 'keyboard-help' },
+    h('summary', null, 'Keyboard and terminal'),
+    keyboardNote,
+    h('p', null, MAKE_TEST_NOTE),
+    h('p', null, HEADER_NOTE));
+  stepViews.get('exercise').append(workLocallyBox(slug), keyboardHelp);
+  const lessonColumn = h('section', { class: 'ex-lesson', 'aria-label': 'Lesson' }, intro, tocNav, [...stepViews.values()]);
 
   // ---- editor settings: vim keys and the C language server ----
   const vimBox = h('input', { type: 'checkbox', id: 'opt-vim' });
   const assistBox = h('input', { type: 'checkbox', id: 'opt-assist' });
-  const assistStatus = h('span', { class: 'assist-status muted', role: 'status' });
-  const settingsBar = h('div', { class: 'editor-settings small' },
-    h('label', { for: 'opt-vim' }, vimBox, ' Vim keys'),
-    h('label', { for: 'opt-assist', title: 'clangd, the C language server, running in your browser' },
-      assistBox, ' C assistant (completions, docs, live errors)'),
-    assistStatus);
+  // A few words that keep their width while clangd downloads; the full text
+  // is the tooltip, and the live region says each step once.
+  const assistShort = h('span', { class: 'assist-short', 'aria-hidden': 'true' });
+  const assistSpoken = h('span', { class: 'visually-hidden', role: 'status' });
+  const assistState = h('span', { class: 'assist-status' }, assistShort, assistSpoken);
+  const showAssist = (status) => {
+    const text = assistStatus(status);
+    assistShort.textContent = text.short;
+    assistState.hidden = !text.short;
+    if (text.full) assistState.title = text.full;
+    else assistState.removeAttribute('title');
+    if (assistSpoken.textContent !== text.spoken) assistSpoken.textContent = text.spoken;
+  };
+  const settingsBar = h('div', { class: 'editor-settings' },
+    h('label', { for: 'opt-vim' }, vimBox, 'Vim keys'),
+    h('label', { for: 'opt-assist', title: 'Completions, documentation and live errors from clangd, the C language server, running in your browser' },
+      assistBox, 'C assistant'),
+    assistState,
+    resetButton);
   vimBox.addEventListener('change', () => setEditorSettings({ vim: vimBox.checked }));
   assistBox.addEventListener('change', () => setEditorSettings({ assist: assistBox.checked }));
 
   // The terminal panel sits in one of these, depending on the step.
-  const exampleSide = h('div', { class: 'ex-side' });
-  const exerciseShellSlot = h('div', { class: 'ex-shell-slot' });
+  const exampleSide = h('div', { class: 'ex-side kernel' });
+  const exerciseShellSlot = h('div', { class: 'ex-shell-slot kernel' });
+  // Run tests sits on the boundary between your code and what Linux says.
+  const runRow = h('div', { class: 'ex-run' },
+    h('div', { class: 'boundary' }),
+    h('div', { class: 'run-bar' }, runButton));
   const workspace = h('section', { class: 'ex-workspace', 'aria-label': 'Editor and results' },
-    tabList, editorArea, settingsBar, toolbar, makeTestNote, results, exerciseShellSlot, keyboardNote);
+    h('div', { class: 'ex-tabbar' }, tabList, settingsBar),
+    editorArea,
+    runRow,
+    h('div', { class: 'ex-linux kernel' }, results, exerciseShellSlot));
 
   const layout = h('div', { class: 'ex-layout' }, lessonColumn, exampleSide, workspace);
-  root.replaceChildren(h('article', { class: 'ex-page', 'aria-labelledby': 'ex-title' }, pageHeader, stepBar, layout));
+  const page = h('article', { class: 'ex-page', 'aria-labelledby': 'ex-title' }, layout);
+  root.replaceChildren(page);
+  // A page whose load was overtaken by another navigation is not shown, and
+  // does not take the header.
+  if (root.isConnected) headerSlot?.replaceChildren(...headerParts);
 
   // ---- editors ----
   let settings = getEditorSettings();
   let server = null;
   let unsubscribeServer = () => {};
-  const describeServer = (status) => {
-    if (status.state === 'loading') {
-      const mb = (n) => (n / 1e6).toFixed(1);
-      return status.total
-        ? `C assistant: downloading clangd (${mb(status.loaded)} of ${mb(status.total)} MB, once)...`
-        : 'C assistant: downloading clangd (once)...';
-    }
-    if (status.state === 'starting') return 'C assistant: starting...';
-    if (status.state === 'ready') return 'C assistant: ready.';
-    return `C assistant unavailable: ${status.message || 'clangd stopped'}.`;
-  };
   const connectServer = () => {
     unsubscribeServer();
     unsubscribeServer = () => {};
     server = settings.assist ? languageServer() : null;
     if (!settings.assist) {
-      assistStatus.textContent = '';
+      showAssist(null);
     } else if (!server) {
-      assistStatus.textContent = `C assistant unavailable: ${unsupportedReason()}.`;
+      showAssist({ state: 'unsupported', message: unsupportedReason() });
     } else {
       const files = {};
       for (const [name, text] of Object.entries(ex.contents)) files[`/work/${slug}/${name}`] = text;
       files[`/work/${slug}/${solution}`] = ex.stub;
       server.writeFiles(files);
-      const show = (status) => {
-        assistStatus.textContent = describeServer(status);
-      };
-      show(server.status());
-      unsubscribeServer = server.subscribe(show);
+      showAssist(server.status());
+      unsubscribeServer = server.subscribe(showAssist);
     }
     return server;
   };
@@ -303,6 +327,7 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
       label: `${file.name}${file.editable ? '' : ' (read-only)'}`,
       onRun: () => runTests(),
       onChange: file.editable ? (text) => onEdit(text) : undefined,
+      describedBy: keyboardNote.id,
       vim: settings.vim,
       lsp: lspFor(file.name),
     }));
@@ -382,9 +407,10 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
   }
 
   const jumpableFiles = new Set(files.map((f) => f.name));
-  const nextLink = () => (next
-    ? h('a', { class: 'button button-next', href: `#/ex/${next.slug}` }, 'Next: ', next.title, h('span', { 'aria-hidden': 'true' }, ' →'))
-    : h('a', { class: 'button button-next', href: '#/' }, 'You finished the whole ladder! Back to the start'));
+  const nextLink = () => {
+    const link = nextLesson(next, lessons.length);
+    return h('a', { class: 'button button-next', href: link.href }, link.text);
+  };
   let lastResult = null;
   const showResults = (result, findings) => {
     lastResult = result;
@@ -485,6 +511,12 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
     results.setAttribute('aria-busy', 'false');
     // The same sentence the results panel starts with.
     announce(summaryText(result, { timeoutSeconds: result?.timeLimitSeconds ?? ex.timeout_seconds }).text);
+    // Stacked, the results may be below the window: bring Run tests and the
+    // outcome up, unless the learner can already read it.
+    if (resultsOffScreen(results.getBoundingClientRect(), window.innerHeight)) {
+      const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      runRow.scrollIntoView({ block: 'start', behavior: smooth ? 'smooth' : 'auto' });
+    }
   }
 
   runButton.addEventListener('click', runTests);
@@ -544,8 +576,9 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
     step = isStep(next) ? next : 'learn';
     rememberStep(slug, step);
     document.title = `${ex.title} (${STEP_LABELS[step]}) · CodeLadder`;
-    layout.dataset.step = step;
+    page.dataset.step = step;
     for (const [name, view] of stepViews) view.hidden = name !== step;
+    tocNav.hidden = step !== 'learn' || !toc.length;
     for (const [name, link] of stepLinks) {
       if (name === step) link.setAttribute('aria-current', 'step');
       else link.removeAttribute('aria-current');
@@ -592,6 +625,7 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
     unsubscribeServer();
     unsubscribeDisplay();
     chip.dispose();
+    for (const node of headerParts) node.remove();
     sync?.dispose();
     shell.dispose();
     progress.flush();

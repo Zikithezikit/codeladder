@@ -1,6 +1,7 @@
 // CodeMirror 6 editor for C files.
 //
-//   const ed = createEditor(parent, {doc, readOnly, label, onChange, onRun, vim, lsp});
+//   const ed = createEditor(parent, {doc, readOnly, label, describedBy, onChange, onRun, vim, lsp});
+//   (describedBy: the id of the note on the editor's keys)
 //   ed.getValue(); ed.setValue(text);
 //   ed.jumpToLine(12);                       // select the line, scroll, focus
 //   ed.setDiagnostics([{line, severity: 'error'|'warning'|'info', message}]);
@@ -9,7 +10,7 @@
 //   ed.destroy();
 //
 // The editor uses 4-space indentation and colors tokens with `tok-*`
-// classes (styled in styles.css for light and dark).
+// classes (styled in src/styles/base.css for light and dark).
 //
 // With a language server the editor gets clangd's completions, hover
 // documentation, signature help and live diagnostics, plus F12 (go to
@@ -180,7 +181,7 @@ const baseTheme = EditorView.theme({
   '&': {
     color: 'var(--ink)',
     backgroundColor: 'var(--ground)',
-    fontSize: '0.95rem',
+    fontSize: 'var(--text-code)',
     height: '100%',
   },
   '.cm-scroller': {
@@ -210,7 +211,9 @@ const baseTheme = EditorView.theme({
   '.cm-panels': { backgroundColor: 'var(--ground)', color: 'var(--ink)' },
 });
 
-export function createEditor(parent, { doc = '', readOnly = false, label = '', onChange, onRun, vim: vimOn = false, lsp = null } = {}) {
+export function createEditor(parent, {
+  doc = '', readOnly = false, label = '', describedBy = '', onChange, onRun, vim: vimOn = false, lsp = null,
+} = {}) {
   const vimSlot = new Compartment();
   const lspSlot = new Compartment();
   const lspExtension = (server) => (server ? server.client.plugin(server.uri, 'c') : []);
@@ -223,7 +226,13 @@ export function createEditor(parent, { doc = '', readOnly = false, label = '', o
     indentUnit.of('    '),
     baseTheme,
     diagnosticsField,
-    EditorView.contentAttributes.of({ 'aria-label': label, spellcheck: 'false', autocapitalize: 'off', autocorrect: 'off' }),
+    EditorView.contentAttributes.of({
+      'aria-label': label,
+      ...(describedBy ? { 'aria-describedby': describedBy } : {}),
+      spellcheck: 'false',
+      autocapitalize: 'off',
+      autocorrect: 'off',
+    }),
     keymap.of([indentWithTab]),
     cursorDocField,
     keymap.of([

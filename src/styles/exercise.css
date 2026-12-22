@@ -1,257 +1,413 @@
-/* ---- exercise page: the header, the step bar and three steps (Learn:
-   the lesson alone; Example: lesson and terminal; Exercise: lesson and
-   editor, results and terminal), stacked on narrow screens ---- */
+/* ---- exercise page: the header's slot, then three steps. Learn and
+   Example are two sides from 1100px: the lesson on yours, the calls and
+   the terminal on Linux's. Exercise is a workbench that fills the window
+   from 1100 x 600: the task, the editor, the boundary with Run tests, and
+   Linux's answer under it. Smaller, the parts stack and the page
+   scrolls. ---- */
 
-.ex-header {
+.ex-page {
+  /* The lesson's measure, about 65 characters of 18px text, kept to the
+     boundary; 100% is the column the padding is in. */
+  --measure: 38rem;
+  --lesson-padding: max(var(--gutter), 100% - var(--measure) - var(--to-boundary)) var(--to-boundary);
+}
+
+/* The page runs to the window's edges; the not-found page keeps main's. */
+body[data-route="exercise"] main:has(.ex-page) {
+  max-inline-size: none;
+  padding: 0;
+}
+
+.ex-page [hidden] {
+  display: none !important;
+}
+
+/* ---- the header: lesson, steps, the way back ---- */
+
+body[data-route="exercise"] .site-header {
+  column-gap: 0.75rem;
+}
+
+.ex-name {
+  align-self: center;
+  min-inline-size: 0;
+  overflow: hidden;
+  font-weight: 700;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.step-bar {
+  margin-inline: auto;
+}
+
+.step-bar ol {
+  display: flex;
+  block-size: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  block-size: 100%;
+  min-block-size: var(--header-height);
+  padding-inline: 1rem;
+  color: var(--muted);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.step-link:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.3em;
+}
+
+/* The current step: bold with the yellow line under it. */
+.step-link[aria-current="step"] {
+  color: var(--ink);
+  font-weight: 700;
+  box-shadow: inset 0 calc(-1 * var(--boundary)) 0 var(--line);
+}
+
+.all-lessons {
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+/* Narrow: the steps take a row of their own, each a third of it. */
+@media (max-width: 47.99rem) {
+  .ex-name {
+    flex: 1;
+  }
+
+  .step-bar {
+    order: 3;
+    flex-basis: 100%;
+    margin-inline: calc(-1 * var(--gutter));
+    border-block-start: 1px solid var(--rule);
+  }
+
+  .step-bar li {
+    flex: 1;
+  }
+
+  .step-link {
+    min-block-size: 2.75rem;
+    padding-inline: 0.5rem;
+  }
+}
+
+
+/* ---- the lesson's head: title, hook and a quiet line ---- */
+
+.ex-lesson {
+  background: var(--ground);
+}
+
+.ex-intro,
+.ex-step {
+  padding-inline: var(--gutter);
+}
+
+.ex-intro {
+  padding-block: clamp(1.75rem, 5vw, 3.25rem) 0.5rem;
+}
+
+.ex-title {
   margin-block-end: 1rem;
 }
 
 .ex-hook {
-  max-inline-size: 52rem;
+  color: var(--muted);
+  font-size: 1.3125rem;
+  line-height: 1.5;
 }
 
 .ex-hook p {
   margin-block: 0;
 }
 
-.step-bar ol {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  margin: 0 0 1.25rem;
+.ex-meta {
+  margin-block: 0.75rem 0;
+  color: var(--muted);
+  font-size: var(--text-small);
+}
+
+.ex-step {
+  padding-block: 0.5rem 3rem;
+}
+
+.step-next {
+  clear: both;
+  margin-block: 2.5rem 0;
+}
+
+/* "On this page": Learn's sections, heading Linux's side. */
+.ex-toc {
+  display: none;
+}
+
+.toc-title {
+  margin-block-end: 0.5rem;
+  color: var(--muted);
+  font-size: 1.0625rem;
+  font-weight: 500;
+}
+
+.ex-toc ol {
+  margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.step-bar li {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.step-bar li + li::before {
-  content: "";
-  inline-size: 2rem;
-  border-block-start: 2px solid var(--rule);
-}
-
-.step-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  padding: 0.3rem 0.85rem 0.3rem 0.35rem;
-  border: 1px solid var(--rule);
-  border-radius: 999px;
-  background: var(--ground);
+.ex-toc a {
+  display: block;
+  padding-block: 0.3rem;
   color: var(--ink);
-  font-weight: 600;
   text-decoration: none;
 }
 
-.step-link:hover {
-  border-color: var(--link);
+.ex-toc a:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
 }
 
-.step-link[aria-current="step"] {
-  border-color: var(--ink);
-  box-shadow: inset 0 calc(-1 * var(--boundary)) 0 var(--line);
-}
+/* ---- Learn and Example on two sides ---- */
 
-.step-number {
-  display: inline-grid;
-  place-items: center;
-  inline-size: 1.5rem;
-  block-size: 1.5rem;
-  border: 1.5px solid currentColor;
-  border-radius: 50%;
-  font-size: 0.8rem;
-}
-
-.step-next {
-  margin-block: 1.75rem 0;
-}
-
-/* Phones: the three steps fit on one line without the connectors. */
-@media (max-width: 480px) {
-  .step-bar ol {
-    gap: 0.4rem;
+@media (min-width: 1100px) {
+  .ex-page:is([data-step="learn"], [data-step="example"]) :is(.ex-intro, .ex-step) {
+    padding-inline: var(--lesson-padding);
   }
 
-  .step-bar li + li::before {
-    display: none;
-  }
-}
-
-.ex-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 1.5rem;
-  align-items: start;
-}
-
-.ex-layout > * {
-  min-inline-size: 0;
-}
-
-.ex-layout > [hidden],
-.ex-step[hidden] {
-  display: none;
-}
-
-/* Learn: one reading column. */
-.ex-layout[data-step="learn"] {
-  max-inline-size: 52rem;
-}
-
-.ex-body pre {
-  max-inline-size: 100%;
-  /* Function signatures in the instructions wrap rather than scroll. */
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-@media (min-width: 960px) {
-  .ex-layout[data-step="example"],
-  .ex-layout[data-step="exercise"] {
-    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  /* Learn: the lesson's own grid, so "On this page" stands beside the
+     title and the calls float out of the prose into Linux's column. */
+  .ex-page[data-step="learn"] .ex-lesson {
+    display: grid;
+    grid-template-columns: var(--sides);
+    grid-template-rows: auto 1fr;
+    column-gap: var(--boundary);
+    background: var(--line);
+    container-type: inline-size;
   }
 
-  /* Exercise: the lesson scrolls on its own beside the editor. */
-  .ex-layout[data-step="exercise"] .ex-lesson {
+  /* Linux's column under "On this page"; first, so the calls paint over it. */
+  .ex-page[data-step="learn"] .ex-lesson::before {
+    content: "";
+    grid-area: 1 / 2 / 3 / 3;
+    background: var(--kernel);
+  }
+
+  .ex-page[data-step="learn"] .ex-intro {
+    grid-area: 1 / 1;
+    background: var(--ground);
+  }
+
+  .ex-page[data-step="learn"] .ex-toc {
+    display: block;
+    grid-area: 1 / 2;
+    padding-block: clamp(1.75rem, 5vw, 3.25rem) 1.5rem;
+    padding-inline: var(--linux-padding);
+  }
+
+  .ex-page[data-step="learn"] .ex-step {
+    grid-area: 2 / 1;
+    background: var(--ground);
+  }
+
+  /* A call stands in Linux's column beside the paragraph that introduces
+     it, like a sidenote: floated out of the prose by its own width plus the
+     boundary's gaps, so the reading order stays the README's. Calls stack
+     rather than overlap, and a section starts below the calls of the one
+     before. 100cqi is the lesson's width; Linux's column is 1/2.25 of it. */
+  .ex-page[data-step="learn"] .ex-body .call-diagram {
+    --call-width: min((100cqi - var(--boundary)) / 2.25 - var(--to-boundary) - var(--gutter), 36rem);
+    float: inline-end;
+    clear: inline-end;
+    inline-size: var(--call-width);
+    margin-block: 0.35rem 2rem;
+    margin-inline: 0 calc(-2 * var(--to-boundary) - var(--boundary) - var(--call-width));
+    padding: 0;
+  }
+
+  .ex-page[data-step="learn"] .ex-body h2 {
+    clear: inline-end;
+  }
+
+  /* Example: the terminal fills Linux's column and stays in view. */
+  .ex-page[data-step="example"] .ex-layout {
+    display: grid;
+    grid-template-columns: var(--sides);
+    column-gap: var(--boundary);
+    background: var(--line);
+  }
+
+  .ex-page[data-step="example"] .ex-side .shell {
     position: sticky;
-    inset-block-start: 1rem;
-    max-block-size: calc(100vh - 2rem);
-    overflow-y: auto;
-  }
-
-  /* Example: the terminal stays in view while the demo is read. */
-  .ex-side {
-    position: sticky;
-    inset-block-start: 1rem;
+    inset-block-start: 0;
+    block-size: calc(100vh - var(--header-height));
+    padding-inline: var(--to-boundary) var(--gutter);
   }
 }
 
+/* Narrow Example: the terminal under the lesson. */
 .ex-side .shell {
-  margin-block: 0;
+  block-size: min(30rem, 80vh);
+  padding: 1.25rem var(--gutter);
 }
 
-.ex-side .shell-screen {
-  block-size: clamp(20rem, 60vh, 34rem);
+/* ---- the exercise: task, editor, boundary, Linux's answer ---- */
+
+.ex-page[data-step="exercise"] .ex-lesson {
+  background: var(--user-2);
 }
 
-.ex-lesson {
-  background: var(--ground);
-  border: 1px solid var(--rule);
-  padding: 1.25rem 1.4rem;
+.ex-page[data-step="exercise"] .ex-intro {
+  padding-block: 1.5rem 0;
 }
 
-.breadcrumb {
-  font-size: 0.9rem;
-  color: var(--muted);
+.ex-page[data-step="exercise"] .ex-title {
   margin-block-end: 0.5rem;
+  font-size: 1.75rem;
 }
 
-.ex-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.2rem 0.75rem;
-  margin-block-end: 0.5rem;
+.ex-page[data-step="exercise"] .ex-hook {
+  font-size: var(--text);
 }
 
-.ex-title-en {
-  font-size: 1rem;
-  font-weight: 400;
-  color: var(--muted);
+.ex-page[data-step="exercise"] .ex-body {
+  font-size: var(--text);
 }
 
-.ex-tags {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4rem 0.6rem;
-  margin-block-end: 1rem;
-  padding-block-end: 1rem;
-  border-block-end: 1px solid var(--rule);
+.ex-page[data-step="exercise"] .ex-body h2 {
+  margin-block-start: 1.75rem;
+  font-size: 1.25rem;
 }
 
-.difficulty {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  font-size: 0.82rem;
-  color: var(--muted);
-}
-
-.difficulty-dots {
-  display: inline-flex;
-  gap: 2px;
-}
-
-.difficulty .dot {
-  inline-size: 0.45rem;
-  block-size: 0.45rem;
-  border-radius: 50%;
-  border: 1px solid var(--muted);
-}
-
-.difficulty .dot.on {
-  background: var(--muted);
+/* Code on the task's ground stands on the page's own. */
+.ex-page[data-step="exercise"] .ex-lesson pre:not(.kernel) {
+  padding: 0.75rem 1rem;
+  background: var(--user);
 }
 
 .ex-workspace {
-  display: flex;
-  flex-direction: column;
   min-inline-size: 0;
+  background: var(--ground);
 }
 
-.tabs {
+/* The files, then the editor's settings and Reset. */
+.ex-tabbar {
+  container-type: inline-size;
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem;
+  align-items: stretch;
+  gap: 0 1rem;
+  padding-inline: 0.75rem;
+  border-block-end: 1px solid var(--rule);
+}
+
+/* One row of files; on a phone it scrolls sideways rather than wrap. */
+.tabs {
+  display: flex;
+  max-inline-size: 100%;
+  overflow-x: auto;
+}
+
+.tab {
+  display: inline-flex;
+  flex: none;
+  align-items: baseline;
+  gap: 0.5rem;
+  min-block-size: 2.75rem;
+  padding: 0.75rem 0.75rem 0.5rem;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
 }
 
 .tab-name {
   font-family: var(--font-mono);
-  font-size: 0.88rem;
-}
-
-.tab {
-  font: inherit;
-  font-size: 0.92rem;
-  display: inline-flex;
-  align-items: baseline;
-  gap: 0.45rem;
-  padding: 0.45rem 0.9rem;
-  border: 1px solid var(--rule);
-  border-block-end: none;
-  background: var(--ground-2);
-  color: var(--muted);
-  cursor: pointer;
-}
-
-.tab[aria-selected="true"] {
-  background: var(--ground-2);
-  color: var(--ink);
-  font-weight: 600;
-  box-shadow: inset 0 3px 0 var(--line);
+  font-size: var(--text-code);
 }
 
 .tab-note {
-  font-size: 0.75rem;
-  font-weight: 400;
+  font-size: var(--text-small);
+}
+
+/* Where the files and settings would not share a row, "read-only" is
+   left to screen readers (the editor refuses typing anyway). */
+@container (max-width: 66rem) {
+  .tab-note {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+.tab:hover .tab-name {
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+
+.tab[aria-selected="true"] {
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: inset 0 -3px 0 var(--ink);
+}
+
+.tab:focus-visible {
+  outline-offset: -3px;
+}
+
+.editor-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.875rem;
+  margin-inline-start: auto;
+  font-size: var(--text-small);
+}
+
+.editor-settings label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-block-size: 2.75rem;
+  cursor: pointer;
+}
+
+/* Its width is kept while clangd downloads, so nothing moves. */
+.assist-status {
+  min-inline-size: 7.5em;
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.editor-settings .button-quiet {
+  padding-inline: 0.5rem;
 }
 
 .editor-area {
-  border: 1px solid var(--rule);
-  overflow: hidden;
-  background: var(--ground-2);
+  position: relative;
+  block-size: clamp(18rem, 55vh, 30rem);
+  background: var(--ground);
 }
 
-.editor-host .cm-editor {
-  block-size: clamp(18rem, 52vh, 38rem);
+.editor-host {
+  block-size: 100%;
 }
 
 .editor-host .cm-editor.cm-focused {
@@ -260,44 +416,30 @@
 
 .editor-area:focus-within {
   outline: 3px solid var(--focus);
-  outline-offset: 1px;
+  outline-offset: -3px;
 }
 
-.editor-settings {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.3rem 1.1rem;
-  padding-block: 0.55rem 0;
-}
-
-.editor-settings label {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  cursor: pointer;
-}
-
-.assist-status:empty {
-  display: none;
+/* The last lines can scroll clear of Run tests. */
+.editor-host .cm-content {
+  padding-block-end: 2.5rem;
 }
 
 /* Vim's mode line and command line. */
 .editor-host .cm-vim-panel {
   padding: 0.1rem 0.5rem;
-  font-family: var(--font-mono);
-  font-size: 0.85rem;
+  border-block-start: 1px solid var(--rule);
   background: var(--ground);
   color: var(--ink);
-  border-top: 1px solid var(--rule);
+  font-family: var(--font-mono);
+  font-size: var(--text-small);
 }
 
 .editor-host .cm-vim-panel input {
-  font: inherit;
-  color: inherit;
-  background: transparent;
   border: none;
   outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
 }
 
 /* Language server tooltips: documentation, signatures, completion details. */
@@ -307,7 +449,7 @@
   max-block-size: 18rem;
   overflow: auto;
   padding: 0.35rem 0.6rem;
-  font-size: 0.88rem;
+  font-size: var(--text-small);
   line-height: 1.45;
 }
 
@@ -318,68 +460,180 @@
 .cm-tooltip .cm-lsp-documentation pre,
 .cm-tooltip .cm-lsp-documentation code {
   font-family: var(--font-mono);
-  font-size: 0.85rem;
+  font-size: var(--text-small);
   white-space: pre-wrap;
 }
 
 .cm-tooltip .cm-lsp-documentation hr {
   border: none;
-  border-top: 1px solid var(--rule);
+  border-block-start: 1px solid var(--rule);
 }
 
-.toolbar {
+/* The boundary between your code and Linux's answer, with Run tests on
+   it. The line is an element of its own. */
+.ex-run {
+  position: relative;
+  z-index: 1;
+  block-size: var(--boundary);
+  /* Scrolled to after a run, with the whole button in view. */
+  scroll-margin-block-start: 2.5rem;
+}
+
+.boundary {
+  block-size: 100%;
+  background: var(--line);
+}
+
+.run-bar {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: var(--to-boundary);
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 0.6rem 0.75rem;
-  padding-block: 0.8rem;
+  gap: 0.5rem;
+  transform: translateY(-50%);
 }
 
-.compiler-status {
-  font-size: 0.9rem;
-  color: var(--muted);
+/* A ring of your side's ground parts the button from the line. */
+.run-button {
+  box-shadow: 0 0 0 var(--boundary) var(--user);
 }
 
-.compiler-error {
-  color: var(--bad);
+.run-button:focus-visible {
+  outline-offset: calc(var(--boundary) + 2px);
 }
 
-.next-slot:empty {
+/* Linux's answer: the results, then the terminal. */
+.ex-linux {
+  display: grid;
+}
+
+.ex-linux > * {
+  min-inline-size: 0;
+}
+
+.ex-shell-slot .shell {
+  block-size: min(28rem, 75vh);
+  padding: 1.75rem var(--gutter) 1rem;
+  border-block-start: 1px solid var(--rule);
+}
+
+/* What survives in the terminal is said in "Keyboard and terminal". */
+.ex-shell-slot .shell-note {
   display: none;
 }
 
-.next-slot {
-  margin-inline-start: auto;
+@media (min-width: 1100px) and (min-height: 600px) {
+  /* Exactly the window: each part scrolls on its own. */
+  body[data-route="exercise"]:has(.ex-page[data-step="exercise"]) {
+    block-size: 100vh;
+    overflow: hidden;
+  }
+
+  body[data-route="exercise"]:has(.ex-page[data-step="exercise"]) .site-footer {
+    display: none;
+  }
+
+  body[data-route="exercise"] main:has(.ex-page[data-step="exercise"]),
+  main:has(.ex-page[data-step="exercise"]) > .view,
+  .ex-page[data-step="exercise"],
+  .ex-page[data-step="exercise"] .ex-layout {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-block-size: 0;
+  }
+
+  .ex-page[data-step="exercise"] .ex-layout {
+    display: grid;
+    grid-template-columns: clamp(18rem, 26vw, 27rem) minmax(0, 1fr);
+  }
+
+  .ex-page[data-step="exercise"] .ex-lesson {
+    overflow-y: auto;
+    border-inline-end: 1px solid var(--rule);
+  }
+
+  .ex-page[data-step="exercise"] :is(.ex-intro, .ex-step) {
+    padding-inline: 1.75rem;
+  }
+
+  /* Linux's share of the height; the editor keeps the rest. */
+  .ex-workspace {
+    --linux-block-size: minmax(9rem, 40%);
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) var(--boundary) var(--linux-block-size);
+    min-block-size: 0;
+  }
+
+  .editor-area {
+    block-size: auto;
+    min-block-size: 0;
+  }
+
+  .ex-linux {
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+    min-block-size: 0;
+  }
+
+  .ex-linux .results {
+    overflow-y: auto;
+  }
+
+  .ex-shell-slot {
+    min-block-size: 0;
+    border-inline-start: 1px solid var(--rule);
+  }
+
+  .ex-shell-slot .shell {
+    block-size: 100%;
+    padding-inline: var(--to-boundary) var(--gutter);
+    border-block-start: 0;
+  }
 }
 
-.editor-note {
-  margin-block: 0.75rem 0;
+/* ---- the task column's end: work locally, keyboard ---- */
+
+.work-locally,
+.keyboard-help {
+  margin-block-start: 2rem;
+  padding-block-start: 1.25rem;
+  border-block-start: 1px solid var(--rule);
 }
 
-.make-test-note {
+.work-locally h2 {
   margin-block: 0 0.5rem;
+  font-size: 1.25rem;
 }
 
-.editor-note kbd {
-  font-size: 0.8rem;
-  padding: 0 0.3rem;
-  border: 1px solid var(--rule);
-  border-radius: 4px;
-  background: var(--ground);
+.work-locally p {
+  margin-block: 0.5rem;
 }
 
-/* ---- VM chip and work locally ---- */
+.work-locally a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.keyboard-help summary {
+  padding-block: 0.5rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.keyboard-help p {
+  margin-block: 0.5rem;
+}
+
+/* ---- the Linux status, in the results' head ---- */
 
 .vm-chip {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
-  font-size: 0.86rem;
-  padding: 0.3rem 0.75rem;
-  border-radius: 999px;
-  border: 1px solid var(--rule);
-  background: var(--ground);
   color: var(--muted);
+  font-size: var(--text-small);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -422,42 +676,35 @@
   }
 }
 
-.work-locally {
-  margin-block-start: 1.5rem;
-  padding: 1rem 1.1rem;
-  border: 1px solid var(--rule);
-  background: var(--ground-2);
+/* The results' head shows Linux's status; the terminal keeps its own for
+   screen readers only. */
+.ex-shell-slot .shell-status {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
-.work-locally h2 {
-  font-size: 1.05rem;
-  margin-block-end: 0.4rem;
-}
-
-.work-locally p {
-  margin-block: 0.4rem;
-}
-
-.work-locally a {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-}
-
-@media (max-width: 720px) {
-  .toolbar .vm-chip {
-    order: 10;
-    flex-basis: 100%;
-  }
-
-  .ex-lesson {
-    padding: 1rem;
-  }
-}
-
+/* Forced colors drop the grounds and shadows: the boundary, the current
+   step and the selected file are drawn as lines instead. */
 @media (forced-colors: active) {
-  .step-link[aria-current="step"] {
-    background: Highlight;
-    color: HighlightText;
+  .step-link[aria-current="step"],
+  .tab[aria-selected="true"] {
+    text-decoration: underline;
+    text-decoration-thickness: 3px;
+    text-underline-offset: 0.4em;
+  }
+
+  .boundary {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+
+  .ex-page[data-step="learn"] .ex-lesson::before,
+  .ex-page[data-step="example"] .ex-side {
+    border-inline-start: var(--boundary) solid CanvasText;
   }
 }

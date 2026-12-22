@@ -201,10 +201,19 @@ kbd {
   text-underline-offset: 0.18em;
 }
 
+/* The way on after a pass: ink on the side's own ground, so it stands out
+   on petrol without taking the main action's yellow. */
 .button-next {
-  border-color: var(--ok);
-  border-inline-start-width: 4px;
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--ground);
   font-weight: 700;
+}
+
+.button-next:hover {
+  background: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
 }
 
 .button-small {
@@ -273,17 +282,6 @@ textarea {
   border: 1px solid var(--muted);
   border-radius: var(--radius);
   background: var(--ground);
-}
-
-.chip {
-  display: inline-block;
-  padding: 0.1rem 0.5rem;
-  border: 1px solid var(--rule);
-  font-size: var(--text-small);
-}
-
-.chip-code {
-  font-family: var(--font-mono);
 }
 
 .spinner {

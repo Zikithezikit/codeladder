@@ -1,12 +1,12 @@
 /* ---- lesson text ---- */
 
 .prose {
-  line-height: 1.75;
+  font-size: var(--text-lesson);
+  line-height: 1.58;
 }
 
 .prose h2 {
-  font-size: 1.15rem;
-  margin-block: 1.4rem 0.5rem;
+  margin-block: 2.75rem 0.75rem;
 }
 
 .prose ul,
@@ -15,7 +15,11 @@
 }
 
 .prose li {
-  margin-block: 0.2rem;
+  margin-block: 0.3rem;
+}
+
+.prose li::marker {
+  color: var(--muted);
 }
 
 .prose table {
@@ -30,26 +34,36 @@
   text-align: start;
 }
 
+/* Function signatures in the instructions wrap rather than scroll. */
+.ex-body pre {
+  max-inline-size: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* ---- lesson diagrams (rendered at build time by tools/diagrams.mjs) ---- */
 
-/* A call with a labeled line from each part. Positions are in ch of the
-   monospace font, so the code and the rows share one font and size. */
+/* A call, on Linux's side, with a line from each part to its label.
+   Positions are in ch of the monospace font, so the code and the rows
+   share one font and size. src/styles/exercise.css floats it into Linux's
+   column on wide screens; here it is a petrol block in place. */
 .call-diagram {
-  margin: 0 0 1.1rem;
-  padding: 0.9rem 1rem 0.7rem;
-  background: var(--ground-2);
-  border: 1px solid var(--rule);
+  container-type: inline-size;
+  margin: 0 0 1.25rem;
+  padding: 1.1rem 1.25rem 0.9rem;
   overflow-x: auto;
   font-family: var(--font-mono);
-  font-size: 0.95rem;
+  /* The size tools/diagrams.mjs measures a call's fit width in. */
+  font-size: var(--text-code);
+  line-height: 1.5;
 }
 
 .call-diagram .call-code {
   margin: 0;
   padding: 0;
-  border: 0;
   background: none;
   font-size: inherit;
+  font-weight: 600;
   line-height: 1.6;
   white-space: pre;
   overflow: visible;
@@ -57,7 +71,6 @@
 
 .call-part {
   color: var(--link);
-  font-weight: 650;
   border-block-end: 2px solid var(--link);
 }
 
@@ -92,20 +105,16 @@
 .call-label {
   display: block;
   font-family: var(--font-sans);
-  font-size: 0.88rem;
+  font-size: var(--text-small);
   line-height: 1.45;
   color: var(--ink);
-}
-
-.call-diagram {
-  container-type: inline-size;
 }
 
 /* In a column too narrow for the lined-up layout, each label is listed
    under the call, from left to right, after the part it describes. */
 .call-part-name {
   font-family: var(--font-mono);
-  font-weight: 650;
+  font-weight: 600;
   color: var(--link);
 }
 
@@ -205,41 +214,37 @@
   .call-fit-64 .call-part-name { position: static !important; inline-size: auto; block-size: auto; margin: 0; clip: auto; clip-path: none; overflow: visible; white-space: normal; }
 }
 
-/* Boxes and arrows. Rows run left to right, or top to bottom when narrow. */
+/* Boxes and arrows, flat on your side. Rows run left to right, or top to
+   bottom when narrow. */
 .flow-diagram {
   container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: 0.8rem;
-  margin: 0 0 1.1rem;
-  padding: 1rem;
-  background: var(--ground-2);
-  border: 1px solid var(--rule);
+  margin: 0.25rem 0 1.5rem;
 }
 
 .flow-row {
   display: flex;
   align-items: center;
-  justify-content: center;
   gap: 0.2rem;
 }
 
 .flow-box {
   flex: 0 1 auto;
   max-inline-size: 15rem;
-  padding: 0.4rem 0.75rem;
+  padding: 0.35rem 0.75rem;
+  border: 2px solid var(--ink);
   background: var(--ground);
-  border: 1.5px solid var(--muted);
-  border-radius: 6px;
-  text-align: center;
+  font-size: var(--text);
+  font-weight: 600;
   line-height: 1.35;
+  text-align: center;
 }
 
 .flow-box-accent {
-  background: var(--ground-2);
-  border-color: var(--link);
-  color: var(--link);
-  font-weight: 600;
+  background: var(--ink);
+  color: var(--ground);
 }
 
 .flow-arrow {
@@ -250,7 +255,7 @@
   flex-direction: column;
   align-items: center;
   padding-inline: 0.15rem;
-  font-size: 0.82rem;
+  font-size: var(--text-small);
   line-height: 1.3;
   color: var(--muted);
   text-align: center;
@@ -1087,41 +1092,43 @@
   }
 }
 
-/* A whole program, with its file name. */
+/* A whole program, with its file name. It keeps its shape: a 60-column
+   line fits at 14 to 15px where the column allows, and scrolls where it
+   does not. 1ch of the mono face is 0.6em, so 60 columns are 36em. */
 .code-file {
-  margin: 0 0 1rem;
+  container-type: inline-size;
+  margin: 0 0 1.25rem;
 }
 
 .code-file figcaption {
-  padding: 0.3rem 0.9rem;
+  padding: 0.4rem 1.25rem 0;
   background: var(--ground-2);
-  border: 1px solid var(--rule);
-  border-block-end: 0;
-  font-family: var(--font-mono);
-  font-size: 0.82rem;
   color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-small);
 }
 
 .code-file pre,
 .ex-body .code-file pre {
-  /* Programs keep their shape and scroll, rather than wrap; a slightly
-     smaller font fits a 60-column line in the lesson column. */
-  white-space: pre;
-  font-size: 0.78rem;
-  overflow-wrap: normal;
   margin: 0;
-  border-start-start-radius: 0;
-  border-start-end-radius: 0;
+  font-size: clamp(var(--text-small), (100cqi - 2.5rem) / 36, var(--text-code));
+  white-space: pre;
+  overflow-wrap: normal;
 }
 
-/* A terminal session: commands stand out, output is quieter. */
+/* A terminal session, on Linux's side: commands stand out, output is
+   quieter, the prompt is the boundary's yellow. */
+.console-block {
+  padding: 1rem 1.25rem;
+}
+
 .console-prompt {
-  color: var(--muted);
+  color: var(--line);
   user-select: none;
 }
 
 .console-command {
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .console-output {
@@ -1133,20 +1140,20 @@
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
-  margin-inline-start: 0.6rem;
+  margin-inline-start: 0.75rem;
   padding: 0 0.5rem;
-  border: 1px solid var(--rule);
-  border-radius: 999px;
-  background: var(--ground);
-  color: var(--link);
-  font: 600 0.72rem/1.5 var(--font-sans);
-  vertical-align: 0.1em;
+  border: 1px solid var(--muted);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--ink);
+  font: 600 var(--text-small)/1.6 var(--font-sans);
+  vertical-align: 0.05em;
   cursor: pointer;
   user-select: none;
 }
 
 .console-run:hover {
-  border-color: var(--link);
+  border-color: var(--ink);
 }
 
 .console-run:disabled {

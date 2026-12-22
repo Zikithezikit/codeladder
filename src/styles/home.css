@@ -6,11 +6,8 @@
    and lines up at every width. On wide windows the content keeps to the
    boundary's two sides and the grounds run on to the window's edges. */
 body[data-route="home"] {
-  --sides: minmax(0, 1.25fr) minmax(0, 1fr);
-  --to-boundary: clamp(1.25rem, 2.8vw, 2.5rem);
   /* Grid items resolve 100% against their column. */
   --you-padding: max(var(--gutter), 100% - 46rem - var(--to-boundary)) var(--to-boundary);
-  --linux-padding: var(--to-boundary) max(var(--gutter), 100% - 36rem - var(--to-boundary));
 }
 
 body[data-route="home"] main {

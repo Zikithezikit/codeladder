@@ -39,6 +39,13 @@
   --header-height: 52px;
   --boundary: 4px;
   --gutter: clamp(1.25rem, 3.4vw, 3rem); /* page edge to content */
+  /* Pages on two sides (home, a lesson): your side, the boundary, Linux's
+     side, 1.25 to 1, so the boundary is in the same place on both. Content
+     keeps to the boundary, 36rem at most on Linux's side; 100% is the
+     column the padding is in. */
+  --sides: minmax(0, 1.25fr) minmax(0, 1fr);
+  --to-boundary: clamp(1.25rem, 2.8vw, 2.5rem);
+  --linux-padding: var(--to-boundary) max(var(--gutter), 100% - 36rem - var(--to-boundary));
   /* The brand mark keeps its colors in both themes. */
   --mark-user: #cfd9d8;
   --mark-kernel: #174d57;
