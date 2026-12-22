@@ -10,8 +10,8 @@ import {
   KEYS_NOTE,
   beforeUnloadNeeded,
   commandKeys,
-  createCommandQueue,
   createFocusEscape,
+  createPromptInput,
   noteLines,
   formatPauseNote,
   isCursorReport,
@@ -137,67 +137,149 @@ describe('terminal panel helpers', () => {
     });
   });
 
-  describe('commands clicked before the shell can take them', () => {
+  describe('keys sent too early would show twice, so they wait for the prompt', () => {
     const setup = () => {
       const timers = fakeTimers();
-      const typed = [];
+      const sent = [];
       const shell = { idle: true };
-      const queue = createCommandQueue((cmd) => typed.push(cmd), { idle: () => shell.idle, timers });
-      return { timers, typed, shell, queue };
+      const input = createPromptInput((keys, typed) => sent.push(typed ? keys : `[${/\x15(.*)\r/.exec(keys)[1]}]`),
+        { idle: () => shell.idle, timers });
+      return { timers, sent, shell, input };
     };
 
-    test('wait for the prompt, and are typed one per prompt', () => {
-      const { typed, queue } = setup();
-      queue.push('gcc -o upper upper.c');
-      queue.push('./upper hello');
-      queue.output(); // the prompt
-      assert.deepEqual(typed, []);
-      queue.atPrompt();
-      assert.deepEqual(typed, ['gcc -o upper upper.c']);
-      queue.output(); // its echo
-      assert.deepEqual(typed, ['gcc -o upper upper.c'], 'the second waits while the first runs');
-      queue.atPrompt();
-      assert.deepEqual(typed, ['gcc -o upper upper.c', './upper hello']);
-      queue.atPrompt();
-      assert.equal(typed.length, 2);
-      assert.equal(queue.empty(), true);
+    test('commands clicked while Linux starts are typed one per prompt', () => {
+      const { sent, input } = setup();
+      input.run('gcc -o upper upper.c');
+      input.run('./upper hello');
+      input.output(); // the prompt
+      assert.deepEqual(sent, []);
+      input.atPrompt();
+      assert.deepEqual(sent, ['[gcc -o upper upper.c]']);
+      input.output(); // its echo
+      assert.deepEqual(sent, ['[gcc -o upper upper.c]'], 'the second waits while the first runs');
+      input.atPrompt();
+      assert.deepEqual(sent, ['[gcc -o upper upper.c]', '[./upper hello]']);
+      input.atPrompt();
+      assert.equal(sent.length, 2);
+    });
+
+    test('at the prompt a click runs at once, and the next click waits until that ends', () => {
+      const { sent, input } = setup();
+      input.output();
+      input.atPrompt();
+      input.run('gcc -o upper upper.c');
+      assert.deepEqual(sent, ['[gcc -o upper upper.c]']);
+      input.run('./upper hello');
+      assert.equal(sent.length, 1);
+      input.output();
+      input.atPrompt();
+      assert.deepEqual(sent, ['[gcc -o upper upper.c]', '[./upper hello]']);
+    });
+
+    test('clicking a command again while it waits adds nothing; once it ran, it runs again', () => {
+      const { sent, input } = setup();
+      for (let i = 0; i < 3; i++) input.run('make test');
+      input.output();
+      input.atPrompt();
+      input.atPrompt();
+      assert.deepEqual(sent, ['[make test]']);
+      input.run('make test');
+      assert.deepEqual(sent, ['[make test]', '[make test]']);
+    });
+
+    test('what is typed while Linux starts comes in one piece at the first prompt, then keys go as they are typed', () => {
+      const { sent, input } = setup();
+      for (const key of 'ls\r') input.type(key);
+      input.output();
+      assert.deepEqual(sent, []);
+      input.atPrompt();
+      assert.deepEqual(sent, ['ls\r']);
+      input.type('p'); // ls may still run: the terminal takes keys at any time
+      input.type('wd\r');
+      assert.deepEqual(sent, ['ls\r', 'p', 'wd\r']);
+    });
+
+    test('a click after a line typed early, or by hand, waits for that line to end', () => {
+      const { sent, input } = setup();
+      input.type('ls\r');
+      input.run('make test');
+      input.output();
+      input.atPrompt();
+      assert.deepEqual(sent, ['ls\r']);
+      input.atPrompt();
+      assert.deepEqual(sent, ['ls\r', '[make test]']);
+      input.atPrompt();
+      input.type('sleep 1\r');
+      input.run('make test');
+      assert.equal(sent.length, 3);
+      input.atPrompt();
+      assert.equal(sent.length, 4);
+    });
+
+    test('a click after half a line does not wait: the command clears it', () => {
+      const { sent, input } = setup();
+      input.type('ec');
+      input.run('make test');
+      input.output();
+      input.atPrompt();
+      assert.deepEqual(sent, ['ec', '[make test]']);
     });
 
     test('a shell that never asks where the cursor is (it does not when keys are waiting) gets them a moment later', () => {
-      const { timers, typed, queue } = setup();
-      queue.push('make test');
-      queue.output();
-      timers.advance(900);
-      queue.output(); // still printing
-      timers.advance(900);
-      assert.deepEqual(typed, []);
-      timers.advance(200);
-      assert.deepEqual(typed, ['make test']);
+      const { timers, sent, input } = setup();
+      input.run('make test');
       timers.advance(5000);
-      assert.equal(typed.length, 1);
+      assert.deepEqual(sent, [], 'not before the shell printed anything');
+      input.output();
+      timers.advance(900);
+      input.output(); // still printing
+      timers.advance(900);
+      assert.deepEqual(sent, []);
+      timers.advance(200);
+      assert.deepEqual(sent, ['[make test]']);
+      timers.advance(5000);
+      assert.equal(sent.length, 1);
+      input.run('ls'); // no prompt was seen after make test
+      timers.advance(1000);
+      assert.deepEqual(sent, ['[make test]', '[ls]']);
     });
 
     test('but not while a program runs: it would take the keys as its own input', () => {
-      const { timers, typed, shell, queue } = setup();
-      queue.push('make test');
+      const { timers, sent, shell, input } = setup();
+      input.run('make test');
       shell.idle = false;
-      queue.output();
+      input.output();
       timers.advance(5000);
-      assert.deepEqual(typed, []);
+      assert.deepEqual(sent, []);
       shell.idle = true;
-      queue.output(); // the prompt after it
+      input.output(); // the prompt after it
       timers.advance(1000);
-      assert.deepEqual(typed, ['make test']);
+      assert.deepEqual(sent, ['[make test]']);
+    });
+
+    test('when the shell is gone, keys wait for the first prompt of the next one', () => {
+      const { timers, sent, input } = setup();
+      input.output();
+      input.atPrompt();
+      input.shellGone();
+      input.type('ls\r');
+      input.run('make test');
+      timers.advance(5000);
+      assert.deepEqual(sent, []);
+      input.output();
+      input.atPrompt();
+      input.atPrompt();
+      assert.deepEqual(sent, ['ls\r', '[make test]']);
     });
 
     test('cancel forgets them', () => {
-      const { timers, typed, queue } = setup();
-      queue.push('make test');
-      queue.output();
-      queue.cancel();
+      const { timers, sent, input } = setup();
+      input.run('make test');
+      input.output();
+      input.cancel();
       timers.advance(5000);
-      queue.atPrompt();
-      assert.deepEqual(typed, []);
+      input.atPrompt();
+      assert.deepEqual(sent, []);
     });
 
     test('the sign of a prompt is the answer to "where is the cursor?", no other', () => {

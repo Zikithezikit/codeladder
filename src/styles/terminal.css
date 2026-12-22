@@ -58,6 +58,15 @@
   block-size: 100%;
 }
 
+/* xterm.js draws the focused cursor as a background, which forced colors
+   take away. */
+@media (forced-colors: active) {
+  .shell-screen .xterm-cursor {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+}
+
 /* Under the last whole row: xterm.js's stylesheet makes it black, with a
    native scroll bar that peeks out below its own. */
 .shell-screen .xterm .xterm-viewport {

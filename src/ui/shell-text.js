@@ -14,7 +14,7 @@ export const RESTARTED_NOTE = 'Linux was restarted. Programs stopped and files y
   + 'but your solution is back in its folder.';
 /** When a page's files could not be written (src/ui/sync.js, src/ui/home-shell.js). */
 export const FOLDER_FAILED_NOTE = "This page's files couldn't be written into Linux. "
-  + 'They get another try when the next shell starts.';
+  + 'To try again, type exit, then press Enter for a new shell.';
 
 /** The same three on the home page, whose terminal has no solution behind it. */
 export const HOME_GREETING = 'Nothing you do here can hurt your computer, so poke around. '
@@ -22,8 +22,10 @@ export const HOME_GREETING = 'Nothing you do here can hurt your computer, so pok
 export const HOME_RESTART_CONFIRM = 'Running programs stop, and files you made in the terminal are deleted.';
 export const HOME_RESTARTED_NOTE = 'Linux was restarted. Programs stopped and files you made in the terminal are gone.';
 export const SHELL_ENDED = '[shell ended: press Enter for a new one]';
-/** Linux did not answer the request for a shell (src/vm/client.js, openShell). */
+/** Linux runs, but not the shell the page asked for (src/vm/client.js, openShell). */
 export const SHELL_NO_ANSWER = "[the shell didn't start: press Enter to try again]";
+/** Linux itself didn't start: its files could not be downloaded, say. */
+export const LINUX_NOT_STARTED = "[Linux didn't start: press Enter to try again]";
 
 /** Under the terminal: the way out for keyboard users (see createFocusEscape). */
 export const KEYS_NOTE = 'Tab completes. To leave the terminal, press Esc and then Tab.';
@@ -62,30 +64,68 @@ export function commandKeys(cmd) {
 }
 
 /**
- * Commands clicked while the shell can't take one: Linux still starts, or an
- * earlier click's command runs. They are typed one per prompt. Any sooner, a
- * command would show twice: the tty echoes the keys by itself, and the shell
- * draws them again after its prompt.
+ * Keys on their way to the shell. Some wait for its prompt: what is typed
+ * before the first one, while Linux starts, and commands clicked while
+ * another runs. Sent any sooner they would show twice: the tty echoes them
+ * by itself, and the shell draws them again after its prompt.
  *
- * type(cmd) types one. Call atPrompt() when the shell asks where the cursor
- * is: busybox does that right after a prompt, but not when keys are already
- * waiting, so an idle() shell also gets the next command a while after its
- * last output().
+ * send(keys, typed) passes keys on; typed: the learner typed them. Call
+ * atPrompt() when the shell asks where the cursor is: busybox does that
+ * right after a prompt, but not when keys are already waiting, so an idle()
+ * shell counts as at its prompt a while after its last output() as well.
  */
-export function createCommandQueue(type, { idle, after = 1000, timers = globalThis }) {
-  const waiting = [];
+export function createPromptInput(send, { idle, after = 1000, timers = globalThis }) {
+  const waiting = []; // {text}: typed; {cmd}: clicked
+  let heard = false; // this shell has printed something
+  let started = false; // it has had its first prompt
+  let ready = false; // it waits for a command
   let timer = null;
-  const next = () => {
+  const pass = ({ text, cmd }) => {
+    const keys = text ?? commandKeys(cmd);
+    if (keys.includes('\r')) ready = false;
+    send(keys, text !== undefined);
+  };
+  const atPrompt = () => {
     timers.clearTimeout(timer);
-    if (waiting.length) type(waiting.shift());
+    started = true;
+    ready = true;
+    while (ready && waiting.length) pass(waiting.shift());
+  };
+  const watch = () => {
+    timers.clearTimeout(timer);
+    if (heard && waiting.length) timer = timers.setTimeout(() => { if (idle()) atPrompt(); }, after);
   };
   return {
-    push: (cmd) => { waiting.push(cmd); },
-    empty: () => waiting.length === 0,
-    atPrompt: next,
+    /** The learner's keys: to the shell as they come, once it has had a prompt. */
+    type(text) {
+      if (started) {
+        pass({ text });
+        return;
+      }
+      if (waiting.at(-1)?.text === undefined) waiting.push({ text: '' });
+      waiting.at(-1).text += text;
+      watch();
+    },
+    /** A clicked command: now if the shell waits for one. Clicking it again while it waits adds nothing. */
+    run(cmd) {
+      if (ready && !waiting.length) {
+        pass({ cmd });
+        return;
+      }
+      if (waiting.at(-1)?.cmd !== cmd) waiting.push({ cmd });
+      watch();
+    },
+    atPrompt,
     output() {
+      heard = true;
+      watch();
+    },
+    /** The shell is gone: from now on, what comes waits for the next one's first prompt. */
+    shellGone() {
       timers.clearTimeout(timer);
-      if (waiting.length) timer = timers.setTimeout(() => { if (idle()) next(); }, after);
+      heard = false;
+      started = false;
+      ready = false;
     },
     cancel() {
       timers.clearTimeout(timer);

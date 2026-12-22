@@ -2,6 +2,7 @@
 // real lesson's demo program, and a few commands to try on it.
 import { loadDemos, orderedExercises } from './data.js';
 import { h } from './dom.js';
+import { VM_UNAVAILABLE_TEXT } from './format.js';
 import { SAMPLE_COMMANDS, SAMPLE_FILE, SAMPLE_LESSON } from './lessons.js';
 import { createRunButtons } from './run-buttons.js';
 import {
@@ -44,9 +45,9 @@ export function createHomeShell(index, vmCtrl) {
 
   const el = h('div', { class: 'kernel home-linux hero-linux' },
     h('p', { class: 'hero-try' },
-      'A real Linux shell, running in this tab. Type anything, or try ', h('code', null, SAMPLE_FILE), ' from ',
+      'A real Linux shell, running in this tab. Type anything, or compile ', h('code', null, SAMPLE_FILE), ' from ',
       h('a', { href: `#/ex/${lesson.slug}` }, `lesson\u00a0${number}, ${lesson.title}`),
-      '. The last command fails on purpose.'),
+      ', and then run it. The last command fails on purpose.'),
     h('ol', { class: 'hero-commands' }, SAMPLE_COMMANDS.map((cmd) => h('li', null,
       h('code', null, h('span', { class: 'console-prompt', 'aria-hidden': 'true' }, '$ '), cmd),
       run.button(cmd)))),
@@ -57,7 +58,7 @@ export function createHomeShell(index, vmCtrl) {
   const shown = new ResizeObserver(() => {
     if (!shell.el.clientWidth) return;
     shown.disconnect();
-    if (vmCtrl.vm()) shell.printNote(HOME_GREETING);
+    shell.printNote(vmCtrl.vm() ? HOME_GREETING : VM_UNAVAILABLE_TEXT);
     shell.open();
   });
   shown.observe(shell.el);

@@ -492,11 +492,12 @@ programming:
   "Keyboard and terminal", and on home the terminal's own first lines say
   it. The cursor shows from the start, an outline until the terminal has
   focus (xterm.js would draw none before that). After `exit` the panel offers a new shell on
-  Enter; after any reboot it opens a new one. If Linux does not answer
-  the request for a shell (`openShell` times out), the panel says "[the
-  shell didn't start: press Enter to try again]". Commands clicked before
-  the shell's first prompt wait for it and are typed one per prompt
-  (`createCommandQueue`): sent sooner, the tty would echo them once by
+  Enter; after any reboot it opens a new one. If Linux cannot start, or
+  does not answer the request for a shell (`openShell` times out), the
+  panel says so and tries again on Enter. What is typed before the
+  shell's first prompt waits for it, and so does a command clicked while
+  another runs; clicked commands are typed one per prompt
+  (`createPromptInput`). Sent sooner, the tty would echo them once by
   itself. Notes and transcripts
   (`src/ui/shell-text.js`, `src/ui/transcript.js`) go above the prompt
   only while no program owns the screen (the shell redraws its line on a
@@ -577,8 +578,9 @@ programming:
   page counts the `WATCH` as run at once; if a write failed since, the
   2 s can then end before the report, and a change made meanwhile gets
   the conflict notice instead of being taken (a guest stuck over 30 s). After a reboot the terminal says "Linux was
-  restarted: programs stopped and files made in the terminal are gone.
-  Your solution was written back." A file over 200 000 bytes or not UTF-8
+  restarted. Programs stopped and files you made in the terminal are gone,
+  but your solution is back in its folder." (on home, only as far as
+  "gone"). A file over 200 000 bytes or not UTF-8
   text leaves the editor alone, with a notice. When a change in the guest replaces the
   editor's text, a note in the terminal and the page's live region say
   "<solution> was updated from the terminal (Ctrl+Z in the editor undoes
@@ -624,7 +626,8 @@ programming:
   copied to `codeladder:v1:unreadable:<ISO date>`. Failed writes (quota)
   show a storage warning banner.
 - The VM starts booting in the background as soon as an exercise page is
-  opened; the first visit downloads ~5-15 MB lazily (kernel + the files
+  opened, or home in a window wide enough for its terminal; the first
+  visit downloads ~5-15 MB lazily (kernel + the files
   the boot and tcc touch), cached by the service worker afterwards.
 
 ## The C assistant: `src/lsp/`

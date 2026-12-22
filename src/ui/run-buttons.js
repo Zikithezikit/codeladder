@@ -27,7 +27,8 @@ export function createRunButtons(vmCtrl, shell, typing) {
         type: 'button',
         class: 'console-run',
         'aria-label': `Run in the terminal: ${cmd}`,
-        onclick: () => shell.typeCommand(cmd, typing),
+        // The second click of a double click is not for a second run.
+        onclick: (event) => { if (event.detail < 2) shell.typeCommand(cmd, typing); },
       }, icon('play'), 'Run');
       buttons.push(button);
       render();

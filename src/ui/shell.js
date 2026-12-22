@@ -21,14 +21,14 @@ import { h, icon } from './dom.js';
 import {
   HEADER_NOTE,
   KEYS_NOTE,
+  LINUX_NOT_STARTED,
   RESTART_CONFIRM,
   RESTART_TITLE,
   SHELL_ENDED,
   SHELL_NO_ANSWER,
   beforeUnloadNeeded,
-  commandKeys,
-  createCommandQueue,
   createFocusEscape,
+  createPromptInput,
   formatPauseNote,
   isCursorReport,
   isTerminalReply,
@@ -61,7 +61,6 @@ export function createShellPanel(vmCtrl, {
   let disposed = false;
   let used = false; // onUsed fired for this panel
   const deferredNotes = [];  // notes held back (see noteMustWait)
-  let prompted = false;      // this shell has printed its first prompt
   const waiters = new Set(); // cancel functions of whenReady()
 
   // ---- DOM ----
@@ -108,7 +107,7 @@ export function createShellPanel(vmCtrl, {
   term.loadAddon(fit);
   // xterm.js keeps Tab (completion) and Shift+Tab: Esc then Tab leaves.
   // Esc reaches the shell only while a program (vi, less) runs.
-  term.attachCustomKeyEventHandler(createFocusEscape(() => !isIdle()));
+  term.attachCustomKeyEventHandler(createFocusEscape(() => fg.busy));
 
   // The colors are Linux's side's tokens, read where the panel is.
   const applyTheme = () => {
@@ -151,25 +150,30 @@ export function createShellPanel(vmCtrl, {
     fit.fit();
     flushDeferred();
   };
-  const resizeObserver = new ResizeObserver(fitToScreen);
+  const resizeObserver = new ResizeObserver(() => {
+    // Hidden with the panel, an open dialog would still block the page.
+    if (dialog.open && !el.clientWidth) dialog.close('');
+    fitToScreen();
+  });
   resizeObserver.observe(screen);
 
   const vm = () => vmCtrl.vm();
   const shellRuns = () => shell === 'open' || shell === 'opening';
-  const sendCommand = (cmd) => vm()?.shellInput(commandKeys(cmd));
-  const queue = createCommandQueue(sendCommand, { idle: () => isIdle() });
+  const input = createPromptInput((keys, typed) => {
+    if (typed) markUsed();
+    vm()?.shellInput(keys);
+  }, { idle: () => isIdle() });
 
   term.onData((data) => {
     if (shell === 'ended') {
       if (data.includes('\r')) open();
-      return;
+    } else if (!isTerminalReply(data)) {
+      input.type(data);
+    } else if (shellRuns()) {
+      // xterm.js answers busybox's cursor-position query itself.
+      vm()?.shellInput(data);
+      if (isCursorReport(data)) input.atPrompt();
     }
-    if (!shellRuns()) return;
-    // xterm.js answers busybox's cursor-position query itself: forward it,
-    // but it is not the learner typing.
-    if (!isTerminalReply(data)) markUsed();
-    vm()?.shellInput(data);
-    if (isCursorReport(data)) queue.atPrompt();
   });
   // A drag of the boundary resizes the terminal every frame.
   const sendSize = lastWithin(() => {
@@ -244,9 +248,14 @@ export function createShellPanel(vmCtrl, {
     if (!fg.busy) flushDeferred();
   };
 
-  const ended = (line = SHELL_ENDED) => {
-    shell = 'ended';
+  /** No shell: Linux starts or restarts ('closed'), or the shell ended. */
+  const shellGone = (state) => {
+    shell = state;
     setForeground(null);
+    input.shellGone();
+  };
+  const ended = (line = SHELL_ENDED) => {
+    shellGone('ended');
     writeLines(noteLines(line));
   };
 
@@ -270,7 +279,7 @@ export function createShellPanel(vmCtrl, {
   async function start() {
     const machine = vm();
     if (!machine) return; // the header says Linux is not available
-    shell = 'closed';
+    shellGone('closed');
     try {
       // A reboot while the folder is written loses it: write it again.
       for (;;) {
@@ -291,7 +300,6 @@ export function createShellPanel(vmCtrl, {
       // Before TOPEN goes out (openShell sends it): the new shell's first
       // prompt may come in the same chunk as CLTOPEN.
       shell = 'opening';
-      prompted = false;
       await machine.openShell(dir, { cols: term.cols, rows: term.rows });
       if (disposed || shell !== 'opening') return;
       shell = 'open';
@@ -299,8 +307,8 @@ export function createShellPanel(vmCtrl, {
       if (disposed) return;
       // Restarting: onRebooted opens the next shell.
       const s = vmCtrl.state().status;
-      if (s === 'loading' || s === 'booting' || s === 'unavailable') shell = 'closed';
-      else ended(err?.timedOut ? SHELL_NO_ANSWER : SHELL_ENDED);
+      if (s === 'loading' || s === 'booting' || s === 'unavailable') shellGone('closed');
+      else ended(s === 'crashed' ? LINUX_NOT_STARTED : SHELL_NO_ANSWER);
     }
   }
 
@@ -314,12 +322,8 @@ export function createShellPanel(vmCtrl, {
   /** Type cmd at the prompt and run it. markUsed: false for commands that make nothing worth keeping. */
   function typeCommand(cmd, { markUsed: uses = true } = {}) {
     if (uses) markUsed();
-    if (shell === 'open' && prompted && queue.empty()) {
-      sendCommand(cmd);
-    } else {
-      queue.push(cmd);
-      if (!shellRuns()) open();
-    }
+    input.run(cmd);
+    if (!shellRuns()) open();
     term.focus();
   }
 
@@ -365,8 +369,7 @@ export function createShellPanel(vmCtrl, {
       // The machine went away under the shell. After a reboot onRebooted
       // opens a new shell; the watchdog reboots right after it says
       // 'crashed', so only a machine still stopped a moment later needs Enter.
-      shell = 'closed';
-      setForeground(null);
+      shellGone('closed');
       if (state.status === 'crashed') {
         queueMicrotask(() => {
           if (!disposed && shell === 'closed' && vmCtrl.state().status === 'crashed') ended();
@@ -383,9 +386,8 @@ export function createShellPanel(vmCtrl, {
     vmCtrl.subscribe(renderStatus),
     vmCtrl.on('shellOutput', (bytes) => {
       if (!showsShellOutput(shell)) return;
-      prompted = true;
       term.write(bytes);
-      queue.output();
+      input.output();
     }),
     vmCtrl.on('shellExit', () => {
       if (shell === 'open') ended(); // a pending open reports its own failure
@@ -393,8 +395,7 @@ export function createShellPanel(vmCtrl, {
     vmCtrl.on('foreground', setForeground),
     vmCtrl.on('pause', setPause),
     vmCtrl.on('rebooted', () => {
-      shell = 'closed';
-      setForeground(null);
+      shellGone('closed');
       setPause(false);
       open(); // prepare() says what the restart lost
     }),
@@ -421,7 +422,7 @@ export function createShellPanel(vmCtrl, {
       for (const off of unsubscribers) off();
       resizeObserver.disconnect();
       sendSize.cancel();
-      queue.cancel();
+      input.cancel();
       darkTheme.removeEventListener('change', applyTheme);
       if (dialog.open) dialog.close('');
       term.dispose();

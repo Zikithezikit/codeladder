@@ -172,6 +172,8 @@ export class LinuxVM {
         this._shellOpens.delete(id);
         clearTimeout(open?.timer);
         this._shellRunning = true;
+        // clmux forgets the old session's program without a CLFG 0.
+        this.onForeground?.({ busy: false, name: '' });
         // What was typed meanwhile is for the new shell.
         if (!this._shellOpens.size) this._sendInput(this._heldInput.splice(0));
         open?.resolve();

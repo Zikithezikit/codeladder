@@ -440,6 +440,18 @@ test("the old session's end, arriving while a new shell opens, does not end the 
   vm.terminate();
 });
 
+test("a new shell starts with no program running: clmux doesn't say that the old one's went with it", async () => {
+  const vm = makeVM(echoJob);
+  const seen = [];
+  vm.onForeground = (f) => seen.push([f.busy, f.name]);
+  await vm.openShell('demo', { cols: 80, rows: 24 });
+  FakeWorker.instances[0].out(`${RS}CLFG 1 gcc\n`);
+  await vm.openShell('copy-file', { cols: 80, rows: 24 });
+  assert.deepEqual(seen.at(-2), [true, 'gcc']);
+  assert.deepEqual(seen.at(-1), [false, '']);
+  vm.terminate();
+});
+
 test('putFiles imports a tar and resolves with the status', async () => {
   const vm = makeVM(echoJob);
   assert.equal(await vm.putFiles('copy-file', { 'copy.c': 'int x;\n', 'data.bin': new Uint8Array([0, 1]) }), 0);
