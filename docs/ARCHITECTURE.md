@@ -394,7 +394,17 @@ programming:
   "Keyboard and terminal" note), the file tabs with Vim keys, the C
   assistant and Reset, the editor, the yellow boundary with Run tests
   (Ctrl/Cmd+Enter) on it, then the results and the terminal on petrol.
-  Smaller, the parts stack in that order and the page scrolls; a run whose
+  There the boundary is a splitter (`role="separator"`, its value Linux's
+  share of the height under the tabs, in percent; `src/ui/splitter.js`,
+  its rules in `src/ui/boundary.js`, tested without a DOM): drag it with
+  a mouse, finger or pen, or focus it and press Up or Down (2%), Page Up
+  or Page Down (10%), Home (Linux's least) or End (Linux's most). Enter,
+  and the button beside Run tests, toggle between the size the learner
+  had and Linux's most, for a long result or vi; a double click goes back
+  to the default (40%). The editor keeps six lines and Linux's side
+  about 8rem. The share is kept in `localStorage` key
+  `codeladder:boundary` (a bad value or blocked storage gives the
+  default). Smaller, the parts stack in that order and the page scrolls; a run whose
   outcome is off screen scrolls it into view. Learn never waits for Linux:
   Linux boots and the folder is written while it is read. One terminal panel per visit moves between Example and Exercise
   (same shell). On Example and Exercise every `$ ` line of a console block
@@ -413,18 +423,30 @@ programming:
 - Terminal panel (`src/ui/shell.js`, xterm.js and its fit addon, bundled;
   xterm's stylesheet is part of `styles.css`): the clmux shell, as
   `learner` in `/home/learner/<slug>`, opened once Linux is ready with the
-  panel's size (resizes follow). Every byte xterm.js sends goes to the
-  shell, including its answers to busybox's cursor-position query. The
-  header shows the status, the line "Files you make in the terminal live
-  only in this tab: ...", and Restart Linux (asks in a page dialog, then
-  reboots). After `exit` the panel offers a new shell on Enter; after any
-  reboot it opens a new one. If Linux does not answer the request for a
+  panel's size (resizes follow, to the guest at most every 100 ms while
+  the boundary is dragged: `lastWithin` in `src/ui/shell-text.js`). Every
+  byte xterm.js sends goes to the shell, including its answers to
+  busybox's cursor-position query. The panel is Linux's side itself, with
+  no frame: Atkinson Hyperlegible Mono at 14px, its colors (the 16 ANSI
+  colors, each but black at 4.5:1 on petrol, tested with the other
+  tokens) read from `src/styles/tokens.css` (`src/ui/terminal-theme.js`)
+  and read again when the system theme changes. xterm.js measures its
+  font once, when it opens, so it waits up to 1 s for the webfont, else
+  opens with the fallback fonts and measures again when the webfont
+  comes. The header shows "Terminal", the status (on Exercise only to
+  screen readers: the results' head shows it), and Restart Linux (asks in
+  a page dialog, then reboots); on Example the line "Files you make in
+  the terminal live only in this tab: ..." is under it, on Exercise it is
+  in "Keyboard and terminal". After `exit` the panel offers a new shell
+  on Enter; after any reboot it opens a new one. If Linux does not answer the request for a
   shell (`openShell` times out), the panel says "[the shell did not start:
   press Enter to try again]". Notes and transcripts (`src/ui/shell-text.js`,
   `src/ui/transcript.js`) go above the prompt only while no program owns
   the screen (the shell redraws its line on a size change, so the panel
-  sends one). While a test job pauses the learner's programs a dim line
-  says so. Tab goes to the shell; Esc and then Tab moves focus out (a note
+  sends one); they are in bright black, which the theme makes the muted
+  text of Linux's side (not SGR 2, dim, which would halve the contrast).
+  While a test job pauses the learner's programs a line under the
+  terminal says so. Tab goes to the shell; Esc and then Tab moves focus out (a note
   under the terminal says so). Esc itself reaches the shell only while a
   program (vi, less) runs: at busybox's prompt a lone ESC would make it
   throw away the next burst of input as an unknown key sequence.
@@ -497,7 +519,7 @@ programming:
   restarted: programs stopped and files made in the terminal are gone.
   Your solution was written back." A file over 200 000 bytes or not UTF-8
   text leaves the editor alone, with a notice. When a change in the guest replaces the
-  editor's text, a dim note in the terminal and the page's live region say
+  editor's text, a note in the terminal and the page's live region say
   "<solution> was updated from the terminal (Ctrl+Z in the editor undoes
   it)." (⌘Z on a Mac; the replacement is one undoable editor change). The
   terminal shows a note held while a program such as vi runs once, however
