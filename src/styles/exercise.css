@@ -228,12 +228,22 @@ body[data-route="exercise"] .site-header {
      before. 100cqi is the lesson's width; Linux's column is 1/2.25 of it. */
   .ex-page[data-step="learn"] .ex-body .call-diagram {
     --call-width: min((100cqi - var(--boundary)) / 2.25 - var(--to-boundary) - var(--gutter), 36rem);
+    /* A line of the prose and the gap after a paragraph. */
+    --call-raise: calc(var(--text-lesson) * (1.58 + 0.8));
     float: inline-end;
     clear: inline-end;
     inline-size: var(--call-width);
-    margin-block: 0.35rem 2rem;
+    /* clear keeps the next call under this margin, and that call may be
+       raised by as much. */
+    margin-block: 0.35rem calc(var(--call-raise) + 1.5rem);
     margin-inline: 0 calc(-2 * var(--to-boundary) - var(--boundary) - var(--call-width));
     padding: 0;
+  }
+
+  /* A float starts under the paragraph before it; the call goes up to
+     stand beside that paragraph's last line. */
+  .ex-page[data-step="learn"] .ex-body p + .call-diagram {
+    margin-block-start: calc(0.35rem - var(--call-raise));
   }
 
   .ex-page[data-step="learn"] .ex-body h2 {
