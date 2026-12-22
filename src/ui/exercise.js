@@ -20,7 +20,7 @@ import { outcomeLine, renderResults } from './results.js';
 import { createShellPanel } from './shell.js';
 import { HEADER_NOTE, leaveQuestion, runButtonState } from './shell-text.js';
 import { createSplitter } from './splitter.js';
-import { STEPS, isStep, rememberStep } from './steps.js';
+import { STEPS, isStep } from './steps.js';
 import { createFileSync, folderPreparer } from './sync.js';
 import { transcriptFor } from './transcript.js';
 import { vmChip } from './vm.js';
@@ -626,7 +626,6 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
   let shownStep = null;
   function showStep(next, { focus = true } = {}) {
     step = isStep(next) ? next : 'learn';
-    rememberStep(slug, step);
     document.title = `${ex.title} (${STEP_LABELS[step]}) · CodeLadder`;
     page.dataset.step = step;
     for (const [name, view] of stepViews) view.hidden = name !== step;

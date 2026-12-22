@@ -6,7 +6,6 @@ import { inPageAnchor, parseRoute, storageProblemText } from './ui/format.js';
 import { renderHome } from './ui/home.js';
 import { renderAbout, renderLocal, renderNotFound } from './ui/pages.js';
 import { hashChangeDecision, nextIndex } from './ui/router.js';
-import { stepToOpen } from './ui/steps.js';
 import { createVmController } from './ui/vm.js';
 
 /* global __DEV__ */
@@ -48,14 +47,11 @@ function setActiveNav(name) {
 }
 
 /**
- * '#/ex/<slug>' opens the step last visited (or Learn): the address then
- * names that step, so Back, Forward and the step links agree.
+ * A lesson's address always names its step ('#/ex/<slug>' is Learn), so
+ * Back, Forward and the step links agree.
  */
-function withStep(r) {
-  if (r.name !== 'exercise' || r.step) return r;
-  const step = stepToOpen(r.slug);
-  history.replaceState(history.state, '', `#/ex/${r.slug}/${step}`);
-  return { ...r, step };
+function nameStep(r) {
+  if (r.name === 'exercise') history.replaceState(history.state, '', `#/ex/${r.slug}/${r.step}`);
 }
 
 async function route() {
@@ -71,7 +67,8 @@ async function route() {
   }
   // A page opened at an in-page anchor such as #main shows the lessons.
   const anchor = inPageAnchor(location.hash);
-  const r = anchor !== null && document.getElementById(anchor) ? { name: 'home' } : withStep(parseRoute(location.hash));
+  const r = anchor !== null && document.getElementById(anchor) ? { name: 'home' } : parseRoute(location.hash);
+  nameStep(r);
   shownHash = location.hash;
   setActiveNav(r.name === 'exercise' ? 'home' : r.name);
   document.body.dataset.route = r.name;
@@ -168,7 +165,8 @@ window.addEventListener('hashchange', () => {
   shownIndex = nextIndex(index, shownIndex);
   if (index === undefined) markEntry(shownIndex);
   if (decision.action === 'step') {
-    exercisePage.showStep(withStep(r).step);
+    nameStep(r);
+    exercisePage.showStep(r.step);
     shownHash = location.hash;
     return;
   }

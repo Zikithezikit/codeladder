@@ -3,7 +3,7 @@
 // Rich text is returned as an array of segments: plain strings and
 // {code: '...'} for inline code. src/ui/results.js turns them into nodes.
 
-import { isStep } from './steps.js';
+import { STEPS, isStep } from './steps.js';
 
 /* global __SITE_URL__ */
 export const SITE_URL = typeof __SITE_URL__ !== 'undefined' ? __SITE_URL__ : 'https://codeladder.pages.dev';
@@ -12,7 +12,7 @@ const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 /**
  * '#/ex/copy-file/example' -> {name: 'exercise', slug: 'copy-file', step: 'example'};
- * '#/ex/copy-file' has step null (the page opens the remembered step).
+ * '#/ex/copy-file', the address every link to a lesson uses, is its step Learn.
  */
 export function parseRoute(hash) {
   const path = String(hash ?? '').replace(/^#\/?/, '').replace(/\/+$/, '');
@@ -25,8 +25,8 @@ export function parseRoute(hash) {
     } catch {
       return { name: 'not-found' };
     }
-    const step = rest.length ? rest[0] : null;
-    if (step !== null && !isStep(step)) return { name: 'not-found' };
+    const step = rest.length ? rest[0] : STEPS[0];
+    if (!isStep(step)) return { name: 'not-found' };
     return SLUG_RE.test(slug) ? { name: 'exercise', slug, step } : { name: 'not-found' };
   }
   if (first === 'about' && !second) return { name: 'about' };

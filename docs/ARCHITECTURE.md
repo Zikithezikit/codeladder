@@ -392,9 +392,9 @@ programming:
   reading column on your side, their commands on petrol (`src/ui/pages.js`).
 - Hash router: `#/` (the lessons), `#/ex/<slug>/<step>` with step `learn`,
   `example` or `exercise`, `#/about`, `#/local` (how to work locally).
-  `#/ex/<slug>` opens the step last visited for that exercise
-  (`localStorage` key `codeladder:steps`, `src/ui/steps.js`), or Learn, and
-  the address is rewritten to name it. A step change keeps the page (editor,
+  `#/ex/<slug>`, which every link to a lesson uses, opens Learn, and the
+  address is rewritten to name it; a reload, Back and an address that names
+  a step open that step. A step change keeps the page (editor,
   terminal and file sync); leaving the exercise while a program runs in
   the terminal's foreground asks "vi is still running in the terminal;
   leave anyway?", and a cancel puts the previous address back.

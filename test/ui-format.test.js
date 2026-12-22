@@ -28,10 +28,12 @@ describe('routes', () => {
   test('known routes', () => {
     assert.deepEqual(parseRoute(''), { name: 'home' });
     assert.deepEqual(parseRoute('#/'), { name: 'home' });
-    assert.deepEqual(parseRoute('#/ex/copy-file'), { name: 'exercise', slug: 'copy-file', step: null });
-    assert.deepEqual(parseRoute('#/ex/copy-file/'), { name: 'exercise', slug: 'copy-file', step: null });
     assert.deepEqual(parseRoute('#/about'), { name: 'about' });
     assert.deepEqual(parseRoute('#/local'), { name: 'local' });
+  });
+  test('a lesson opens on Learn, whatever was read or passed before', () => {
+    assert.deepEqual(parseRoute('#/ex/copy-file'), { name: 'exercise', slug: 'copy-file', step: 'learn' });
+    assert.deepEqual(parseRoute('#/ex/copy-file/'), { name: 'exercise', slug: 'copy-file', step: 'learn' });
   });
   test('an exercise step', () => {
     assert.deepEqual(parseRoute('#/ex/copy-file/learn'), { name: 'exercise', slug: 'copy-file', step: 'learn' });
