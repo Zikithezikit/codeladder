@@ -496,29 +496,32 @@ programming:
   results' head shows it), and Restart Linux (asks in a page dialog,
   then reboots); on Example the line "Files you make in the terminal
   live only in this tab: ..." is under it, on Exercise it is in
-  "Keyboard and terminal", and on home the terminal's own first lines say
-  it. The cursor shows from the start, an outline until the terminal has
-  focus (xterm.js would draw none before that). After `exit` the panel offers a new shell on
-  Enter; after any reboot it opens a new one. If Linux cannot start, or
-  does not answer the request for a shell (`openShell` times out), the
-  panel says so and tries again on Enter. What is typed before the
-  shell's first prompt waits for it, and so does a command clicked while
-  another runs; clicked commands are typed one per prompt
-  (`createPromptInput`). Sent sooner, the tty would echo them once by
-  itself. Notes and transcripts
-  (`src/ui/shell-text.js`, `src/ui/transcript.js`) go above the prompt
-  only while no program owns the screen (the shell redraws its line on a
-  size change, so the panel sends one); notes break between words at the
-  terminal's width, so they also wait until it is on the page. Both are in bright black, which
-  the theme makes the muted text of Linux's side (not SGR 2, dim, which
-  would halve the contrast). While a test job pauses the learner's
-  programs a line under the terminal says so. Tab goes to the shell; Esc
-  and then Tab moves focus out (a note under the terminal says so), and so
-  does a Tab right after the one that brought focus in: who tabs through
-  the page passes the terminal. Esc
-  itself reaches the shell only while a program (vi, less) runs: at
-  busybox's prompt a lone ESC would make it throw away the next burst of
-  input as an unknown key sequence.
+  "Keyboard and terminal", and on home the terminal's own first lines
+  say it. The cursor shows from the start, an outline until the terminal
+  has focus (xterm.js would draw none before that). After `exit` the
+  panel offers a new shell on Enter; after any reboot it opens a new
+  one. If Linux cannot start, or does not answer the request for a shell
+  (`openShell` times out), the panel says so and tries again on Enter.
+  What is typed before the shell's first prompt waits for it, and so
+  does a command clicked while another runs; clicked commands are typed
+  one per prompt, in order with what was typed, and not over a line
+  begun after the click: they wait for its Enter (`createPromptInput`).
+  Sent sooner, the tty would echo them once by itself. Restart Linux
+  forgets the commands that waited for the old shell. Notes and
+  transcripts (`src/ui/shell-text.js`, `src/ui/transcript.js`) go above
+  the prompt only while no program owns the screen (the shell redraws
+  its line on a size change, so the panel sends one), and before the
+  shell opens they are written at once, its prompt after them; notes
+  break between words at the terminal's width, so they also wait until
+  it is on the page. Both are in bright black, which the theme makes the
+  muted text of Linux's side (not SGR 2, dim, which would halve the
+  contrast). While a test job pauses the learner's programs a line under
+  the terminal says so. Tab goes to the shell; Esc and then Tab moves
+  focus out (a note under the terminal says so), and so does a Tab right
+  after the one that brought focus in: who tabs through the page passes
+  the terminal. Esc itself reaches the shell only while a program (vi,
+  less) runs: at busybox's prompt a lone ESC would make it throw away
+  the next burst of input as an unknown key sequence.
 - Run tests in the exercise step prints a `make test`-style transcript in
   the terminal (`src/ui/transcript.js`): the lines `make test` would have
   printed for the same run (compiler messages, each test's `RUN`/`OK`/

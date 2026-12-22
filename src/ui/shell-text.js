@@ -79,10 +79,12 @@ export function createPromptInput(send, { idle, after = 1000, timers = globalThi
   let heard = false; // this shell has printed something
   let started = false; // it has had its first prompt
   let ready = false; // it waits for a command
+  let half = false; // the learner typed a part of a line
   let timer = null;
   const pass = ({ text, cmd }) => {
     const keys = text ?? commandKeys(cmd);
     if (keys.includes('\r')) ready = false;
+    half = text !== undefined && !/[\r\x03\x15]$/.test(text);
     send(keys, text !== undefined);
   };
   const atPrompt = () => {
@@ -93,12 +95,14 @@ export function createPromptInput(send, { idle, after = 1000, timers = globalThi
   };
   const watch = () => {
     timers.clearTimeout(timer);
-    if (heard && waiting.length) timer = timers.setTimeout(() => { if (idle()) atPrompt(); }, after);
+    if (heard && waiting.length) timer = timers.setTimeout(() => { if (idle() && !half) atPrompt(); }, after);
   };
   return {
     /** The learner's keys: to the shell as they come, once it has had a prompt. */
     type(text) {
       if (started) {
+        // What was typed before the first prompt and still waits goes first.
+        while (waiting.some((w) => w.text !== undefined)) pass(waiting.shift());
         pass({ text });
         return;
       }
@@ -113,6 +117,7 @@ export function createPromptInput(send, { idle, after = 1000, timers = globalThi
         return;
       }
       if (waiting.at(-1)?.cmd !== cmd) waiting.push({ cmd });
+      half = false; // clicked after it was typed: the command clears it
       watch();
     },
     atPrompt,
@@ -126,6 +131,7 @@ export function createPromptInput(send, { idle, after = 1000, timers = globalThi
       heard = false;
       started = false;
       ready = false;
+      half = false;
     },
     cancel() {
       timers.clearTimeout(timer);

@@ -272,6 +272,45 @@ describe('terminal panel helpers', () => {
       assert.deepEqual(sent, ['ls\r', '[make test]']);
     });
 
+    test('what is typed after an early click keeps its order, across the first prompt too', () => {
+      const { sent, input } = setup();
+      input.run('gcc -o upper upper.c');
+      input.type('cat uppe');
+      input.output();
+      input.atPrompt();
+      assert.deepEqual(sent, ['[gcc -o upper upper.c]']);
+      input.type('r.c\r'); // while gcc runs
+      assert.deepEqual(sent, ['[gcc -o upper upper.c]', 'cat uppe', 'r.c\r']);
+    });
+
+    test('a command that waits does not clear a line typed after the click', () => {
+      const { timers, sent, input } = setup();
+      input.output();
+      input.atPrompt();
+      input.run('gcc -o upper upper.c');
+      input.run('./upper hello');
+      input.type('echo mi'); // while gcc runs, so the shell asks for no cursor position
+      input.output();
+      timers.advance(5000);
+      assert.deepEqual(sent, ['[gcc -o upper upper.c]', 'echo mi']);
+      input.type('ne\r');
+      input.output();
+      input.atPrompt();
+      assert.deepEqual(sent.slice(2), ['ne\r', '[./upper hello]']);
+    });
+
+    test('a click after the shell is gone waits for the next one', () => {
+      const { sent, input } = setup();
+      input.output();
+      input.atPrompt();
+      input.shellGone();
+      input.run('make test');
+      assert.deepEqual(sent, []);
+      input.output();
+      input.atPrompt();
+      assert.deepEqual(sent, ['[make test]']);
+    });
+
     test('cancel forgets them', () => {
       const { timers, sent, input } = setup();
       input.run('make test');

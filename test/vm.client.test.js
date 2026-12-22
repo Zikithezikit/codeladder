@@ -597,6 +597,24 @@ test('onRebooted fires after a watchdog reboot', async () => {
   vm.terminate();
 });
 
+test('onRebooted fires when Linux starts after a failed first start', async () => {
+  let workers = 0;
+  const vm = makeVM(echoJob, {
+    createWorker: () => {
+      const w = new FakeWorker(echoJob);
+      if (++workers === 1) w.postMessage = () => w.emit({ type: 'fatal', message: 'Failed to fetch' });
+      return w;
+    },
+  });
+  let rebooted = 0;
+  vm.onRebooted = () => rebooted++;
+  await assert.rejects(vm.boot(), /Failed to fetch/);
+  assert.equal(rebooted, 0);
+  await vm.reboot();
+  assert.equal(rebooted, 1);
+  vm.terminate();
+});
+
 test('a reboot rejects a pending openShell', async () => {
   const vm = makeVM(echoJob);
   await vm.boot();

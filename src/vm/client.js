@@ -640,7 +640,7 @@ export class LinuxVM {
       this._finishJob(this._job, { status: -1, crashed: true });
     }
     this._finishPut(-1);
-    const rebooted = this._readyGeneration !== 0 && this._readyGeneration !== generation;
+    const rebooted = generation > 1 && this._readyGeneration !== generation;
     if (this._readyGeneration === generation && (this._shellRunning || this._shellOpens.size)) {
       // clmux itself restarted: its shell session is gone.
       this._shellRunning = false;

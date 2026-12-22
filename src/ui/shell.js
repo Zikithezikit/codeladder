@@ -228,8 +228,9 @@ export function createShellPanel(vmCtrl, {
     else if (!deferredNotes.includes(text)) deferredNotes.push(text);
   }
 
+  /** Not while a program such as vi owns the screen. Before the shell opens, its prompt comes after the lines. */
   function printTranscript(text) {
-    if (!isIdle()) return false;
+    if (fg.busy) return false;
     aboveThePrompt(noteLines(text));
     return true;
   }
@@ -352,6 +353,7 @@ export function createShellPanel(vmCtrl, {
     if (disposed || dialog.open || !(await confirmRestart()) || disposed) return;
     const machine = vm();
     if (!machine) return;
+    if (shell === 'open') input.cancel(); // what waited for the shell that goes now
     try {
       await machine.reboot();
     } catch (err) {
@@ -413,7 +415,11 @@ export function createShellPanel(vmCtrl, {
     /** Move focus into the terminal (before it opens there is nothing to focus). */
     focus: () => term.focus(),
     /** Fit the terminal to its screen again (after the panel moved or was shown). */
-    fit: fitToScreen,
+    fit() {
+      // Moved on the page, an open dialog is no longer modal.
+      if (dialog.open && !dialog.matches(':modal')) dialog.close('');
+      fitToScreen();
+    },
     restart,
     dispose() {
       if (disposed) return;
