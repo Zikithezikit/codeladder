@@ -6,6 +6,7 @@ import { describe, test } from 'node:test';
 import {
   VM_UNAVAILABLE_TEXT,
   downloadUrl,
+  failureLeads,
   failureText,
   formatBytes,
   inPageAnchor,
@@ -183,5 +184,19 @@ describe('failure explanations', () => {
     assert.equal(flat(warningText({ kind: 'fd-leak', detail: '3 -> /work/job/tmp/ladder-MkgoNJ/in.txt' })),
       'File descriptor `3` was left open (`in.txt`).');
     assert.equal(flat(warningText({ kind: 'zombie', detail: '248' })), 'Child process `248` exited but was never waited for (a zombie).');
+  });
+});
+
+describe('a failing test right after the outcome', () => {
+  test('when any test failed, crashed or timed out', () => {
+    for (const status of ['fail', 'crash', 'timeout']) {
+      assert.equal(failureLeads({ tests: [{ status: 'pass' }, { status }] }), true);
+    }
+    assert.equal(failureLeads({ tests: [{ status: 'pass' }, { status: 'not-run' }] }), false);
+  });
+
+  test('not when compiler warnings come before the tests, or before a run', () => {
+    assert.equal(failureLeads({ compile: { diagnostics: [{ severity: 'warning' }] }, tests: [{ status: 'fail' }] }), false);
+    assert.equal(failureLeads(null), false);
   });
 });

@@ -225,6 +225,9 @@ export function createEditor(parent, {
     EditorState.tabSize.of(4),
     indentUnit.of('    '),
     baseTheme,
+    // Half of Run tests hangs over the editor's last lines: the caret's line
+    // stops above it (src/styles/exercise.css, .run-bar).
+    EditorView.scrollMargins.of(() => ({ bottom: 32 })),
     diagnosticsField,
     EditorView.contentAttributes.of({
       'aria-label': label,

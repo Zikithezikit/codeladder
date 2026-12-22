@@ -11,6 +11,7 @@ import {
   metaLine,
   nextLesson,
   resultsOffScreen,
+  scrollToRead,
   tocEntries,
 } from '../src/ui/exercise-text.js';
 
@@ -146,12 +147,16 @@ describe('C assistant status', () => {
 
 describe('the link after a pass', () => {
   test('the next lesson, by name', () => {
-    assert.deepEqual(nextLesson({ slug: 'count-lines', title: 'Count Lines' }, 30),
+    assert.deepEqual(nextLesson({ slug: 'count-lines', title: 'Count Lines' }, 30, false),
       { href: '#/ex/count-lines', text: 'Next lesson: Count Lines' });
   });
 
   test('after the last lesson: back to the list', () => {
-    assert.deepEqual(nextLesson(null, 30), { href: '#/', text: 'You finished all 30 lessons. See them all' });
+    assert.deepEqual(nextLesson(null, 30, true), { href: '#/', text: 'You finished all 30 lessons. See them all' });
+  });
+
+  test('after the last lesson with others not done: no claim that all are', () => {
+    assert.deepEqual(nextLesson(null, 30, false), { href: '#/', text: 'See all lessons' });
   });
 });
 
@@ -169,5 +174,25 @@ describe('bringing the results into view after a run', () => {
 
   test('results scrolled past, so their outcome is above the window, are brought back', () => {
     assert.equal(resultsOffScreen({ top: -300, bottom: 400 }, vh), true);
+  });
+});
+
+describe('scrolling the results to the first failure', () => {
+  const pane = { top: 400, bottom: 600 };
+  test('a reason in view stays put', () => {
+    assert.equal(scrollToRead({ top: 500, bottom: 580 }, pane), 0);
+    assert.equal(scrollToRead({ top: 500, bottom: 596 }, pane), 0);
+  });
+
+  test('one below the fold comes up just enough to be read whole', () => {
+    assert.equal(scrollToRead({ top: 560, bottom: 640 }, pane), 44);
+  });
+
+  test('one taller than the pane starts at the top', () => {
+    assert.equal(scrollToRead({ top: 500, bottom: 900 }, pane), 96);
+  });
+
+  test('never scrolls back', () => {
+    assert.equal(scrollToRead({ top: 380, bottom: 700 }, pane), 0);
   });
 });

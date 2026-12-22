@@ -11,11 +11,12 @@ import { runExercise } from '../runner/run.js';
 import { loadExercise, loadIndex, nextExercise, orderedExercises } from './data.js';
 import { announce, h, icon } from './dom.js';
 import {
-  assistStatus, headingId, lessonName, metaLine, nextLesson, resultsOffScreen, tocEntries,
+  assistStatus, headingId, lessonName, metaLine, nextLesson, resultsOffScreen,
+  scrollToRead, tocEntries,
 } from './exercise-text.js';
 import { runLint } from './feedback.js';
 import { VM_UNAVAILABLE_TEXT, downloadUrl, localCommand, summaryText } from './format.js';
-import { renderResults } from './results.js';
+import { outcomeLine, renderResults } from './results.js';
 import { createShellPanel } from './shell.js';
 import { HEADER_NOTE, leaveQuestion, runButtonState } from './shell-text.js';
 import { createSplitter } from './splitter.js';
@@ -134,6 +135,24 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
   stepViews.get('learn').append(nextStepLink('example', 'See the example'));
   stepViews.get('example').append(nextStepLink('exercise', 'Start the exercise'));
 
+  // Stacked, the editor and the terminal are screens below the text that
+  // sends the learner there: a button after the task, and after the demo's
+  // first commands, goes there (src/styles/exercise.css hides it elsewhere).
+  const scrollToStart = (el) => {
+    const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    el.scrollIntoView({ block: 'start', behavior: smooth ? 'smooth' : 'auto' });
+  };
+  const jump = (text, onclick) => h('p', { class: 'step-jump' }, h('button', { type: 'button', class: 'button', onclick }, text));
+  const task = stepViews.get('exercise').querySelectorAll('h2');
+  task[1]?.before(jump('Go to the editor', () => {
+    editors.get(selectedTab())?.focus();
+    scrollToStart(workspace);
+  }));
+  stepViews.get('example').querySelector('.console-block')?.after(jump('Go to the terminal', () => {
+    shell.focus();
+    scrollToStart(exampleSide);
+  }));
+
   // ---- the header: the lesson's name, its steps, the way back ----
   const stepLinks = new Map(STEPS.map((name) => [name, h('a', { class: 'step-link', href: stepHref(name) }, STEP_LABELS[name])]));
   const headerParts = [
@@ -189,9 +208,14 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
     class: 'button button-primary run-button',
     'aria-keyshortcuts': isMac ? 'Meta+Enter' : 'Control+Enter',
   }, icon('play'), runLabel, h('kbd', { class: 'shortcut' }, RUN_SHORTCUT));
-  // Where the tab row is narrow only the icon shows; the word stays its name.
-  const resetButton = h('button', { type: 'button', class: 'button button-quiet button-small', title: 'Reset' },
-    icon('reset'), h('span', { class: 'reset-label' }, 'Reset'));
+  // Where the tab row is narrow only the icon shows.
+  const resetName = `Reset ${solution} to the starting code`;
+  const resetButton = h('button', {
+    type: 'button',
+    class: 'button button-quiet button-small',
+    title: resetName,
+    'aria-label': resetName,
+  }, icon('undo'), h('span', { class: 'reset-label' }, 'Reset'));
   const chip = vmChip(ctx.vm);
   // The terminal's folder, /home/learner/<slug>: the demos and the exercise's
   // files, written once per boot of Linux. Its solution follows the editor.
@@ -212,9 +236,17 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
   const nextSlot = h('div', { class: 'next-slot' });
 
   const resultsBody = h('div', { class: 'results-body' });
+  // After a run the outcome heads the results, in their title's place.
+  const resultsTitle = h('h2', { id: 'results-title', class: 'results-title' }, 'Results');
+  const outcome = h('div', { class: 'results-outcome' });
+  const showOutcome = (line) => {
+    outcome.replaceChildren(...(line ? [line] : []));
+    resultsTitle.classList.toggle('visually-hidden', Boolean(line));
+  };
   const results = h('section', { class: 'results', 'aria-labelledby': 'results-title', 'aria-busy': 'false' },
     h('div', { class: 'results-head' },
-      h('h2', { id: 'results-title', class: 'results-title' }, 'Results'),
+      resultsTitle,
+      outcome,
       chip.el),
     nextSlot,
     resultsBody);
@@ -402,6 +434,10 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
     editors.get(name)?.requestMeasure();
   }
 
+  function selectedTab() {
+    return [...tabButtons].find(([, b]) => b.getAttribute('aria-selected') === 'true')?.[0] ?? solution;
+  }
+
   function jumpTo(file, line, column) {
     const name = String(file).split('/').pop();
     if (!editors.has(name)) return;
@@ -411,18 +447,19 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
 
   const jumpableFiles = new Set(files.map((f) => f.name));
   const nextLink = () => {
-    const link = nextLesson(next, lessons.length);
+    const allPassed = lessons.every((l) => progress.status(l.slug) === 'passed');
+    const link = nextLesson(next, lessons.length, allPassed);
     return h('a', { class: 'button button-next', href: link.href }, link.text);
   };
   let lastResult = null;
   const showResults = (result, findings) => {
     lastResult = result;
+    showOutcome(result && outcomeLine(result, { timeoutSeconds: result.timeLimitSeconds ?? ex.timeout_seconds }));
     resultsBody.replaceChildren(...renderResults(result, findings, {
       exercise: ex,
       testFile: test,
       jumpableFiles,
       onJump: jumpTo,
-      timeoutSeconds: result?.timeLimitSeconds ?? ex.timeout_seconds,
       nextLink: nextLink(),
     }));
   };
@@ -476,6 +513,7 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
     progress.flush();
     const findings = runLint(source);
     const vmState = ctx.vm.state().status;
+    showOutcome(null);
     resultsBody.replaceChildren(h('p', { class: 'muted running-note' },
       h('span', { class: 'spinner', 'aria-hidden': 'true' }),
       vmState === 'ready' || vmState === 'busy'
@@ -517,8 +555,19 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
     // Stacked, the results may be below the window: bring Run tests and the
     // outcome up, unless the learner can already read it.
     if (resultsOffScreen(results.getBoundingClientRect(), window.innerHeight)) {
-      const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      runRow.scrollIntoView({ block: 'start', behavior: smooth ? 'smooth' : 'auto' });
+      scrollToStart(runRow);
+    }
+    // In the workbench the results scroll on their own: why the first test
+    // failed, or the first compiler error, is in view without a scroll.
+    if (result.status !== 'passed') {
+      const first = resultsBody.querySelector('.diag-error .diag-message, .failure-text');
+      if (first) {
+        const last = first.nextElementSibling?.matches('.values') ? first.nextElementSibling : first;
+        results.scrollTop += scrollToRead(
+          { top: first.getBoundingClientRect().top, bottom: last.getBoundingClientRect().bottom },
+          results.getBoundingClientRect(),
+        );
+      }
     }
   }
 
@@ -595,8 +644,7 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
     if (step === 'exercise' && shell.el.parentNode !== exerciseShellSlot) exerciseShellSlot.append(shell.el);
     if (step === 'exercise') {
       // The editors were measured while hidden.
-      const shown = [...tabButtons].find(([, b]) => b.getAttribute('aria-selected') === 'true')?.[0];
-      editors.get(shown ?? solution)?.requestMeasure();
+      editors.get(selectedTab())?.requestMeasure();
     }
     shell.fit();
     if (!focus) return;

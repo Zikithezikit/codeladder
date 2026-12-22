@@ -202,6 +202,15 @@ export function summaryText(result, { timeoutSeconds } = {}) {
   }
 }
 
+/**
+ * Whether a failing test comes right after the outcome: the list then needs
+ * no heading to be seen.
+ */
+export function failureLeads(result) {
+  return !result?.compile?.diagnostics?.length &&
+    (result?.tests ?? []).some((t) => ['fail', 'crash', 'timeout'].includes(t.status));
+}
+
 /** "/work/job/tmp/ladder-AbC123/in.txt" -> "in.txt" (relative to the test's directory). */
 export function tidyPath(text) {
   return String(text ?? '').replace(/\/work\/job\/tmp\/ladder-[\w]+\//g, '').replace(/\/work\/job\//g, '');

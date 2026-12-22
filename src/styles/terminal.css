@@ -37,6 +37,11 @@
   margin-block: -0.5rem;
 }
 
+/* Inside the button: the screen, or the window's edge, is right beside it. */
+.shell-restart:focus-visible {
+  outline-offset: -3px;
+}
+
 .shell-note {
   margin-block: 0 0.75rem;
 }

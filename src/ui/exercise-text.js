@@ -1,7 +1,7 @@
 // The exercise page's words and small rules, apart from the DOM: the
 // lesson's name in the header, section ids and "On this page", the C
-// assistant's status, the link after a pass, and when a run brings the
-// results into view (src/ui/exercise.js).
+// assistant's status, the link after a pass, and when and how far a run
+// scrolls to its results (src/ui/exercise.js).
 import { difficultyLabel } from './lessons.js';
 
 /** "3. Copy a File": the lesson's place in the list, then its title. */
@@ -70,11 +70,13 @@ export function assistStatus(status) {
   }
 }
 
-/** The link after a pass: the next lesson, or after the last one the list. */
-export function nextLesson(next, total) {
-  return next
-    ? { href: `#/ex/${next.slug}`, text: `Next lesson: ${next.title}` }
-    : { href: '#/', text: `You finished all ${total} lessons. See them all` };
+/**
+ * The link after a pass: the next lesson, or after the last one the list.
+ * Lessons open in any order, so the last may pass before others are done.
+ */
+export function nextLesson(next, total, allPassed) {
+  if (next) return { href: `#/ex/${next.slug}`, text: `Next lesson: ${next.title}` };
+  return { href: '#/', text: allPassed ? `You finished all ${total} lessons. See them all` : 'See all lessons' };
 }
 
 /**
@@ -83,4 +85,14 @@ export function nextLesson(next, total) {
  */
 export function resultsOffScreen(rect, viewportHeight, room = 96) {
   return rect.top < 0 || rect.top > viewportHeight - room;
+}
+
+/**
+ * How far to scroll the results' pane so that `part` of it can be read:
+ * 0 when it is in view, else just enough, never past its first line. Both
+ * are {top, bottom} in the window.
+ */
+export function scrollToRead(part, pane, room = 4) {
+  const hidden = part.bottom + room - pane.bottom;
+  return hidden <= 0 ? 0 : Math.max(0, Math.min(hidden, part.top - room - pane.top));
 }

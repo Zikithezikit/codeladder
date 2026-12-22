@@ -49,6 +49,7 @@ const ICONS = {
   pass: '<path d="M5 12.5l4.5 4.5L19 7.5" />',
   play: '<path d="M8 5.5v13l10.5-6.5z" />',
   reset: '<path d="M5 12a7 7 0 1 0 2.1-5M5 4.5V9h4.5" />',
+  undo: '<path d="M9 5.5L4.5 10 9 14.5M4.5 10H14a5 5 0 0 1 0 10H9" />',
   download: '<path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14" />',
   upload: '<path d="M12 20V9M7 13.5l5-5 5 5M5 4.5h14" />',
   timeout: '<circle cx="12" cy="12" r="8" /><path d="M12 8v4.5l3 2" />',

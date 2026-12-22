@@ -3,7 +3,7 @@
 // fd-leak/zombie warnings and the mentor's lint findings, each with its
 // explanation. Input: a result from src/runner/run.js (docs/ARCHITECTURE.md).
 import { h, icon } from './dom.js';
-import { failureText, showsValues, summaryText, tidyPath, warningText, warningTitle } from './format.js';
+import { failureLeads, failureText, showsValues, summaryText, tidyPath, warningText, warningTitle } from './format.js';
 
 function basename(file) {
   return String(file ?? '').split('/').pop();
@@ -58,8 +58,9 @@ function jumpButton(ctx, file, line, column, label, cls = 'diag-loc') {
   }, label);
 }
 
-function statusLine(result, ctx) {
-  const { kind, text } = summaryText(result, { timeoutSeconds: ctx.timeoutSeconds });
+/** The outcome in a sentence, which heads the panel. */
+export function outcomeLine(result, { timeoutSeconds } = {}) {
+  const { kind, text } = summaryText(result, { timeoutSeconds });
   return h('p', { class: ['status-line', `status-line-${kind}`] },
     icon(kind === 'ok' ? 'pass' : kind === 'error' ? 'warning' : 'fail'), h('span', null, text));
 }
@@ -183,17 +184,16 @@ function warningsSection(tests) {
 const RANK = { crash: 0, timeout: 1, fail: 2, 'not-run': 3, pass: 4 };
 
 /**
- * Build the results panel content.
+ * Build the results panel content under the outcome.
  *   result:   runner result, or null before the first run
  *   findings: lint findings for the current code
  *   ctx:      {exercise, testFile, jumpableFiles: Set, onJump(file, line, col),
- *              timeoutSeconds, nextLink: Node|null}
+ *              nextLink: Node|null}
  */
 export function renderResults(result, findings, context) {
   const ctx = { ...context, seenHints: new Set() };
   const parts = [];
   if (result) {
-    parts.push(statusLine(result, ctx));
     if (result.status === 'passed' && ctx.nextLink) parts.push(ctx.nextLink);
 
     if (result.status === 'internal-error' && result.error) {
@@ -220,7 +220,7 @@ export function renderResults(result, findings, context) {
     if (tests.length && result.status !== 'compile-error' && result.status !== 'internal-error') {
       const ordered = [...tests].sort((a, b) => (RANK[a.status] ?? 3) - (RANK[b.status] ?? 3));
       parts.push(h('section', { class: 'panel-section' },
-        h('h3', null, 'Tests'),
+        h('h3', { class: failureLeads(result) && 'visually-hidden' }, 'Tests'),
         h('ol', { class: 'test-list' }, ordered.map((t) => testItem(t, ctx)))));
       const warnings = warningsSection(tests);
       if (warnings) parts.push(warnings);

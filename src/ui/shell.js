@@ -390,6 +390,8 @@ export function createShellPanel(vmCtrl, { dir, onUsed = () => {}, prepare = asy
     printTranscript,
     isIdle,
     foreground: () => ({ ...fg }),
+    /** Move focus into the terminal (before it opens there is nothing to focus). */
+    focus: () => term.focus(),
     /** Fit the terminal to its screen again (after the panel moved or was shown). */
     fit: fitToScreen,
     restart,
