@@ -89,7 +89,7 @@ body[data-route="exercise"] .site-header {
 
   .step-bar {
     order: 3;
-    flex-basis: 100%;
+    flex: 0 0 calc(100% + 2 * var(--gutter));
     margin-inline: calc(-1 * var(--gutter));
     border-block-start: 1px solid var(--rule);
   }
