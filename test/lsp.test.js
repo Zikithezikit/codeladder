@@ -44,7 +44,7 @@ describe('language server client helpers', () => {
 
   test('explains why a browser cannot run clangd', () => {
     // The build defines __CLANGD_VERSION__; without it the module says so.
-    assert.match(unsupportedReason({}), /does not include the C language server/);
+    assert.match(unsupportedReason({}), /doesn't include the C language server/);
   });
 });
 

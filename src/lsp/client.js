@@ -25,10 +25,10 @@ export function fileUri(slug, name) {
 
 /** Why this browser cannot run clangd, or null if it can. */
 export function unsupportedReason(env = globalThis) {
-  if (VERSION === 'none') return 'this build of the site does not include the C language server';
+  if (VERSION === 'none') return "this build of the site doesn't include the C language server";
   if (typeof env.WebAssembly !== 'object') return 'this browser has no WebAssembly';
   if (typeof env.SharedArrayBuffer !== 'function' || env.crossOriginIsolated === false) {
-    return 'this page is not cross-origin isolated, so the browser does not allow the shared memory clangd needs (reloading the page may fix this)';
+    return "this page isn't cross-origin isolated, so the browser doesn't allow the shared memory clangd needs (reloading the page may fix this)";
   }
   if (typeof env.DecompressionStream !== 'function') return 'this browser has no DecompressionStream';
   if (typeof env.Worker !== 'function') return 'this browser has no Web Workers';

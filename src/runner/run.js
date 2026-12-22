@@ -362,7 +362,7 @@ const FLOOD_HINT = {
   explanation:
     'The test printed so much output that Linux in the browser stopped responding and had to be restarted. ' +
     'This almost always means a loop that never ends and prints on every pass, for example a `read()` loop ' +
-    'that does not stop when `read()` returns `-1` or `0`, or a `printf()` left inside such a loop.',
+    'that doesn\'t stop when `read()` returns `-1` or `0`, or a `printf()` left inside such a loop.',
   fix:
     'Make sure every loop ends: stop at end of file (`read()` returns `0`) and on errors (`-1`). ' +
     'Remove debugging `printf()` calls from loops, or print only the first few times.',

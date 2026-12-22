@@ -83,7 +83,7 @@ export function sanitizeEntry(entry) {
  * reports how many were skipped.
  */
 export function validateData(data) {
-  if (!isPlainObject(data)) throw new Error('This is not a CodeLadder progress file.');
+  if (!isPlainObject(data)) throw new Error("This isn't a CodeLadder progress file.");
   if (data.version !== VERSION) {
     throw new Error(`Unsupported progress file version (${String(data.version)}).`);
   }
@@ -482,7 +482,7 @@ export function createProgress({
       try {
         parsed = JSON.parse(text);
       } catch {
-        throw new Error('The file is not valid JSON.');
+        throw new Error("The file isn't valid JSON.");
       }
       const { data: incoming, skipped } = validateData(parsed);
       flush();

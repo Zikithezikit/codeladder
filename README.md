@@ -5,33 +5,41 @@ processes, pipes, signals, threads and sockets, in 30 short exercises.
 
 **https://codeladder.pages.dev**
 
-Each exercise is a small C function you implement against real tests, and
-a page in three steps: Learn (the lesson), Example (a demo program to
-compile and run) and Exercise (the editor and the tests). The page is
-drawn as the two sides of a system call: what you read and write on a
-light side, what Linux offers and answers (the calls, commands, test
-results and the terminal) on a petrol side, with a yellow line between
-them. The site runs a real 64-bit Linux (RISC-V, Linux 4.15, musl, TinyCC)
-inside your browser tab, compiles your code there and runs the tests
-against the real kernel. On the Example and Exercise steps you also get a
-terminal in that Linux (`sh`, `vi`, `gcc`, `make`, `strace`): click a
-command in the lesson to run it, edit your solution in `vi` or in the
-editor (they share the exercise folder), and run `make test` yourself. No
-install, no account; your code and progress stay in your browser. Files
-you make in the terminal live only in that tab; your solution in the
-editor is saved. When a test fails, the mentor explains what went wrong:
-errno and signal names in plain English, compiler messages, leaked file
-descriptors, zombie processes, and common Linux API mistakes in your code.
+If you can write some C and wonder what Linux does when your program
+runs, start there. There's nothing to install and no account to make.
+
+Every lesson has three steps: Learn, where you read; Example, a finished
+program to compile and run; and Exercise, a small C function you write
+yourself and check with real tests. The page is drawn as the two sides of
+a system call: what you read and write on a light side, what Linux offers
+and answers (the calls, commands, test results and the terminal) on a
+petrol side, with a yellow line between them.
+
+A real 64-bit Linux (RISC-V, Linux 4.15, musl, TinyCC) runs inside your
+browser tab. It compiles your code there, and the tests run against its
+kernel. You also get a terminal in it (`sh`, `vi`, `gcc`, `make`,
+`strace`), on the home page and on the Example and Exercise steps: click a
+command to run it, edit your solution in `vi` or in the editor (they share
+the exercise folder), and run `make test` yourself. Your code and progress
+stay in your browser. Files you make in the terminal last until you close
+or reload the tab.
+
+When a test fails, the site explains what went wrong: errno and signal
+names in plain English, compiler messages, leaked file descriptors, zombie
+processes, and common Linux API mistakes in your code.
 
 The editor has a C assistant: clangd, the C language server, also compiled
 to WebAssembly and running in your browser, for completions, documentation
 on hover, signature help, live errors and go to definition. It sees the
-same headers as the compiler in the Linux guest. There is a vim mode too.
+same headers as the compiler in the Linux guest. There's a vim mode too.
+
+Found a mistake, or a lesson that lost you?
+[Open an issue](https://github.com/Zikithezikit/codeladder/issues).
 
 ## Work locally
 
 Every exercise also downloads with one command, and runs with `make test`
-using your own compiler on any Linux machine (or WSL):
+and your own compiler on any Linux machine (or WSL):
 
 ```bash
 curl -fsSL https://codeladder.pages.dev/dl/copy-file.tar.gz | tar xz && cd copy-file && make test
