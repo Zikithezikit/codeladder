@@ -662,7 +662,7 @@ body[data-route="exercise"] .site-header {
   .ex-linux .results {
     overflow-y: auto;
     scrollbar-gutter: stable;
-    padding-block: 1rem 1.25rem;
+    padding-block: 1.5rem 1.25rem;
     padding-inline: 1.5rem 1rem;
   }
 
@@ -677,7 +677,7 @@ body[data-route="exercise"] .site-header {
 
   .ex-shell-slot .shell {
     block-size: 100%;
-    padding: 1rem 1.5rem 0.5rem;
+    padding: 1.5rem 1.5rem 0.5rem;
     border-block-start: 0;
   }
 
@@ -685,7 +685,8 @@ body[data-route="exercise"] .site-header {
     margin-block-end: 0.5rem;
   }
 
-  /* Beside the title: Run tests hangs over the head's other end. */
+  /* Beside the title, under the half of Run tests that hangs over Linux's
+     side, which may reach this far where the terminal is narrow. */
   .ex-shell-slot .shell-restart {
     margin-inline-start: 0;
   }
