@@ -22,7 +22,8 @@ export function doneText(passed, total) {
 
 /**
  * The main button: the current lesson is the first one not done.
- * Returns {kind: 'start' | 'continue' | 'done' | 'empty', slug, number, text}.
+ * Returns {kind: 'start' | 'continue' | 'done' | 'empty', slug, number, text};
+ * a no-break space keeps "lesson 3:" together where the button wraps.
  */
 export function mainAction(lessons, statusOf) {
   if (lessons.length === 0) return { kind: 'empty', slug: null, number: null, text: 'No lessons yet.' };
@@ -32,9 +33,10 @@ export function mainAction(lessons, statusOf) {
   }
   const { slug, title } = lessons[i];
   const number = i + 1;
-  if (statusOf(slug) === 'started') return { kind: 'continue', slug, number, text: `Continue lesson ${number}: ${title}` };
+  const lesson = `lesson\u00a0${number}: ${title}`;
+  if (statusOf(slug) === 'started') return { kind: 'continue', slug, number, text: `Continue ${lesson}` };
   const begun = lessons.some((l) => statusOf(l.slug) !== 'not-started');
-  return { kind: 'start', slug, number, text: begun ? `Start lesson ${number}: ${title}` : `Start with lesson ${number}: ${title}` };
+  return { kind: 'start', slug, number, text: begun ? `Start ${lesson}` : `Start with ${lesson}` };
 }
 
 /** Whether items of these widths, in order, fit in `lines` lines (as flex-wrap lays them out). */

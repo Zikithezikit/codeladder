@@ -30,6 +30,22 @@ body {
   color: var(--ink);
 }
 
+/* Browsers print without backgrounds, and light text on no petrol is hard
+   to read: on paper Linux's side takes your side's colors. */
+@media print {
+  .kernel {
+    --ground: inherit;
+    --ground-2: inherit;
+    --ink: inherit;
+    --muted: inherit;
+    --rule: inherit;
+    --link: inherit;
+    --ok: inherit;
+    --bad: inherit;
+    --warn: inherit;
+  }
+}
+
 /* Scroll bars are thin, with the side's thumb on its own ground. The color
    is inherited as it is computed, so Linux's side sets it again. */
 * {

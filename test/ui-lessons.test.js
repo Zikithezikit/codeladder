@@ -19,7 +19,7 @@ describe('main action', () => {
       kind: 'start',
       slug: 'write-message',
       number: 1,
-      text: 'Start with lesson 1: Write a Message',
+      text: 'Start with lesson\u00a01: Write a Message',
     });
   });
 
@@ -28,22 +28,22 @@ describe('main action', () => {
     assert.equal(action.kind, 'continue');
     assert.equal(action.slug, 'copy-file');
     assert.equal(action.number, 3);
-    assert.equal(action.text, 'Continue lesson 3: Copy a File');
+    assert.equal(action.text, 'Continue lesson\u00a03: Copy a File');
   });
 
   test('the next lesson not started yet, after some progress: start it', () => {
     const action = mainAction(LESSONS, statusOf({ 'write-message': 'passed' }));
     assert.equal(action.kind, 'start');
-    assert.equal(action.text, 'Start lesson 2: Read a Whole File');
+    assert.equal(action.text, 'Start lesson\u00a02: Read a Whole File');
   });
 
   test('gaps: the first lesson not done is current, even if a later one is', () => {
     const action = mainAction(LESSONS, statusOf({ 'write-message': 'started', 'copy-file': 'passed' }));
     assert.equal(action.slug, 'write-message');
-    assert.equal(action.text, 'Continue lesson 1: Write a Message');
+    assert.equal(action.text, 'Continue lesson\u00a01: Write a Message');
     const gap = mainAction(LESSONS, statusOf({ 'read-file': 'passed', 'copy-file': 'started' }));
     assert.equal(gap.slug, 'write-message');
-    assert.equal(gap.text, 'Start lesson 1: Write a Message');
+    assert.equal(gap.text, 'Start lesson\u00a01: Write a Message');
   });
 
   test('all done', () => {

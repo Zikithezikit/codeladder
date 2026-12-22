@@ -67,6 +67,13 @@ body[data-route="home"] .site-nav {
   background: var(--kernel);
 }
 
+/* On paper its petrol is not there (src/styles/base.css). */
+@media print {
+  body[data-route="home"] .site-nav {
+    --ink: inherit;
+  }
+}
+
 body[data-route="home"] .site-nav a:last-child {
   margin-inline-end: 0;
 }
@@ -427,6 +434,39 @@ body[data-route="home"] .site-footer::after {
   }
 }
 
+/* The smallest phones, and a desktop window at 400%: the name and the
+   titles keep clear of the boundary. */
+@media (max-width: 22.5rem) {
+  body[data-route="home"] .brand {
+    gap: 0.5rem;
+    font-size: 1.0625rem;
+  }
+
+  .hero-title {
+    font-size: 1.5rem;
+  }
+
+  .hero-title,
+  .lesson-title {
+    overflow-wrap: anywhere;
+  }
+}
+
+/* No room for the name even so: the mark alone, the link keeps its name. */
+@media (max-width: 22rem) {
+  body[data-route="home"] {
+    --gutter: 0.75rem;
+  }
+
+  .hero-title {
+    font-size: 1.375rem;
+  }
+
+  body[data-route="home"] .brand-name {
+    display: none;
+  }
+}
+
 @media (forced-colors: active) {
   /* Backgrounds are dropped: Linux's side draws the boundary as a border,
      over the gap. */
@@ -438,7 +478,7 @@ body[data-route="home"] .site-footer::after {
     border-inline-start: var(--boundary) solid CanvasText;
   }
 
-  .lesson:focus-visible {
+  .lesson:focus-visible > * {
     outline: 3px solid CanvasText;
     outline-offset: -3px;
   }
