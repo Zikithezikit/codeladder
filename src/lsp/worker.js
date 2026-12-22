@@ -146,7 +146,10 @@ async function start({ base, version }) {
     import(/* @vite-ignore */ `${base}clangd.js${q}`),
     fetchBytes(`${base}clangd.wasm.gz${q}`, (loaded, total) => post({ type: 'progress', loaded, total })),
     fetchBytes(`${base}headers.json.gz${q}`).then((bytes) => JSON.parse(new TextDecoder().decode(bytes))),
-  ]);
+  ]).catch((err) => {
+    console.warn('clangd did not download', err);
+    throw new Error("it didn't download. Check your connection, then reload the page");
+  });
   clangd = await createClangd({
     thisProgram: '/usr/bin/clangd',
     wasmBinary: wasmBinary.buffer,
@@ -164,6 +167,8 @@ async function start({ base, version }) {
   for (const [rel, text] of Object.entries(headers.usr ?? {})) files[`/usr/include/${rel}`] = text;
   for (const [rel, text] of Object.entries(headers.resource ?? {})) files[`${RESOURCE_DIR}/include/${rel}`] = text;
   files[`${WORKSPACE}/compile_flags.txt`] = `${COMPILE_FLAGS.join('\n')}\n`;
+  // The starting code includes the headers a solution will need: don't mark them as unused.
+  files[`${WORKSPACE}/.clangd`] = 'Diagnostics:\n  UnusedIncludes: None\n';
   writeFiles(files);
   for (const f of pendingFiles.splice(0)) writeFiles(f);
   for (const m of pendingMessages.splice(0)) enqueue(m);

@@ -678,6 +678,8 @@ signature help, live diagnostics, go to definition (F12), references
   with the guest's musl headers in `/usr/include` and clang's own
   freestanding headers in `/clang-resource/include`. Like the guest (and
   unlike the downloaded Makefile) it does not define `_GNU_SOURCE`.
+  `/work/.clangd` turns the check for unused includes off: the starting
+  code has the headers a solution will need.
 - Caching: `/clangd/*` is cache-first in a service worker cache named after
   a hash of `vendor/clangd`; the worker asks with `?v=<hash>`.
 
