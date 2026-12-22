@@ -494,13 +494,34 @@ body[data-route="exercise"] .site-header {
   transform: translateY(-50%);
 }
 
-/* A ring of your side's ground parts the button from the line. */
-.run-button {
+/* A ring of your side's ground parts the buttons from the line. */
+.run-button,
+.boundary-toggle {
   box-shadow: 0 0 0 var(--boundary) var(--user);
 }
 
-.run-button:focus-visible {
-  outline-offset: calc(var(--boundary) + 2px);
+/* Beside Run tests: Linux's side to its most and back, for those who do
+   not drag (src/ui/splitter.js). */
+.boundary-toggle {
+  inline-size: 2.75rem;
+  padding: 0;
+  background: var(--user);
+  font-size: 1.25rem;
+}
+
+.boundary-toggle:hover {
+  background: var(--user-2);
+}
+
+.boundary-toggle-icon {
+  display: flex;
+}
+
+/* The focus ring is drawn in the ring of your side's ground, so it shows
+   against the same color all round. */
+.run-button:focus-visible,
+.boundary-toggle:focus-visible {
+  outline-offset: 0;
 }
 
 /* Linux's answer: the results, then the terminal. */
@@ -558,22 +579,55 @@ body[data-route="exercise"] .site-header {
     padding-inline: 1.75rem;
   }
 
-  /* Linux's share of the height; the editor keeps the rest. */
+  /* Under the tabs, the editor and Linux's side share the height; the
+     boundary between them moves (src/ui/splitter.js sets the two fr). The
+     editor keeps six lines clear of Run tests, Linux's side about 8rem. */
   .ex-workspace {
-    --linux-block-size: minmax(9rem, 40%);
+    --editor-min: calc(6 * 1.55 * var(--text-code) + 2.5rem);
+    --linux-min: 8rem;
     display: grid;
-    grid-template-rows: auto minmax(0, 1fr) var(--boundary) var(--linux-block-size);
+    grid-template-rows: auto minmax(var(--editor-min), var(--editor-fr, 60fr)) var(--boundary) minmax(var(--linux-min), var(--linux-fr, 40fr));
     min-block-size: 0;
   }
 
   .editor-area {
     block-size: auto;
-    min-block-size: 0;
+    min-block-size: var(--editor-min);
   }
 
   .ex-linux {
     grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
-    min-block-size: 0;
+    min-block-size: var(--linux-min);
+  }
+
+  /* The line is a splitter, with 24px to take it by. */
+  .boundary[role="separator"] {
+    position: relative;
+    cursor: row-resize;
+    touch-action: none;
+  }
+
+  .boundary[role="separator"]::before {
+    content: "";
+    position: absolute;
+    inset-block: -10px;
+    inset-inline: 0;
+  }
+
+  .boundary[role="separator"]:hover,
+  .is-resizing .boundary {
+    box-shadow: 0 0 0 2px var(--line);
+  }
+
+  /* Dark above, light below: seen on both sides. */
+  .boundary[role="separator"]:focus-visible {
+    outline: none;
+    box-shadow: 0 -3px 0 var(--focus), 0 3px 0 var(--kernel-ink);
+  }
+
+  .is-resizing {
+    cursor: row-resize;
+    user-select: none;
   }
 
   .ex-linux .results {
@@ -702,6 +756,11 @@ body[data-route="exercise"] .site-header {
   .boundary {
     forced-color-adjust: none;
     background: CanvasText;
+  }
+
+  .boundary[role="separator"]:focus-visible {
+    outline: 3px solid Highlight;
+    outline-offset: 2px;
   }
 
   .ex-page[data-step="learn"] .ex-lesson::before,

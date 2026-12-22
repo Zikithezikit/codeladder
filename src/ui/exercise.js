@@ -18,6 +18,7 @@ import { VM_UNAVAILABLE_TEXT, downloadUrl, localCommand, summaryText } from './f
 import { renderResults } from './results.js';
 import { createShellPanel } from './shell.js';
 import { HEADER_NOTE, leaveQuestion, runButtonState } from './shell-text.js';
+import { createSplitter } from './splitter.js';
 import { STEPS, isStep, rememberStep } from './steps.js';
 import { createFileSync, folderPreparer } from './sync.js';
 import { transcriptFor } from './transcript.js';
@@ -273,15 +274,15 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
   // The terminal panel sits in one of these, depending on the step.
   const exampleSide = h('div', { class: 'ex-side kernel' });
   const exerciseShellSlot = h('div', { class: 'ex-shell-slot kernel' });
-  // Run tests sits on the boundary between your code and what Linux says.
+  // Run tests sits on the boundary between your code and what Linux says;
+  // in the workbench the boundary can be moved.
+  const linuxSide = h('div', { class: 'ex-linux kernel', id: 'ex-linux' }, results, exerciseShellSlot);
+  const workspace = h('section', { class: 'ex-workspace', 'aria-label': 'Editor and results' });
+  const splitter = createSplitter({ workspace, editor: editorArea, linux: linuxSide });
   const runRow = h('div', { class: 'ex-run' },
-    h('div', { class: 'boundary' }),
-    h('div', { class: 'run-bar' }, runButton));
-  const workspace = h('section', { class: 'ex-workspace', 'aria-label': 'Editor and results' },
-    h('div', { class: 'ex-tabbar' }, tabList, settingsBar),
-    editorArea,
-    runRow,
-    h('div', { class: 'ex-linux kernel' }, results, exerciseShellSlot));
+    splitter.line,
+    h('div', { class: 'run-bar' }, runButton, splitter.toggle));
+  workspace.append(h('div', { class: 'ex-tabbar' }, tabList, settingsBar), editorArea, runRow, linuxSide);
 
   const layout = h('div', { class: 'ex-layout' }, lessonColumn, exampleSide, workspace);
   const page = h('article', { class: 'ex-page', 'aria-labelledby': 'ex-title' }, layout);
@@ -625,6 +626,7 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
     unsubscribeServer();
     unsubscribeDisplay();
     chip.dispose();
+    splitter.dispose();
     for (const node of headerParts) node.remove();
     sync?.dispose();
     shell.dispose();
