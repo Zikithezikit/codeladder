@@ -176,6 +176,30 @@
   border-block-end: 1px solid var(--rule);
 }
 
+.difficulty {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.difficulty-dots {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.difficulty .dot {
+  inline-size: 0.45rem;
+  block-size: 0.45rem;
+  border-radius: 50%;
+  border: 1px solid var(--muted);
+}
+
+.difficulty .dot.on {
+  background: var(--muted);
+}
+
 .ex-workspace {
   display: flex;
   flex-direction: column;

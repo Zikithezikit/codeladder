@@ -12,7 +12,7 @@ import { loadExercise, loadIndex, nextExercise } from './data.js';
 import { announce, h, icon } from './dom.js';
 import { runLint } from './feedback.js';
 import { VM_UNAVAILABLE_TEXT, downloadUrl, localCommand, summaryText } from './format.js';
-import { difficultyBadge } from './home.js';
+import { difficultyLabel } from './lessons.js';
 import { renderResults } from './results.js';
 import { createShellPanel } from './shell.js';
 import { HEADER_NOTE, leaveQuestion, runButtonState } from './shell-text.js';
@@ -26,6 +26,18 @@ const RUN_SHORTCUT = isMac ? '⌘ Enter' : 'Ctrl+Enter';
 const UNDO_KEY = isMac ? '⌘Z' : 'Ctrl+Z';
 const STEP_LABELS = { learn: 'Learn', example: 'Example', exercise: 'Exercise' };
 const MAKE_TEST_NOTE = 'Typing make test in the terminal runs the same tests; only Run tests records your progress.';
+
+function difficultyBadge(level) {
+  const n = Math.min(3, Math.max(1, Number(level) || 1));
+  const label = difficultyLabel(n);
+  return h(
+    'span',
+    { class: 'difficulty', title: `Difficulty: ${label}` },
+    h('span', { class: 'difficulty-dots', 'aria-hidden': 'true' },
+      [1, 2, 3].map((i) => h('span', { class: ['dot', i <= n && 'on'] }))),
+    h('span', { class: 'difficulty-text' }, label),
+  );
+}
 
 /** The "Work locally" box: copyable one-liner and a direct download link. */
 export function workLocallyBox(slug) {
