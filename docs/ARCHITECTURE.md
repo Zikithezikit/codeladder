@@ -594,9 +594,9 @@ clang on any Linux (x86_64, aarch64, ...), and in WSL.
 Cache-first for `/linux/*` (one cache per hash of `vendor/linux`, filled
 in the background once Linux is in use; see "Deploys" above),
 cache-first for `/clangd/*` (one cache per hash of `vendor/clangd`),
-stale-while-revalidate for the app shell and `/exercises/*` (every
-exercise is precached at install, so the site works offline after the
-first visit). Cloudflare Pages redirects `/x.html` to `/x`, which it would
+stale-while-revalidate for the app shell (fonts included) and
+`/exercises/*` (every exercise is precached at install, so the site works
+offline after the first visit). Cloudflare Pages redirects `/x.html` to `/x`, which it would
 do to every exercise's `README.html`; the worker stores such a redirected
 response as a plain copy under the name the page asks for (navigations
 are never answered from a redirected response). A new deploy is picked
@@ -623,8 +623,12 @@ folder into the guest (see "Exercise folder and file sync").
 `vendor/linux/` or `vendor/clangd/`, or a bundled npm package without a license file,
 fails the build. `--allow-missing` makes a draft build that warns
 instead. Besides the site it writes `dist/THIRD_PARTY_LICENSES.txt`, the
-license texts of every npm package in the bundles (found through
-esbuild's metafile). The guest's licenses are `dist/linux/licenses/` and
+license texts of every npm package in the bundles and the stylesheet
+(found through the metafiles of both esbuild builds; the stylesheet's
+brings in xterm's rules and the two `@fontsource-variable` font
+packages). The font files go to `dist/fonts/` under content-hashed names,
+which `src/sw.js` gets as its `FONTS` list and `index.html` as the two
+fonts it preloads; `_headers` lets browsers keep them for a year. The guest's licenses are `dist/linux/licenses/` and
 `dist/linux/SOURCES.md`; clangd's are `dist/clangd/LICENSE.TXT` and
 `dist/clangd/SOURCES.md`.
 

@@ -38,6 +38,11 @@
 /dl/*
   Cache-Control: public, max-age=300
 
+# Font files are named after a hash of their content (tools/build.mjs), so
+# a name never changes meaning.
+/fonts/*
+  Cache-Control: public, max-age=31536000, immutable
+
 # The service worker itself must never be cached, or updates stall.
 /sw.js
   Cache-Control: no-cache

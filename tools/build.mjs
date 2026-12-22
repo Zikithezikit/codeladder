@@ -16,8 +16,9 @@
 //
 // Output (see docs/ARCHITECTURE.md):
 //   dist/index.html, dist/app.js, dist/styles.css, dist/vm-worker.js,
-//   dist/lsp-worker.js (+ maps)
-//   dist/sw.js                        service worker with build, Linux and clangd versions
+//   dist/lsp-worker.js (+ maps)       index.html gets the preloaded fonts' hashed names
+//   dist/fonts/                       the woff2 files styles.css uses, content-hashed names
+//   dist/sw.js                        service worker with build, Linux and clangd versions, font list
 //   dist/linux/                       copy of vendor/linux (the guest)
 //   dist/clangd/                      clangd for the browser (vendor/clangd, image/clangd/):
 //                                     clangd.js, clangd.wasm.gz, headers.json.gz, licenses
@@ -693,13 +694,14 @@ export function hashTree(dir, skip = () => false) {
   return hash.digest('hex').slice(0, 16);
 }
 
-function writeServiceWorker(root, outDir, linuxVersion, clangdVersion) {
+function writeServiceWorker(root, outDir, linuxVersion, clangdVersion, fonts) {
   const buildId = hashTree(outDir, (rel) => rel === 'sw.js' || rel.endsWith('.map') || rel === 'linux' || rel === 'clangd');
   const src = fs.readFileSync(path.join(root, 'src', 'sw.js'), 'utf8');
   const out = src
     .replaceAll('__BUILD_ID__', buildId)
     .replaceAll('__LINUX_VERSION__', linuxVersion)
-    .replaceAll('__CLANGD_VERSION__', clangdVersion);
+    .replaceAll('__CLANGD_VERSION__', clangdVersion)
+    .replace("'__FONTS__'", fonts.map((f) => `'/${f}'`).join(', '));
   fs.writeFileSync(path.join(outDir, 'sw.js'), out);
   return buildId;
 }
@@ -824,15 +826,36 @@ export function bundledPackages(inputs, cwd = process.cwd()) {
   return packages.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
 
+// The font files index.html preloads: the text and code faces in their
+// latin subset, which every page uses.
+const PRELOADED_FONTS = {
+  __FONT_TEXT__: /^fonts\/atkinson-hyperlegible-next-latin-wght-normal-[\w-]+\.woff2$/,
+  __FONT_MONO__: /^fonts\/atkinson-hyperlegible-mono-latin-wght-normal-[\w-]+\.woff2$/,
+};
+
+/** index.html with the hashed names of the preloaded fonts filled in. */
+export function indexHtml(html, fonts) {
+  let out = html;
+  for (const [placeholder, re] of Object.entries(PRELOADED_FONTS)) {
+    const file = fonts.find((f) => re.test(f));
+    if (!file) throw new BuildError(`the stylesheet uses no font file matching ${re}, which index.html preloads`);
+    out = out.replaceAll(placeholder, file);
+  }
+  return out;
+}
+
 /** dist/THIRD_PARTY_LICENSES.txt from bundledPackages(). */
 export function thirdPartyLicenses(packages) {
   const rule = '-'.repeat(72);
-  let out = `Third-party software in CodeLadder's JavaScript bundles
+  let out = `Third-party software in CodeLadder's scripts, stylesheet and fonts
 
 CodeLadder itself is MIT-licensed. Its scripts (app.js, vm-worker.js,
-lsp-worker.js) include the npm packages below, each under its own
-license, reproduced here; styles.css includes the stylesheet of
-@xterm/xterm. The Linux guest the site runs (linux/) lists its
+lsp-worker.js) and its stylesheet (styles.css, with the fonts in
+fonts/) include the npm packages below, each under its own license,
+reproduced here. styles.css includes the stylesheet of @xterm/xterm;
+fonts/ holds the Atkinson Hyperlegible Next and Atkinson Hyperlegible
+Mono typefaces from the @fontsource-variable packages, under the SIL Open
+Font License 1.1. The Linux guest the site runs (linux/) lists its
 components, their licenses and their source in linux/SOURCES.md, with the
 license texts in linux/licenses/. The editor's C language server
 (clangd/) is LLVM's clangd, under the Apache License 2.0 with LLVM
@@ -918,8 +941,26 @@ export async function buildAll({
   });
   for (const m of warned) say.warn(m);
   // The bundled npm packages carry no license comments for legalComments
-  // to collect, so their license files are gathered here.
-  const packages = bundledPackages(Object.keys(bundled.metafile.inputs));
+  // to collect, so their license files are gathered below, from the
+  // metafiles of both builds.
+  // The stylesheet bundles xterm's rules and the fonts' @font-face rules;
+  // each font file it uses is written to fonts/ under a content-hashed name.
+  const styles = await esbuild.build({
+    entryPoints: [{ in: path.join(root, 'src', 'styles.css'), out: 'styles' }],
+    outdir: outDir,
+    bundle: true,
+    minify: !dev,
+    sourcemap: true,
+    loader: { '.woff2': 'file' },
+    assetNames: 'fonts/[name]-[hash]',
+    metafile: true,
+    logLevel: quiet ? 'silent' : 'warning',
+  });
+  const fonts = Object.keys(styles.metafile.outputs)
+    .map((f) => path.relative(outDir, path.resolve(f)).split(path.sep).join('/'))
+    .filter((f) => f.startsWith('fonts/'))
+    .sort();
+  const packages = bundledPackages([...Object.keys(bundled.metafile.inputs), ...Object.keys(styles.metafile.inputs)]);
   const unlicensed = packages.filter((p) => p.files.length === 0).map((p) => p.name);
   if (unlicensed.length) {
     const msg = `no license file found in the bundled package(s) ${unlicensed.join(', ')}`;
@@ -927,16 +968,8 @@ export async function buildAll({
     say.warn(msg);
   }
   fs.writeFileSync(path.join(outDir, 'THIRD_PARTY_LICENSES.txt'), thirdPartyLicenses(packages));
-  await esbuild.build({
-    entryPoints: [{ in: path.join(root, 'src', 'styles.css'), out: 'styles' }],
-    outdir: outDir,
-    bundle: true,
-    minify: !dev,
-    sourcemap: true,
-    logLevel: quiet ? 'silent' : 'warning',
-  });
 
-  fs.copyFileSync(path.join(root, 'index.html'), path.join(outDir, 'index.html'));
+  fs.writeFileSync(path.join(outDir, 'index.html'), indexHtml(fs.readFileSync(path.join(root, 'index.html'), 'utf8'), fonts));
   if (fs.existsSync(path.join(root, 'public'))) copyDir(path.join(root, 'public'), outDir);
   fs.mkdirSync(path.join(outDir, 'harness'), { recursive: true });
   fs.copyFileSync(path.join(root, 'harness', 'ladder.h'), path.join(outDir, 'harness', 'ladder.h'));
@@ -944,7 +977,7 @@ export async function buildAll({
   const { count, warnings } = writeExercises(root, outDir, { allowMissing, siteUrl });
   for (const w of warnings) say.warn(w);
 
-  const buildId = writeServiceWorker(root, outDir, linuxVersion, clangdVersion);
+  const buildId = writeServiceWorker(root, outDir, linuxVersion, clangdVersion, fonts);
   say.info(
     `built ${count} exercises into ${path.relative(process.cwd(), outDir) || '.'} ` +
       `(build ${buildId}, linux ${linuxVersion}, clangd ${clangdVersion}) in ${Date.now() - started} ms`,

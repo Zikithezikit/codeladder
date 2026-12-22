@@ -1,7 +1,10 @@
 /* CodeLadder styles: one file per part of the site, in cascade order. */
 
-/* The terminal emulator's own rules (MIT, credited in THIRD_PARTY_LICENSES.txt). */
+/* The terminal emulator's own rules, and the fonts' latin and latin-ext
+   faces (credited in THIRD_PARTY_LICENSES.txt). */
 @import "@xterm/xterm/css/xterm.css";
+@import "@fontsource-variable/atkinson-hyperlegible-next/index.css";
+@import "@fontsource-variable/atkinson-hyperlegible-mono/index.css";
 @import "./styles/tokens.css";
 @import "./styles/base.css";
 @import "./styles/header.css";

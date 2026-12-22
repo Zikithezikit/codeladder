@@ -57,6 +57,8 @@ export function renderAbout(root) {
         h('a', { href: 'clangd/SOURCES.md' }, 'clangd/SOURCES.md'), ')'),
       h('li', null, link('https://github.com/replit/codemirror-vim', 'codemirror-vim'), ' for vim keys: MIT'),
       h('li', null, link('https://xtermjs.org/', 'xterm.js'), ' (with its fit addon) for the terminal: MIT'),
+      h('li', null, link('https://www.brailleinstitute.org/freefont/', 'Atkinson Hyperlegible Next and Mono'),
+        ' by the Braille Institute, served from ', link('https://fontsource.org/', 'Fontsource'), ': SIL Open Font License 1.1'),
       h('li', null, link('https://marked.js.org/', 'marked'), ' (at build time): MIT'),
       h('li', null, 'CodeLadder itself: MIT')),
     h('p', { class: 'small' }, 'Where to get the source of every component of the Linux guest: ',

@@ -528,16 +528,32 @@ describe('full build', () => {
       assert.match(third, new RegExp(`^- ${name.replace(/[/.]/g, '\\$&')} \\S+ \\(MIT\\)$`, 'm'), name);
     }
     assert.ok((third.match(/Permission is hereby granted/g) ?? []).length >= 8);
+    // The fonts come from the stylesheet's build, with their OFL text.
+    for (const name of ['@fontsource-variable/atkinson-hyperlegible-next', '@fontsource-variable/atkinson-hyperlegible-mono']) {
+      assert.match(third, new RegExp(`^- ${name.replace(/[/.]/g, '\\$&')} \\S+ \\(OFL-1\\.1\\)$`, 'm'), name);
+    }
+    assert.equal((third.match(/SIL OPEN FONT LICENSE Version 1\.1/g) ?? []).length, 2);
+    const fonts = fs.readdirSync(path.join(outDir, 'fonts')).sort();
+    assert.ok(fonts.length >= 4 && fonts.every((f) => /^atkinson-hyperlegible-(next|mono)-latin(-ext)?-wght-(normal|italic)-\w+\.woff2$/.test(f)), fonts.join(' '));
+    const styles = fs.readFileSync(path.join(outDir, 'styles.css'), 'utf8');
+    // Relative URLs, so the site also works under a sub-path.
+    const used = [...styles.matchAll(/url\("?([^")]+)"?\)/g)].map((m) => m[1]).filter((u) => u.endsWith('.woff2'));
+    assert.deepEqual(used.map((u) => u.replace(/^\.\/fonts\//, '')).sort(), fonts);
     assert.match(fs.readFileSync(path.join(outDir, 'styles.css'), 'utf8'), /\.xterm-helpers/, 'xterm.js stylesheet bundled');
     if (fs.existsSync(path.join(ROOT, 'src', 'vm', 'worker.js'))) assert.ok(fs.existsSync(path.join(outDir, 'vm-worker.js')));
     const sw = fs.readFileSync(path.join(outDir, 'sw.js'), 'utf8');
     assert.ok(sw.includes(`'${buildId}'`));
     assert.ok(sw.includes(`'${linuxVersion}'`));
-    assert.doesNotMatch(sw, /__BUILD_ID__|__LINUX_VERSION__/);
+    assert.doesNotMatch(sw, /__BUILD_ID__|__LINUX_VERSION__|__FONTS__/);
+    for (const f of fonts) assert.ok(sw.includes(`'/fonts/${f}'`), `${f} in the service worker's shell`);
     assert.match(buildId, /^[0-9a-f]{16}$/);
     const html = fs.readFileSync(path.join(outDir, 'index.html'), 'utf8');
     assert.match(html, /src="app\.js"/);
     assert.match(html, /href="styles\.css"/);
+    const preloaded = [...html.matchAll(/<link rel="preload" href="([^"]+)" as="font" type="font\/woff2" crossorigin>/g)].map((m) => m[1]);
+    assert.equal(preloaded.length, 2);
+    for (const f of preloaded) assert.ok(fs.existsSync(path.join(outDir, f)), f);
+    assert.doesNotMatch(html, /__FONT_/);
     assert.ok(!fs.existsSync(path.join(outDir, 'exercises', 'copy-file', 'example.c')));
   });
 });

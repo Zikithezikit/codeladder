@@ -16,19 +16,22 @@
 //   named after a hash of vendor/clangd. The language server's worker asks
 //   for its files with ?v=<that hash> (src/lsp/worker.js); a request for
 //   another version goes to the network uncached.
-// - App shell, /exercises/*, /harness/*: stale-while-revalidate, in a cache
-//   named after the build id. Install caches the shell and every
-//   exercise's files (about 0.5 MB), so any exercise opens offline.
+// - App shell (with the fonts), /exercises/*, /harness/*:
+//   stale-while-revalidate, in a cache named after the build id. Install
+//   caches the shell and every exercise's files (about 0.5 MB), so any
+//   exercise opens offline.
 // - /dl/* (downloads) and anything else: straight to the network.
 // - Old caches are deleted on activate. A new version takes over open tabs
 //   at once (skipWaiting); those tabs may still run the previous build's
 //   app code, which is the usual single-page-app version skew, except for
 //   Linux, which is guarded as described above.
 //
-// tools/build.mjs replaces the three placeholders below.
+// tools/build.mjs replaces the four placeholders below.
 const BUILD_ID = '__BUILD_ID__';
 const LINUX_VERSION = '__LINUX_VERSION__';
 const CLANGD_VERSION = '__CLANGD_VERSION__';
+// The font files styles.css uses (their names carry a content hash).
+const FONTS = ['__FONTS__'];
 
 const PREFIX = 'codeladder-';
 const LINUX_CACHE = `${PREFIX}linux-${LINUX_VERSION}`;
@@ -42,7 +45,7 @@ const STALE_HEADER = 'X-CodeLadder-Stale-Linux';
 const SCOPE = new URL(self.registration.scope).pathname; // ends with '/'
 const scoped = (p) => new URL(SCOPE + p.replace(/^\//, ''), self.location.origin).pathname;
 
-const SHELL = ['/', '/app.js', '/styles.css', '/vm-worker.js', '/lsp-worker.js', '/favicon.svg', '/harness/ladder.h', '/exercises/index.json'];
+const SHELL = ['/', '/app.js', '/styles.css', ...FONTS, '/vm-worker.js', '/lsp-worker.js', '/favicon.svg', '/harness/ladder.h', '/exercises/index.json'];
 // Guest files outside rootfs/files that a boot needs.
 const LINUX_BOOT = ['vm.cfg', 'tinyemu.js', 'tinyemu.wasm', 'bbl64.bin', 'kernel-riscv64.bin', 'rootfs/head'];
 const LINUX_FILL_DELAY = 10000; // ms: let the first boot have the network first

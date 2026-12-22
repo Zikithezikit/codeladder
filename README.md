@@ -111,5 +111,7 @@ MIT for CodeLadder itself (see [LICENSE](LICENSE)). The Linux guest in
 (TinyEMU: MIT; Linux: GPL-2.0; Alpine packages: various), listed with
 their sources in [vendor/linux/SOURCES.md](vendor/linux/SOURCES.md) and
 with their license texts in `vendor/linux/licenses/`. The site's
-JavaScript bundles CodeMirror, Lezer and a few small helpers (all MIT);
-the build writes their license texts to `dist/THIRD_PARTY_LICENSES.txt`.
+JavaScript bundles CodeMirror, Lezer and a few small helpers (all MIT),
+and its stylesheet the Atkinson Hyperlegible Next and Mono fonts (SIL
+Open Font License 1.1); the build writes their license texts to
+`dist/THIRD_PARTY_LICENSES.txt`.

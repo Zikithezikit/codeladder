@@ -49,7 +49,7 @@ class FakeCaches {
  * Load the service worker. files: path -> body served by the "network".
  * Returns the handlers plus what happened.
  */
-function loadSW({ files = {}, build = 'b1', linux = 'L1', fillDelay = 0, cacheNames = [] } = {}) {
+function loadSW({ files = {}, build = 'b1', linux = 'L1', fonts = [], fillDelay = 0, cacheNames = [] } = {}) {
   const handlers = {};
   const log = { fetches: [], updates: 0, skipWaiting: 0, claims: 0 };
   const caches = new FakeCaches();
@@ -69,6 +69,7 @@ function loadSW({ files = {}, build = 'b1', linux = 'L1', fillDelay = 0, cacheNa
   };
   const code = SOURCE.replaceAll('__BUILD_ID__', build)
     .replaceAll('__LINUX_VERSION__', linux)
+    .replace("'__FONTS__'", fonts.map((f) => `'${f}'`).join(', '))
     .replace(/const LINUX_FILL_DELAY = \d+;/, `const LINUX_FILL_DELAY = ${fillDelay};`);
   // A long fill delay must not keep the test process alive.
   const timer = (fn, ms) => {
@@ -194,6 +195,19 @@ test('install caches the shell and every exercise file, then takes over', async 
   const res = await dispatchFetch(sw, '/exercises/a/in.txt');
   assert.equal(await res.response.text(), 'a/in.txt');
   assert.equal(await (await dispatchFetch(sw, '/exercises/a/demo/d.c')).response.text(), 'a/demo/d.c');
+});
+
+test('install caches the fonts the build lists, so text keeps its face offline', async () => {
+  const fonts = ['/fonts/text-AB12.woff2', '/fonts/mono-CD34.woff2'];
+  const files = { '/': '<html>', '/styles.css': 'css' };
+  for (const f of fonts) files[f] = `font ${f}`;
+  const sw = loadSW({ files, fonts });
+  await dispatch(sw, 'install');
+  const cache = await sw.caches.open('codeladder-app-b1');
+  for (const f of fonts) assert.ok(await cache.match(`${ORIGIN}${f}`), f);
+  for (const f of fonts) delete files[f]; // the network has them no more
+  const res = await dispatchFetch(sw, fonts[0]);
+  assert.equal(await res.response.text(), `font ${fonts[0]}`);
 });
 
 test('install still succeeds when the network fails', async () => {
