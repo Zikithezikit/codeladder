@@ -4,7 +4,7 @@ Write `decode_status`: take the `int` that `waitpid` stores and say what really 
 
 ## In this lesson
 
-- What `waitpid` stores in `status`, and why it is not the exit code
+- What `waitpid` stores in `status`, and why it isn't the exit code
 - The two ways a child ends: it exits, or a signal kills it
 - Core dumps, and how the status records one
 - Children that stop and continue, and the options that report them
@@ -28,7 +28,7 @@ When a child ends, the kernel keeps a short record of how it ended until the par
 [child calls `_exit(3)`] --> {kernel keeps `0x0300`} --waitpid()--> [parent's `status`]
 ```
 
-So the status for `_exit(3)` is not `3`. On Linux the low 16 bits of the status are laid out like this:
+So the status for `_exit(3)` isn't `3`. On Linux the low 16 bits of the status are laid out like this:
 
 ```text
 bits 15-8      bit 7       bits 6-0
@@ -56,12 +56,12 @@ sig: the number of the signal that killed the child
 status: use it only when `WIFSIGNALED(status)` is true
 ```
 
-The extract macros do not check anything. They just pull bits out. On a child killed by `SIGKILL`, `WEXITSTATUS` still returns a number (usually `0`), and that number means nothing. Always ask the test macro first.
+The extract macros don't check anything. They just pull bits out. On a child killed by `SIGKILL`, `WEXITSTATUS` still returns a number (usually `0`), and that number means nothing. Always ask the test macro first.
 
 Two more facts about exit codes:
 
 - Only the low 8 bits reach the parent. A child that calls `exit(300)` is seen with code 44, because 300 - 256 = 44.
-- The shell squeezes both cases into `$?`: an exit code stays as it is, and a signal becomes 128 plus the signal number. So `exit(137)` and a `SIGKILL` (9) both show up as `137` in the shell. In the status they are different: one is `WIFEXITED`, the other `WIFSIGNALED`.
+- The shell squeezes both cases into `$?`: an exit code stays as it is, and a signal becomes 128 plus the signal number. So `exit(137)` and a `SIGKILL` (9) both show up as `137` in the shell. In the status they're different: one is `WIFEXITED`, the other `WIFSIGNALED`.
 
 ## Core dumps
 
@@ -71,7 +71,7 @@ Whether a dump is really written depends on the machine: the `ulimit -c` size li
 
 ## Stopped and continued
 
-A signal can also pause a process instead of ending it. `SIGSTOP` stops any process and cannot be caught; Ctrl-Z in a terminal sends `SIGTSTP`, which stops a program unless the program catches or ignores it. `SIGCONT` makes a stopped process run again. That is how the shell's `fg` and `bg` work.
+A signal can also pause a process instead of ending it. `SIGSTOP` stops any process and can't be caught; Ctrl-Z in a terminal sends `SIGTSTP`, which stops a program unless the program catches or ignores it. `SIGCONT` makes a stopped process run again. That's how the shell's `fg` and `bg` work.
 
 ```flow
 [running] --`SIGSTOP` or `SIGTSTP`--> [stopped] --`SIGCONT`--> [running]
@@ -87,7 +87,7 @@ WUNTRACED: also return when the child stops
 WCONTINUED: also return when `SIGCONT` resumes it
 ```
 
-Use either flag alone or both. With `WUNTRACED`, a stopped child makes `WIFSTOPPED(status)` true, and `WSTOPSIG(status)` says which signal stopped it. With `WCONTINUED`, a child resumed by `SIGCONT` makes `WIFCONTINUED(status)` true. A continue carries no signal number or code: that one fact is all there is. A stopped or continued child has not ended, so you still have to wait for it again later.
+Use either flag alone or both. With `WUNTRACED`, a stopped child makes `WIFSTOPPED(status)` true, and `WSTOPSIG(status)` says which signal stopped it. With `WCONTINUED`, a child resumed by `SIGCONT` makes `WIFCONTINUED(status)` true. A continue carries no signal number or code: that one fact is all there is. A stopped or continued child hasn't ended, so you still have to wait for it again later.
 
 ## Demo: a status in hex
 
@@ -143,7 +143,7 @@ int main(int argc, char *argv[]) {
 2. `WUNTRACED` lets `waitpid` return when the child stops, not only when it ends. Without it, a child that stops itself would leave the parent waiting forever.
 3. `%04x` prints the raw status in hex, so you can match it against the layout table above.
 4. The `if` chain asks a test macro first and only then uses the matching extract macro.
-5. A stopped child is still alive. The parent kills it, so it does not stay stopped forever, and waits once more to reap it.
+5. A stopped child is still alive. The parent kills it, so it doesn't stay stopped forever, and waits once more to reap it.
 
 Compile it and try each kind of ending:
 
@@ -170,7 +170,7 @@ usage: rawstatus exit|signal N
 
 The exit code sits in the high byte (`0x03`, `0x2c`, `0x89`), and the signal in the low bits (`0x09`). Exit code 137 and signal 9 are now easy to tell apart. Signal 19 is `SIGSTOP` here, so the low byte is `0x7f` and `0x13` (19) sits above it. Signal numbers can differ between architectures, which is one more reason to use names like `SIGSTOP` in code.
 
-For signal 6, `SIGABRT`, this machine has a core-dump handler set up, so the kernel set bit 7: `0x80 | 6` is `0x86`. On a machine that writes no core dump you would see `0x0006`. Signal 99 does not exist: `raise` failed, and the child fell through to `_exit(99)`.
+For signal 6, `SIGABRT`, this machine has a core-dump handler set up, so the kernel set bit 7: `0x80 | 6` is `0x86`. On a machine that writes no core dump you'd see `0x0006`. Signal 99 doesn't exist: `raise` failed, and the child fell through to `_exit(99)`.
 
 ## Your turn
 

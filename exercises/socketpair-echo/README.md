@@ -7,7 +7,7 @@ Write a tiny echo service and a client that talks to it in a child process. A so
 - What a socket is, and how this unit moves from a socket pair to TCP
 - `socketpair`: two sockets that are already connected to each other
 - `send` and `recv`, and why a stream has no message boundaries
-- `shutdown`: telling the other side you are done, while you still listen
+- `shutdown`: telling the other side you're done, while you still listen
 - A demo where a child counts what its parent sends and answers back
 - What happens when you send to a peer that has gone away
 
@@ -72,7 +72,7 @@ A stream socket has no message boundaries. Three `send` calls can come out of on
 
 ## Saying "no more" with shutdown
 
-A client that sends a request and then waits for the answer has a problem. It must tell the server "that is the whole request", but it still needs its socket to read the reply. `close` would end both directions at once.
+A client that sends a request and then waits for the answer has a problem. It must tell the server "that's the whole request", but it still needs its socket to read the reply. `close` would end both directions at once.
 
 ```call
 r = shutdown(fd, SHUT_WR)
@@ -140,9 +140,9 @@ int main(int argc, char *argv[]) {
 }
 ```
 
-1. `socketpair` comes before `fork`, so both processes inherit both sockets. Each then closes the end it does not use: the child keeps `sv[1]`, the parent keeps `sv[0]`.
-2. The child's loop adds up whatever each `recv` returns. It does not care how the arguments were split into chunks on the way, and it stops only at `0`.
-3. The child answers on the same socket it read from, and the parent reads the answer from the same socket it wrote to. That is the two-way part.
+1. `socketpair` comes before `fork`, so both processes inherit both sockets. Each then closes the end it doesn't use: the child keeps `sv[1]`, the parent keeps `sv[0]`.
+2. The child's loop adds up whatever each `recv` returns. It doesn't care how the arguments were split into chunks on the way, and it stops only at `0`.
+3. The child answers on the same socket it read from, and the parent reads the answer from the same socket it wrote to. That's the two-way part.
 4. The parent's `shutdown` is what lets the child's loop end. Its `recv` loop then reads the reply until the child's `_exit` closes the other end.
 5. To stay short, the demo ignores what `send` returns. A real program checks for `-1` and loops until the whole buffer is out.
 
@@ -166,7 +166,7 @@ Seventeen bytes is the four words without spaces: the stream kept no boundaries 
 
 ## When the peer is gone
 
-If the other end has been closed, nobody can ever read what you send. By default the kernel then sends your process `SIGPIPE`, and that signal kills it, the same rule as for a pipe with no reader. For a server that is a disaster: one client that hangs up early would take down the service for everyone.
+If the other end has been closed, nobody can ever read what you send. By default the kernel then sends your process `SIGPIPE`, and that signal kills it, the same rule as for a pipe with no reader. For a server that's a disaster: one client that hangs up early would take down the service for everyone.
 
 The flag `MSG_NOSIGNAL` turns this off for one `send`. The call fails with `EPIPE` instead, and your code decides what to do.
 
@@ -198,7 +198,7 @@ The tests feed `echo_serve` input in several pieces, binary data with zero bytes
 ## Things to know
 
 - The client sends the whole message before it reads anything. That only works while the message fits in the socket buffers (a few hundred KiB). With more, the service blocks sending its echo because nobody reads, and the client blocks sending because the service no longer reads. The tests keep `echo_through_child` messages at 32 KiB or less.
-- The 256 KiB `echo_serve` test does not have that problem: one process sends while another reads the echo at the same time.
+- The 256 KiB `echo_serve` test doesn't have that problem: one process sends while another reads the echo at the same time.
 - The signal test installs its handler without `SA_RESTART`, so the waiting `recv` fails with `EINTR`. Giving up there is a bug: go around the loop again.
 - In the child, use `_exit`, not `exit` or `return`. `exit` would flush a copy of the parent's `stdio` buffers, and returning would run the caller's code in the child.
 - When `fork` fails, close both sockets before you return. Save `errno` before cleanup calls that might change it.
@@ -206,9 +206,9 @@ The tests feed `echo_serve` input in several pieces, binary data with zero bytes
 ## Summary
 
 - A socket is one end of a two-way channel, reached through a file descriptor. Its family says where the peer may be; `SOCK_STREAM` means an ordered stream of bytes.
-- `socketpair` makes two sockets that are already connected. Call it before `fork`, then have each process close the end it does not use.
+- `socketpair` makes two sockets that are already connected. Call it before `fork`, then have each process close the end it doesn't use.
 - `send` and `recv` are `write` and `read` with flags. A stream keeps no message boundaries, so loop on both sides, and treat only `0` from `recv` as end of input.
-- `shutdown(fd, SHUT_WR)` ends your sending side but keeps receiving, which is how a client says "that is my whole request".
+- `shutdown(fd, SHUT_WR)` ends your sending side but keeps receiving, which is how a client says "that's my whole request".
 - Sending to a closed peer raises `SIGPIPE`. With `MSG_NOSIGNAL`, `send` fails with `EPIPE` instead, and a server survives clients that hang up.
 
 Next, [TCP Echo Server](#/ex/tcp-echo) does the same echo over TCP, where the client has to find the server by address and port.

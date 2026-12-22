@@ -12,13 +12,13 @@
 
 ## A count, not a promise
 
-When you call `write(fd, buf, 3000)`, you are asking for 3000 bytes. The kernel answers with how many it actually took. Usually that is all of them, but only the return value tells you:
+When you call `write(fd, buf, 3000)`, you're asking for 3000 bytes. The kernel answers with how many it actually took. Usually that's all of them, but only the return value tells you:
 
 ```flow
 [3000 bytes in `buf`] --write()--> {kernel} --took 512--> [file at its size limit]
 ```
 
-A **short write** is not an error. It happens when:
+A **short write** isn't an error. It happens when:
 
 - a signal arrives after some data has already gone out, typically while `write` waits for room in a full pipe or socket;
 - the descriptor is non-blocking and the pipe or socket buffer fills up;
@@ -38,15 +38,15 @@ p: the first byte not written yet
 left: how many bytes are still to go
 ```
 
-After each call, move `p` forward by `w` and take `w` off `left`. When `left` reaches `0`, you are done. If it starts at `0`, there is nothing to do at all.
+After each call, move `p` forward by `w` and take `w` off `left`. When `left` reaches `0`, you're done. If it starts at `0`, there's nothing to do at all.
 
-Why would the next call do any better? Often it simply does: the reader drained the pipe, the signal is over. And when it cannot, it now fails with `-1`, and `errno` says why. A file size limit shows both steps:
+Why would the next call do any better? Often it simply does: the reader drained the pipe, the signal is over. And when it can't, it now fails with `-1`, and `errno` says why. A file size limit shows both steps:
 
 ```flow
 [3000 left] --write() takes 512--> [2488 left] --write() fails--> {`EFBIG`}
 ```
 
-The first call fills the file up to the limit and reports a short count. Only the second call, which cannot write a single byte, fails with `EFBIG` (if the program ignores the signal `SIGXFSZ`; see Things to know). That error is the real reason, and it is the one your caller wants to see. A full disk works the same way with `ENOSPC`.
+The first call fills the file up to the limit and reports a short count. Only the second call, which can't write a single byte, fails with `EFBIG` (if the program ignores the signal `SIGXFSZ`; see Things to know). That error is the real reason, and it's the one your caller wants to see. A full disk works the same way with `ENOSPC`.
 
 ## Interrupted calls: `EINTR`
 
@@ -56,9 +56,9 @@ A **signal** is a notification the kernel delivers to a process: a timer went of
 [`read` waits for data] --`SIGALRM`--> [handler runs] --returns--> [`read` returns `-1`, `EINTR`]
 ```
 
-If the call had not moved any data yet, it fails with `EINTR`. Nothing was transferred, nothing is wrong: just call it again. If some data had already moved, you get a short count instead, which your loop already handles.
+If the call hadn't moved any data yet, it fails with `EINTR`. Nothing was transferred, nothing is wrong: just call it again. If some data had already moved, you get a short count instead, which your loop already handles.
 
-Whether you ever see `EINTR` depends on how the handler was installed. With the `SA_RESTART` flag, the kernel quietly restarts an interrupted `read` or `write` for you. Without it, the call returns `EINTR`. A helper like yours cannot know how its caller set up signals, so it must treat `EINTR` as "try again" and every other error as a real failure.
+Whether you ever see `EINTR` depends on how the handler was installed. With the `SA_RESTART` flag, the kernel quietly restarts an interrupted `read` or `write` for you. Without it, the call returns `EINTR`. A helper like yours can't know how its caller set up signals, so it must treat `EINTR` as "try again" and every other error as a real failure.
 
 ## Reading an exact amount
 
@@ -71,9 +71,9 @@ p + got: where the next byte goes
 count - got: what is still missing, never more
 ```
 
-Here `p` is the start of your buffer and `got` counts the bytes you have so far. Asking for "what is still missing" is important. If you asked for a whole buffer, `read` could hand you bytes beyond `count`, and you cannot put them back into a pipe. They belong to whoever reads next.
+Here `p` is the start of your buffer and `got` counts the bytes you have so far. Asking for "what is still missing" is important. If you asked for a whole buffer, `read` could hand you bytes beyond `count`, and you can't put them back into a pipe. They belong to whoever reads next.
 
-End of file can come before you have `count` bytes. Then there is nothing to wait for: stop and report what you got, which may be `0`.
+End of file can come before you have `count` bytes. Then there's nothing to wait for: stop and report what you got, which may be `0`.
 
 ## Demo: a meter for `read` and `write`
 
@@ -122,7 +122,7 @@ int main(void) {
 }
 ```
 
-1. `memset` clears `sa`, so `sa_flags` is `0`. That is what leaves out `SA_RESTART`. The empty handler only has to exist: without it, `SIGALRM` would kill the program.
+1. `memset` clears `sa`, so `sa_flags` is `0`. That's what leaves out `SA_RESTART`. The empty handler only has to exist: without it, `SIGALRM` would kill the program.
 2. `alarm(1)` asks the kernel to send `SIGALRM` once, one second from now.
 3. The loop reads until `read` returns `0`. An `EINTR` is reported and the loop simply reads again. Any other error ends the program.
 4. Each chunk gets a single `write`, and both counts are printed. On purpose, the meter does **not** write the rest after a short write.
@@ -154,9 +154,9 @@ meter: write: No space left on device
 
 Look at what each run shows:
 
-- The pipe gave two short reads, `4` and `6`, because that is how the data arrived, though the buffer had room for 65536.
+- The pipe gave two short reads, `4` and `6`, because that's how the data arrived, though the buffer had room for 65536.
 - The alarm went off while `read` waited for the late writer. It failed with `EINTR`, the next `read` got the data, and nothing was lost.
-- The size limit cut the `write` short at one block: 512 bytes in this page's terminal (1024 in bash). The meter did not try again, so the other 2488 bytes (1976 in bash) silently went missing. Had it called `write` for the rest, the kernel would have sent it `SIGXFSZ`, which kills a program by default. A program that ignores that signal gets `EFBIG` from the call instead, and learns why.
+- The size limit cut the `write` short at one block: 512 bytes in this page's terminal (1024 in bash). The meter didn't try again, so the other 2488 bytes (1976 in bash) silently went missing. Had it called `write` for the rest, the kernel would have sent it `SIGXFSZ`, which kills a program by default. A program that ignores that signal gets `EFBIG` from the call instead, and learns why.
 - The last run is a plain failure: every write to `/dev/full` fails with `ENOSPC`, and `perror` prints the message for it.
 
 ## Your turn
@@ -182,7 +182,7 @@ The tests write to a file, write `0` bytes, push 256 KiB through a pipe to a slo
 
 ## Things to know
 
-- You cannot do arithmetic on a `void *` in standard C. Copy `buf` into a `const char *` (or `char *` for reading) and move that pointer.
+- You can't do arithmetic on a `void *` in standard C. Copy `buf` into a `const char *` (or `char *` for reading) and move that pointer.
 - At a file size limit, the first `write` is short and the next one fails with `EFBIG`. With that failure the kernel also sends the signal `SIGXFSZ`, which would kill the process by default. The tests ignore `SIGXFSZ`.
 - Writing to a pipe whose read end is closed raises the signal `SIGPIPE`, which kills the process by default. If the program ignores `SIGPIPE`, `write` fails with `EPIPE` instead. The tests ignore it.
 - The tests use a pipe with another process on the other end, and an interval timer that sends `SIGALRM` every 10 ms through a handler without `SA_RESTART`, to make short transfers and `EINTR` actually happen.

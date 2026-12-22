@@ -12,7 +12,7 @@ Write `run_children`: start several worker processes at once, then collect every
 
 ## Zombies
 
-As you saw in [Wait for a Child](#/ex/wait-for-child), a child that has ended stays a **zombie**, a pid and a wait status kept by the kernel, until its parent waits for it. It runs no code, but it keeps its pid and still counts against the user's process limit (`ulimit -u`). A long-running program that forks and never waits slowly fills that limit, and in the end its `fork` fails. With one child that is easy to avoid. With many, the question is when to wait for each one.
+As you saw in [Wait for a Child](#/ex/wait-for-child), a child that has ended stays a **zombie**, a pid and a wait status kept by the kernel, until its parent waits for it. It runs no code, but it keeps its pid and still counts against the user's process limit (`ulimit -u`). A long-running program that forks and never waits slowly fills that limit, and in the end its `fork` fails. With one child that's easy to avoid. With many, the question is when to wait for each one.
 
 You can watch a zombie from the shell. Here a subshell starts `sleep 1` in the background and then replaces itself with `sleep 3`. Now `sleep 3` is the parent, and `sleep` never calls wait:
 
@@ -23,7 +23,7 @@ PID   PPID  STAT COMMAND
    64    62 Z    [sleep]
 ```
 
-`awk` keeps the header and the children of `sleep 3` (`$!`). State `Z` marks the zombie, and its name is in brackets because it has no command line left. When `sleep 3` ends, its orphaned child is adopted by `init` (pid 1), or on some systems by a nearer process set up to adopt orphans, and that process reaps it. You cannot count on that in a program that keeps running, though: a parent that is still alive has to reap its own children.
+`awk` keeps the header and the children of `sleep 3` (`$!`). State `Z` marks the zombie, and its name is in brackets because it has no command line left. When `sleep 3` ends, its orphaned child is adopted by `init` (pid 1), or on some systems by a nearer process set up to adopt orphans, and that process reaps it. You can't count on that in a program that keeps running, though: a parent that is still alive has to reap its own children.
 
 ## Start them all, then wait
 
@@ -39,7 +39,7 @@ Now, which child do you wait for first? The obvious loop waits for child 0, then
 
 ## Wait for whichever child ends
 
-`waitpid` with `-1` as the pid does not name a child. It blocks until *any* child of the process has ended, and tells you which one it was:
+`waitpid` with `-1` as the pid doesn't name a child. It blocks until *any* child of the process has ended, and tells you which one it was:
 
 ```call
 pid = waitpid(-1, &status, 0)
@@ -107,10 +107,10 @@ int main(int argc, char *argv[]) {
 2. The child sleeps and leaves with `_exit`, not `exit`. It got a copy of the parent's stdio buffers. When the output goes to a pipe or a file, that copy can still hold unprinted `started` lines, and `exit` would flush it and print them twice.
 3. If `fork` fails, the loop stops starting children. The children already running are still reaped by the second loop.
 4. The second loop calls `waitpid(-1, ...)` and gets the children in the order they end, not the order they were started.
-5. This program has no other children, so it simply loops until `waitpid` fails with `ECHILD`: nothing left to wait for. It installs no signal handlers, so it does not deal with `EINTR`.
+5. This program has no other children, so it simply loops until `waitpid` fails with `ECHILD`: nothing left to wait for. It installs no signal handlers, so it doesn't deal with `EINTR`.
 6. It only prints the pid. It never needs to know which argument a child belonged to.
 
-Compile it and run it. Then kill a child halfway (`pkill -n race` sends `SIGTERM` to the newest process named `race`; by then the one-second child is gone, so that is the four-second sleeper), and lower the process limit so that `fork` fails:
+Compile it and run it. Then kill a child halfway (`pkill -n race` sends `SIGTERM` to the newest process named `race`; by then the one-second child is gone, so that's the four-second sleeper), and lower the process limit so that `fork` fails:
 
 ```console
 $ gcc -Wall -Wextra -o race race.c
@@ -159,7 +159,7 @@ The tests check each code at its index, that `work` runs once in each child and 
 
 ## Things to know
 
-- `waitpid(-1, ...)` collects *any* child of the process, including ones you did not start. Code that uses it should own all of its process's children; that is why this function assumes the caller has none.
+- `waitpid(-1, ...)` collects *any* child of the process, including ones you didn't start. Code that uses it should own all of its process's children; that's why this function assumes the caller has none.
 - `int (*work)(int index)` is a pointer to a function: call it like a function, `work(i)`. The child calls it; the parent never does.
 - Keep the pids in an array of `n` `pid_t` that you `malloc` (if `malloc` fails, return `-1`: it has set `errno` to `ENOMEM`), and free it before returning.
 - Waiting for the children in the order you started them would collect every exit code too, but the tests check that a child that ends early is reaped while another one is still running.
@@ -169,7 +169,7 @@ The tests check each code at its index, that `work` runs once in each child and 
 - A child that has ended stays a zombie, holding its pid and status, until its parent waits for it.
 - To run children in parallel, fork them all first, then wait.
 - `waitpid(-1, &status, 0)` reaps whichever child ends next and returns its pid; keep the pids to know which child it was.
-- Count the children still running to know when you are done. Retry on `EINTR`.
+- Count the children still running to know when you're done. Retry on `EINTR`.
 - When `fork` fails with `EAGAIN`, stop forking, but still reap every child you started.
 
 That ends the Processes unit. Next, [Send a Message Through a Pipe](#/ex/pipe-message) gives a parent and child a way to pass data, not just an exit code.

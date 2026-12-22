@@ -1,6 +1,6 @@
 # Build a Pipeline
 
-Write `run_pipeline`, which runs two commands connected by a pipe, exactly like the shell's `cmd1 | cmd2`. It is the heart of every shell, and the place where a single forgotten `close` makes a program hang forever.
+Write `run_pipeline`, which runs two commands connected by a pipe, exactly like the shell's `cmd1 | cmd2`. It's the heart of every shell, and the place where a single forgotten `close` makes a program hang forever.
 
 ## In this lesson
 
@@ -19,7 +19,7 @@ When you type `ls | sort -r`, the shell starts both programs at the same time an
 [cmd1] --fd 2--> [terminal] <--fd 2-- [cmd2]
 ```
 
-Neither program knows about the pipe: they use descriptors 1 and 0 as always, and the shell set them up before the programs started. Standard error is not part of the pipe; both commands share the shell's.
+Neither program knows about the pipe: they use descriptors 1 and 0 as always, and the shell set them up before the programs started. Standard error isn't part of the pipe; both commands share the shell's.
 
 The pipe itself comes from the call you met in [Send a Message Through a Pipe](#/ex/pipe-message):
 
@@ -29,7 +29,7 @@ r: `0`, or `-1` with `errno` set
 fds: two ints for the kernel to fill: `fds[0]` reads, `fds[1]` writes
 ```
 
-A pipe has no name, only these two descriptors. So only the process that called `pipe` and the children it forks afterwards can use it. That is why the shell creates the pipe first and forks second.
+A pipe has no name, only these two descriptors. So only the process that called `pipe` and the children it forks afterwards can use it. That's why the shell creates the pipe first and forks second.
 
 ## Plugging a pipe end into fd 0 or fd 1
 
@@ -72,7 +72,7 @@ The kernel tracks how many descriptors are open on each end of a pipe, in all pr
 
 **End of file.** `read` on a pipe returns `0` only when every write end is closed. `cmd2` learns that its input is over when `cmd1` exits and its fd 1 goes away. If the parent, or `cmd2` itself, still holds a write end, that moment never comes. A command like `sort`, which prints nothing until its input ends, then waits forever.
 
-**`SIGPIPE`.** When every read end is closed, a `write` to the pipe has nobody to deliver to, and the kernel sends the writer `SIGPIPE`, which kills it by default. That is how `yes | head -n 2` ends: `yes` prints `y` lines forever, `head` exits after two, and `yes` dies at its next write.
+**`SIGPIPE`.** When every read end is closed, a `write` to the pipe has nobody to deliver to, and the kernel sends the writer `SIGPIPE`, which kills it by default. That's how `yes | head -n 2` ends: `yes` prints `y` lines forever, `head` exits after two, and `yes` dies at its next write.
 
 ```flow
 [yes] --endless `y` lines--> {pipe} --> [head -n 2]
@@ -133,8 +133,8 @@ int main(int argc, char *argv[]) {
 ```
 
 1. The pipe is created once, before both forks, so both children inherit both ends.
-2. The writer closes the read end it does not use, writes its lines and ends with `_exit`, which also closes its write end. `dprintf` is `printf` to a file descriptor.
-3. The reader closes the write end it does not use. Without that close, its own copy would keep `read` from ever returning `0`. It prints its total with `dprintf` as well, which writes at once: `_exit` would drop text still waiting in a `stdio` buffer.
+2. The writer closes the read end it doesn't use, writes its lines and ends with `_exit`, which also closes its write end. `dprintf` is `printf` to a file descriptor.
+3. The reader closes the write end it doesn't use. Without that close, its own copy would keep `read` from ever returning `0`. It prints its total with `dprintf` as well, which writes at once: `_exit` would drop text still waiting in a `stdio` buffer.
 4. The parent uses neither end, so it closes both right after the second `fork`. Once the children have closed theirs too, each end is open in exactly one process.
 5. `report` waits for one child by its PID and prints how it ended. The parent waits for the reader first, no matter which child ends first: `waitpid` with a PID returns for that child only.
 
@@ -162,7 +162,7 @@ More than a megabyte went through a 64 KiB pipe, because the reader read while t
 
 In a pipeline both ends are children, and the parent only starts them and waits. Start both before you wait for either. A pipe holds 64 KiB by default: if you wait for `cmd1` before `cmd2` exists, and `cmd1` writes more than that, it blocks on the full pipe and you wait forever.
 
-`wait` returns whichever child ends first, and that is not always `cmd2`: in `yes | head -n 2`, `head` finishes first. Wait for each child by its PID:
+`wait` returns whichever child ends first, and that isn't always `cmd2`: in `yes | head -n 2`, `head` finishes first. Wait for each child by its PID:
 
 ```call
 w = waitpid(pid2, &status, 0)
@@ -172,7 +172,7 @@ pid2: the child to wait for, and no other
 0: no options: block until it ends
 ```
 
-The pipeline's result is what the shell puts in `$?`, and that is the status of the last command only. In the shell, `false | true` leaves `$?` at `0`, and `true | false` leaves it at `1`. Decode it as in [Run a Command](#/ex/run-command): the exit code, or `128` plus the signal number if a signal killed `cmd2`. The status of `cmd1` is thrown away, but `cmd1` still has to be waited for, or it stays behind as a zombie.
+The pipeline's result is what the shell puts in `$?`, and that's the status of the last command only. In the shell, `false | true` leaves `$?` at `0`, and `true | false` leaves it at `1`. Decode it as in [Run a Command](#/ex/run-command): the exit code, or `128` plus the signal number if a signal killed `cmd2`. The status of `cmd1` is thrown away, but `cmd1` still has to be waited for, or it stays behind as a zombie.
 
 ## Your turn
 
@@ -199,7 +199,7 @@ The tests run pipelines like `printf ... | tr a-z A-Z`, `printf ... | sort`, `ca
 - Use `_exit`, not `exit`, in a child whose `exec` failed. The child is still a copy of your program, with copies of its unflushed `stdio` buffers, and `exit` would write them a second time.
 - Wait for every child you started, also on error paths. When the second `fork` fails, close both pipe ends before you wait for `cmd1`: with no read end left anywhere, its next write gets `SIGPIPE` instead of blocking on a full pipe.
 - Cleanup calls like `close` and `waitpid` can change `errno`. Save it right after the call that failed, and put it back before you return `-1`.
-- A missing `cmd1` is not an error for the pipeline: its child exits with `127`, `cmd2` sees end of file at once, and the result is `cmd2`'s status.
+- A missing `cmd1` isn't an error for the pipeline: its child exits with `127`, `cmd2` sees end of file at once, and the result is `cmd2`'s status.
 - `waitpid` can fail with `EINTR` if a signal handler runs while it waits. Call it again in that case.
 
 ## Summary

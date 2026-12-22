@@ -7,7 +7,7 @@ Create your first processes with `fork`: one call, two processes, and two differ
 - What a process is: a program that runs, plus everything it holds
 - Process IDs, and how `getpid` and `getppid` tell you who you are
 - `fork`: one process calls it, two processes return from it
-- What the child copies from its parent, and why you cannot predict who runs first
+- What the child copies from its parent, and why you can't predict who runs first
 - Waiting for a child with `waitpid`
 - Ending a child with `_exit`, not `exit`
 
@@ -62,7 +62,7 @@ The original is the **parent**, the copy is the **child**. They have the same co
 {one process} --fork(): 0--> [child]
 ```
 
-That is why `fork` almost always sits right before an `if`:
+That's why `fork` almost always sits right before an `if`:
 
 ```c
 pid_t pid = fork();
@@ -75,13 +75,13 @@ if (pid == -1) {
 }
 ```
 
-A child's pid is always greater than `0`, so `0` can never be confused with a real child. If `fork` fails, there is only one process, the parent, and it gets `-1`. The usual reason is `EAGAIN`: the user already has as many processes as the system allows.
+A child's pid is always greater than `0`, so `0` can never be confused with a real child. If `fork` fails, there's only one process, the parent, and it gets `-1`. The usual reason is `EAGAIN`: the user already has as many processes as the system allows.
 
 ## Two copies, side by side
 
 The child gets a **copy** of the parent's memory, its open file descriptors and its stdio buffers. From the moment `fork` returns, the copies are separate: a variable that the child changes stays unchanged in the parent, and the other way around. The child also gets its own new pid, and its `getppid()` is the pid of the process that called `fork`.
 
-Both processes now run at the same time, and the kernel's scheduler decides which one goes first. You cannot know. Run the same program twice and the parent's output may come first once and the child's the next time. If the order matters, the parent has to wait:
+Both processes now run at the same time, and the kernel's scheduler decides which one goes first. You can't know. Run the same program twice and the parent's output may come first once and the child's the next time. If the order matters, the parent has to wait:
 
 ```call
 r = waitpid(pid, NULL, 0)
@@ -91,7 +91,7 @@ NULL: no exit status wanted here
 0: no options: block until it ends
 ```
 
-Waiting does two jobs. It makes the parent sleep until that child has ended, so everything the child did is finished. And it lets the kernel throw away the child's last record. A child that has ended but has not been waited for stays in the process table as a **zombie**. The next lesson looks at waiting, and at the status it reports, in detail.
+Waiting does two jobs. It makes the parent sleep until that child has ended, so everything the child did is finished. And it lets the kernel throw away the child's last record. A child that has ended but hasn't been waited for stays in the process table as a **zombie**. The next lesson looks at waiting, and at the status it reports, in detail.
 
 ## Demo: two copies of one variable
 
@@ -131,8 +131,8 @@ int main(void) {
 }
 ```
 
-1. Before the fork, the program prints one line and calls `fflush(stdout)`. That empties the stdio buffer now, so there is nothing left in it for the child to copy. The next section shows why that matters.
-2. `fork()` returns twice. The `-1` test comes first: if it fails there is no child, and `perror` prints the reason from `errno`.
+1. Before the fork, the program prints one line and calls `fflush(stdout)`. That empties the stdio buffer now, so there's nothing left in it for the child to copy. The next section shows why that matters.
+2. `fork()` returns twice. The `-1` test comes first: if it fails there's no child, and `perror` prints the reason from `errno`.
 3. In the child, `pid` is `0`. The child adds `1` to its copy of `count`, prints, flushes its own line out, and ends with `_exit(0)`. It never reaches the parent's code below.
 4. Only the parent gets past the `if`. `waitpid` holds it until the child has ended, so the child's line always comes before the parent's. Then the parent takes `1` off its own `count`.
 
@@ -161,7 +161,7 @@ Check the numbers. The program's parent is the shell. The child's parent is the 
 
 A child must end on purpose. If it falls out of the `if` and returns from your function, it carries on running the caller's code as a second copy of the program: two processes doing the work meant for one.
 
-End it with `_exit`, not `exit`. Both end the process with a status the parent can read, but `exit` first flushes the stdio buffers, and the child's buffers are copies of the parent's. Any text the parent had printed but not yet flushed gets written twice: once by the child's `exit`, once later by the parent. On a terminal you rarely notice, because `stdout` is flushed at each newline. Into a pipe or a file, it is flushed only when the buffer fills or the program ends. Delete the first `fflush(stdout)` from `twins.c` and run `./twins | cat`: the `start` line shows up twice, because the child's `fflush` writes the copied line along with its own.
+End it with `_exit`, not `exit`. Both end the process with a status the parent can read, but `exit` first flushes the stdio buffers, and the child's buffers are copies of the parent's. Any text the parent had printed but not yet flushed gets written twice: once by the child's `exit`, once later by the parent. On a terminal you rarely notice, because `stdout` is flushed at each newline. Into a pipe or a file, it's flushed only when the buffer fills or the program ends. Delete the first `fflush(stdout)` from `twins.c` and run `./twins | cat`: the `start` line shows up twice, because the child's `fflush` writes the copied line along with its own.
 
 `_exit` ends the process at once and throws its stdio buffers away. So a child that prints with stdio must flush its own output before calling `_exit`, as the demo does, or write with `write` instead.
 
@@ -199,7 +199,7 @@ The tests try exit codes `0`, `7`, `42` and `255`, check that the child never re
 - Waiting before the parent's `open` is what puts the child's line first.
 - The tests leave text in a `FILE` buffer before they call your functions and then check it was written once. A child ending with `exit` fails that test.
 - If a child returns from your function, the tests notice: they make it leave a mark and stop it before it runs the rest of the test.
-- To check that the child was waited for, the tests call `waitpid` on it again and expect `ECHILD`: it is no longer a child to wait for.
+- To check that the child was waited for, the tests call `waitpid` on it again and expect `ECHILD`: it's no longer a child to wait for.
 
 ## Summary
 

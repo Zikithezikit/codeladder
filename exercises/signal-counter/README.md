@@ -8,7 +8,7 @@ Write a signal handler that counts how many times `SIGUSR1` and `SIGUSR2` arrive
 - Installing a handler with `sigaction`, and keeping the old disposition
 - What a handler may do: `volatile sig_atomic_t` and async-signal-safe calls
 - System calls interrupted by a signal: `EINTR` and `SA_RESTART`
-- Blocked and pending signals, and why standard signals do not queue
+- Blocked and pending signals, and why standard signals don't queue
 
 ## What a signal is
 
@@ -17,10 +17,10 @@ A signal is a short notice that the kernel delivers to a process: "something hap
 - `SIGINT`: you pressed Ctrl-C in the terminal.
 - `SIGTERM`: a polite request to clean up and end. The `kill` command sends it unless you name another signal.
 - `SIGKILL` (9): ends the process at once. It cannot be caught, blocked or ignored.
-- `SIGSEGV`: the program touched memory it does not own. `SIGCHLD`: a child ended. `SIGPIPE`: you wrote to a pipe nobody reads.
+- `SIGSEGV`: the program touched memory it doesn't own. `SIGCHLD`: a child ended. `SIGPIPE`: you wrote to a pipe nobody reads.
 - `SIGUSR1` and `SIGUSR2`: no fixed meaning. Programs give them their own, like "print a status report".
 
-Signals come from many places: the terminal driver, the memory hardware, the kernel itself, or another process. Wherever they start, it is always the kernel that delivers them:
+Signals come from many places: the terminal driver, the memory hardware, the kernel itself, or another process. Wherever they start, it's always the kernel that delivers them:
 
 ```flow
 [terminal: Ctrl-C] --SIGINT--> {kernel} --delivers--> [your process]
@@ -36,7 +36,7 @@ pid: the process to signal
 sig: the signal number, like `SIGUSR1`; `0` only checks that `pid` exists
 ```
 
-Note the order: the process first, the signal second, the reverse of the `kill` command. Unless you are root, you may only signal processes of your own user (otherwise `EPERM`). `raise(sig)` sends a signal to the calling process itself.
+Note the order: the process first, the signal second, the reverse of the `kill` command. Unless you're root, you may only signal processes of your own user (otherwise `EPERM`). `raise(sig)` sends a signal to the calling process itself.
 
 If a process does nothing about a signal, the **default action** applies. For most signals, including `SIGUSR1` and `SIGUSR2`, that action is to end the process. A few also write a core dump (`SIGSEGV`), a few are ignored (`SIGCHLD`), and a few stop or continue the process. You saw the result in [Decode a Wait Status](#/ex/decode-status): a status where `WIFSIGNALED` is true, or `128` plus the signal number in the shell's `$?`.
 
@@ -66,24 +66,24 @@ sigemptyset(&sa.sa_mask);    /* signals to block during the handler */
 sa.sa_flags = SA_RESTART;    /* options, combined with | */
 ```
 
-The third argument is how you put things back later. Save the old disposition when you install yours, and pass it as the new one when you are done: `sigaction(sig, &old, NULL)`. That restores exactly what was there, whether it was the default, `SIG_IGN`, or someone else's handler.
+The third argument is how you put things back later. Save the old disposition when you install yours, and pass it as the new one when you're done: `sigaction(sig, &old, NULL)`. That restores exactly what was there, whether it was the default, `SIG_IGN`, or someone else's handler.
 
-There is also an older call, `signal(sig, handler)`. Prefer `sigaction`. What `signal` does differs between systems (some reset the handler to the default after one delivery), and it cannot set flags or the mask.
+There's also an older call, `signal(sig, handler)`. Prefer `sigaction`. What `signal` does differs between systems (some reset the handler to the default after one delivery), and it can't set flags or the mask.
 
 ## What a handler may do
 
-A handler can run between any two instructions of your program, even in the middle of `printf` or `malloc`. If the handler then calls `printf` itself, it finds that function's buffers half updated. So a handler may only call **async-signal-safe** functions, the short list in `man 7 signal-safety`. `write` and `_exit` are on it; `printf`, `malloc` and `exit` are not. A safe function can still change `errno`, so a handler that calls one saves `errno` first and puts it back before it returns.
+A handler can run between any two instructions of your program, even in the middle of `printf` or `malloc`. If the handler then calls `printf` itself, it finds that function's buffers half updated. So a handler may only call **async-signal-safe** functions, the short list in `man 7 signal-safety`. `write` and `_exit` are on it; `printf`, `malloc` and `exit` aren't. A safe function can still change `errno`, so a handler that calls one saves `errno` first and puts it back before it returns.
 
 The safest handler just changes a variable, and that variable needs a special type: `volatile sig_atomic_t`.
 
 - `volatile` makes the compiler read the variable from memory every time. Without it, the compiler may keep a copy in a register, and the rest of the program never sees the handler's change.
-- `sig_atomic_t` is an integer type that a signal cannot interrupt halfway through a read or a write.
+- `sig_atomic_t` is an integer type that a signal can't interrupt halfway through a read or a write.
 
-While a handler runs, the kernel blocks its own signal, so a second `SIGUSR1` cannot interrupt the `SIGUSR1` handler. It waits until the handler returns. `sa_mask` lists other signals to hold off during the handler as well.
+While a handler runs, the kernel blocks its own signal, so a second `SIGUSR1` can't interrupt the `SIGUSR1` handler. It waits until the handler returns. `sa_mask` lists other signals to hold off during the handler as well.
 
 ## Interrupted system calls
 
-Signals often arrive while a program sleeps in a system call: a `read` from an empty pipe, a `write` to a full one, a `waitpid` for a child that is still running. The kernel wakes the call to run the handler. What happens after the handler returns depends on `SA_RESTART`:
+Signals often arrive while a program sleeps in a system call: a `read` from an empty pipe, a `write` to a full one, a `waitpid` for a child that's still running. The kernel wakes the call to run the handler. What happens after the handler returns depends on `SA_RESTART`:
 
 ```flow
 [read() sleeps] --SIGUSR1--> [handler runs] --no SA_RESTART--> [read returns `-1`, `EINTR`]
@@ -138,7 +138,7 @@ int main(int argc, char *argv[]) {
 }
 ```
 
-1. `got_signal` is the one variable the handler and `main` share, so it is `static volatile sig_atomic_t`.
+1. `got_signal` is the one variable the handler and `main` share, so it's `static volatile sig_atomic_t`.
 2. The handler reports with `write`, never `printf`, and saves and restores `errno` around it. Then it records which signal came. The `(void)r` only tells the compiler the result is ignored on purpose.
 3. In `main`, the struct is cleared, the handler and an empty mask are filled in, and `sa_flags` stays `0` unless you pass `-r`.
 4. The third argument of `sigaction` is `NULL`: this program never restores the old disposition.
@@ -172,7 +172,7 @@ Without `-r`, the handler ran and then `read` failed with `EINTR` after one seco
 
 ## Blocked and pending signals
 
-Sometimes a signal must wait, for example while you update data the handler also uses. Each process has a **signal mask**, the set of signals it blocks for now. A blocked signal is not lost: it stays **pending** until the mask lets it through.
+Sometimes a signal must wait, for example while you update data the handler also uses. Each process has a **signal mask**, the set of signals it blocks for now. A blocked signal isn't lost: it stays **pending** until the mask lets it through.
 
 ```call
 r = sigprocmask(how, &set, &old)
@@ -184,13 +184,13 @@ how: `SIG_BLOCK`, `SIG_UNBLOCK` or `SIG_SETMASK`
 
 Build `set` with `sigemptyset` and `sigaddset`. To unblock, pass the saved `old` back with `SIG_SETMASK`.
 
-The pending set holds one bit per signal, not a counter. Send `SIGUSR1` three times while it is blocked, and the bit is simply set three times:
+The pending set holds one bit per signal, not a counter. Send `SIGUSR1` three times while it's blocked, and the bit is simply set three times:
 
 ```flow
 [`raise(SIGUSR1)` 3 times, blocked] --> {pending bit: 1} --unblock--> [handler runs once]
 ```
 
-So standard signals **do not queue**. A signal sent again before the first one is delivered changes nothing. A counter counts deliveries, never the number of `kill` calls. A signal a process sends itself with `raise` or `kill` is delivered before that call returns, unless it is blocked; then it waits, pending, until `sigprocmask` unblocks it.
+So standard signals **do not queue**. A signal sent again before the first one is delivered changes nothing. A counter counts deliveries, never the number of `kill` calls. A signal a process sends itself with `raise` or `kill` is delivered before that call returns, unless it's blocked; then it waits, pending, until `sigprocmask` unblocks it.
 
 ## Your turn
 
@@ -229,7 +229,7 @@ The tests send signals with `raise`, from a child process with `kill`, and while
 - A signal interrupts a sleeping system call. Without `SA_RESTART` the call fails with `EINTR`; with it, the kernel restarts it.
 - Blocked signals wait as pending, one bit per signal: standard signals do not queue.
 
-Next, [Read with a Timeout](#/ex/read-with-timeout) waits for data with `poll`, a call that is never restarted after a signal handler, even with `SA_RESTART`.
+Next, [Read with a Timeout](#/ex/read-with-timeout) waits for data with `poll`, a call that's never restarted after a signal handler, even with `SA_RESTART`.
 
 ## Useful man pages
 

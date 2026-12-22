@@ -7,7 +7,7 @@ Write `make_directories`, your own `mkdir -p`: create a directory and every miss
 - What `mkdir` does inside the filesystem, and why it makes only one directory
 - The mode of a new directory, and how the umask trims it
 - How the kernel walks a path one component at a time
-- What `EEXIST` does and does not tell you, and how `stat` fills the gap
+- What `EEXIST` does and doesn't tell you, and how `stat` fills the gap
 
 ## Making one directory
 
@@ -26,13 +26,13 @@ path: the new directory; its parent must exist
 mode: its permission bits, before the umask
 ```
 
-`mkdir` makes exactly one directory, the last component of `path`. Everything before it must already exist. If `docs` is missing, `mkdir("docs/drafts")` does not create it for you: it fails with `ENOENT`. And if the name is already taken, by a directory, a file or a symbolic link, it fails with `EEXIST`. You cannot make a directory with `open` and `O_CREAT`; it takes `mkdir`.
+`mkdir` makes exactly one directory, the last component of `path`. Everything before it must already exist. If `docs` is missing, `mkdir("docs/drafts")` doesn't create it for you: it fails with `ENOENT`. And if the name is already taken, by a directory, a file or a symbolic link, it fails with `EEXIST`. You can't make a directory with `open` and `O_CREAT`; it takes `mkdir`.
 
 ## The mode and the umask
 
-The permission bits mean something different on a directory. `r` lets you list the names in it, `w` lets you add and remove entries (together with `x`), and `x` lets you pass through it to reach what is inside. A directory without `x` is nearly useless, which is why directories usually get `0755` or `0700`, not the `0644` of a file.
+The permission bits mean something different on a directory. `r` lets you list the names in it, `w` lets you add and remove entries (together with `x`), and `x` lets you pass through it to reach what's inside. A directory without `x` is nearly useless, which is why directories usually get `0755` or `0700`, not the `0644` of a file.
 
-The mode you pass is not the final word. Every process carries a **umask**: a set of permission bits that are cleared from every file and directory it creates. The kernel stores `mode & ~umask`. With the common umask `022`, a request for `0777` works out like this:
+The mode you pass isn't the final word. Every process carries a **umask**: a set of permission bits that are cleared from every file and directory it creates. The kernel stores `mode & ~umask`. With the common umask `022`, a request for `0777` works out like this:
 
 ```
 mode      0777    111 111 111
@@ -49,7 +49,7 @@ old: the umask that was in force before; it never fails
 mask: the new umask: bits to clear from every new mode
 ```
 
-The umask belongs to the process. A child inherits it, which is how the shell's `umask` command reaches the programs you start, but changing it in one process does not affect any other. It applies only at the moment of creation: changing it later leaves existing directories alone. Use `chmod` for those. There is no call that only reads the umask, so programs set it and then set it back.
+The umask belongs to the process. A child inherits it, which is how the shell's `umask` command reaches the programs you start, but changing it in one process doesn't affect any other. It applies only at the moment of creation: changing it later leaves existing directories alone. Use `chmod` for those. There's no call that only reads the umask, so programs set it and then set it back.
 
 ## How the kernel follows a path
 
@@ -142,7 +142,7 @@ notes.txt/old: Not a directory
 
 ## When the name is already taken
 
-`EEXIST` only says that the name is in use. It does not say by what. `mkdir` does not follow a symbolic link in the last component, so a link to a directory, a link to nothing, and a plain file all give the same `EEXIST`. To find out what is there, look it up:
+`EEXIST` only says that the name is in use. It doesn't say by what. `mkdir` does not follow a symbolic link in the last component, so a link to a directory, a link to nothing, and a plain file all give the same `EEXIST`. To find out what's there, look it up:
 
 ```call
 r = stat(path, &st)
@@ -177,11 +177,11 @@ The tests create one directory and a deep chain, rerun on paths that partly or f
 
 ## Things to know
 
-- You do not have to check the middle components yourself. If `"notes.txt"` is a file, `mkdir("notes.txt")` says `EEXIST`, and the next call, `mkdir("notes.txt/sub")`, fails with `ENOTDIR` on its own.
+- You don't have to check the middle components yourself. If `"notes.txt"` is a file, `mkdir("notes.txt")` says `EEXIST`, and the next call, `mkdir("notes.txt/sub")`, fails with `ENOTDIR` on its own.
 - For an absolute path, the part before the first `/` is empty. `mkdir("")` fails with `ENOENT`, so start looking for slashes after the first character.
-- Pass `mode` to `mkdir` unchanged and let the kernel apply the umask. The tests set the umask themselves and compare exact modes, so do not `chmod` afterward.
-- Directories created before a failure stay where they are; you do not have to remove them.
-- `free` should not change `errno`, but older C libraries do not promise that. Saving `errno` before you free the copy and restoring it after is the safe habit.
+- Pass `mode` to `mkdir` unchanged and let the kernel apply the umask. The tests set the umask themselves and compare exact modes, so don't `chmod` afterward.
+- Directories created before a failure stay where they are; you don't have to remove them.
+- `free` shouldn't change `errno`, but older C libraries don't promise that. Saving `errno` before you free the copy and restoring it after is the safe habit.
 
 ## Summary
 

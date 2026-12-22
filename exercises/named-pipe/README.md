@@ -1,6 +1,6 @@
 # Talk Through a Named Pipe
 
-Write three functions that let two unrelated processes talk through a FIFO, a pipe with a name in the file system. Unlike `pipe()`, a FIFO does not need a common parent: any process that knows the path can open it.
+Write three functions that let two unrelated processes talk through a FIFO, a pipe with a name in the file system. Unlike `pipe()`, a FIFO doesn't need a common parent: any process that knows the path can open it.
 
 ## In this lesson
 
@@ -12,9 +12,9 @@ Write three functions that let two unrelated processes talk through a FIFO, a pi
 
 ## A pipe with a name
 
-The pipes from the last three lessons have one limit: they have no name. To get hold of one, a process inherits its descriptors through `fork`, so both sides must descend from the process that called `pipe()`. Two programs started separately, say a server and a client launched from two terminals, cannot share one that way.
+The pipes from the last three lessons have one limit: they have no name. To get hold of one, a process inherits its descriptors through `fork`, so both sides must descend from the process that called `pipe()`. Two programs started separately, say a server and a client launched from two terminals, can't share one that way.
 
-A FIFO ("first in, first out", also called a named pipe) fixes that. It is an entry in a directory, like a file, so any process that can see the path can open it. Once both sides have it open, it behaves exactly like the pipes you already know:
+A FIFO ("first in, first out", also called a named pipe) fixes that. It's an entry in a directory, like a file, so any process that can see the path can open it. Once both sides have it open, it behaves exactly like the pipes you already know:
 
 ```flow
 [writer process] --open(path)--> {FIFO in a directory} <--open(path)-- [reader process]
@@ -47,17 +47,17 @@ path: the FIFO's name
 O_RDONLY: this process will read
 ```
 
-Here is the surprise: this `open` **blocks**. Opening for reading waits until some process opens the FIFO for writing, and opening with `O_WRONLY` waits until a reader shows up. Neither side has to know which one arrives first. Whichever comes first simply waits in `open`, and both calls return together once the second one arrives:
+Here's the surprise: this `open` **blocks**. Opening for reading waits until some process opens the FIFO for writing, and opening with `O_WRONLY` waits until a reader shows up. Neither side has to know which one arrives first. Whichever comes first simply waits in `open`, and both calls return together once the second one arrives:
 
 ```flow
 [reader: open(O_RDONLY)] --waits--> {FIFO} <--waits-- [writer: open(O_WRONLY)]
 ```
 
-After that, the usual pipe rules hold, and they keep the two sides loosely in step. A `read` on an empty FIFO waits for data. A `write` into a full one (64 KiB by default on Linux) waits until the reader takes some out. That is how a message much bigger than the buffer still gets through: it flows in pieces while both sides run.
+After that, the usual pipe rules hold, and they keep the two sides loosely in step. A `read` on an empty FIFO waits for data. A `write` into a full one (64 KiB by default on Linux) waits until the reader takes some out. That's how a message much bigger than the buffer still gets through: it flows in pieces while both sides run.
 
 ## End of file
 
-The reader cannot tell from the data where a message ends. It finds out from `read`:
+The reader can't tell from the data where a message ends. It finds out from `read`:
 
 ```call
 n = read(fd, buf, size)
@@ -71,7 +71,7 @@ size: the most to read
 
 ## Demo: count the lines a shell sends
 
-This program creates a FIFO at the path you give it, waits for a writer, and counts the lines and bytes that arrive. The writer is not a C program at all: it is the shell's `>` redirection, which opens the path like any other file.
+This program creates a FIFO at the path you give it, waits for a writer, and counts the lines and bytes that arrive. The writer isn't a C program at all: it's the shell's `>` redirection, which opens the path like any other file.
 
 ```c tally.c
 /* tally.c: make a FIFO, wait for a writer, count lines. */
@@ -145,7 +145,7 @@ The `sleep 1` gives `tally` time to create the FIFO. Without it, the shell might
 
 ## Who creates the FIFO?
 
-`tally` insists on creating the FIFO itself. In a real conversation either side may start first, so both try to create it, and one of them gets `EEXIST`. That is fine if what exists is a FIFO, and wrong if it is a regular file or a directory. To find out, ask `stat`:
+`tally` insists on creating the FIFO itself. In a real conversation either side may start first, so both try to create it, and one of them gets `EEXIST`. That's fine if what exists is a FIFO, and wrong if it's a regular file or a directory. To find out, ask `stat`:
 
 ```call
 r = stat(path, &st)
@@ -178,10 +178,10 @@ The tests run the sender and the receiver in two processes, with and without a F
 
 ## Things to know
 
-- Open the FIFO with `O_WRONLY` or `O_RDONLY`. On Linux `O_RDWR` does not block, but a process that holds both ends no longer meets the other side: its reads never see end of file, and a message it writes before any reader shows up can be lost.
-- `O_NONBLOCK` makes `open` return at once instead of waiting. You do not need it here: the waiting is how the two sides meet.
-- Both sides may call `mkfifo` at about the same time. One of them wins, the other gets `EEXIST`. That is not an error as long as what exists is a FIFO.
-- A 200 KB message does not fit in the pipe buffer, and `write` and `read` may each move only part of it. Loop on both, as in [Copy a File](#/ex/copy-file).
+- Open the FIFO with `O_WRONLY` or `O_RDONLY`. On Linux `O_RDWR` doesn't block, but a process that holds both ends no longer meets the other side: its reads never see end of file, and a message it writes before any reader shows up can be lost.
+- `O_NONBLOCK` makes `open` return at once instead of waiting. You don't need it here: the waiting is how the two sides meet.
+- Both sides may call `mkfifo` at about the same time. One of them wins, the other gets `EEXIST`. That isn't an error as long as what exists is a FIFO.
+- A 200 KB message doesn't fit in the pipe buffer, and `write` and `read` may each move only part of it. Loop on both, as in [Copy a File](#/ex/copy-file).
 - When the reader's `buf` is full, stop reading and close, even if the writer had more to say.
 
 ## Summary
@@ -190,7 +190,7 @@ The tests run the sender and the receiver in two processes, with and without a F
 - `mkfifo(path, mode)` creates it, with the mode filtered by the umask. It fails with `EEXIST` if anything is already at `path`. The name stays until `unlink`.
 - `open` on a FIFO waits until the other side opens it too, so the reader and the writer meet there.
 - `read` returns `0` only after every writer has closed. The writer's `close` marks the end of the message.
-- `stat` and `S_ISFIFO` tell an existing FIFO apart from a file that is in the way.
+- `stat` and `S_ISFIFO` tell an existing FIFO apart from a file that's in the way.
 
 Next, [A Counter Shared Between Processes](#/ex/shared-counter) lets processes share memory itself instead of sending bytes through a pipe.
 

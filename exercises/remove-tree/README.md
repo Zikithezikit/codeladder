@@ -5,7 +5,7 @@ Write `remove_tree`, your own `rm -r`: delete a directory and everything in it, 
 ## In this lesson
 
 - `unlink`: removing a name, and when the file's data really goes away
-- `rmdir`: removing a directory, which only works when it is empty
+- `rmdir`: removing a directory, which only works when it's empty
 - Why a tree has to be removed from the bottom up
 - `lstat` versus `stat`, and why following a symbolic link here is dangerous
 - Walking a tree with recursion: one open directory per level, one new path per child
@@ -13,7 +13,7 @@ Write `remove_tree`, your own `rm -r`: delete a directory and everything in it, 
 
 ## Removing a name: unlink
 
-In [File Info](#/ex/file-info) you saw that a directory entry is only a name pointing at an inode, and that one file can have several names. There is no system call that deletes a file. There is one that deletes a name:
+In [File Info](#/ex/file-info) you saw that a directory entry is only a name pointing at an inode, and that one file can have several names. There's no system call that deletes a file. There is one that deletes a name:
 
 ```call
 r = unlink(path)
@@ -39,7 +39,7 @@ r: `0`, or `-1` with `errno` set
 path: a directory with nothing left in it
 ```
 
-Empty means nothing but `.` and `..`. If anything else is still there, `rmdir` fails with `ENOTEMPTY` and the directory stays. On anything that is not a directory, a symbolic link to one included, it fails with `ENOTDIR`.
+Empty means nothing but `.` and `..`. If anything else is still there, `rmdir` fails with `ENOTEMPTY` and the directory stays. On anything that isn't a directory, a symbolic link to one included, it fails with `ENOTDIR`.
 
 That rule fixes the order. A directory can only go once its contents are gone, and a subdirectory only once its own contents are gone. So you work from the leaves up to the top, the reverse of the order in which [Make Directories](#/ex/make-directories) built a path:
 
@@ -59,7 +59,7 @@ path: the name to look at; a link is not followed
 &st: filled in about the name itself
 ```
 
-Picture a link, inside the tree you are deleting, that points to your home directory:
+Picture a link, inside the tree you're deleting, that points to your home directory:
 
 ```flow
 [`trash/home-link`] --stat() follows it--> {`/home/you`: a directory}
@@ -68,7 +68,7 @@ Picture a link, inside the tree you are deleting, that points to your home direc
 
 With `stat`, the link looks like a directory, and a remover would walk into it and empty your home directory. With `lstat`, `S_ISDIR(st.st_mode)` is false, the link goes to `unlink`, and its target is untouched. The same holds when the path you were handed is itself a link to a directory.
 
-A link can also point back up the tree, so a walker that follows links can loop forever. Hard links cannot do this: Linux allows no hard links to directories, which is what keeps the directory structure a tree.
+A link can also point back up the tree, so a walker that follows links can loop forever. Hard links can't do this: Linux allows no hard links to directories, which is what keeps the directory structure a tree.
 
 `struct dirent` has a `d_type` field that might save you the `lstat` call, but some filesystems always set it to `DT_UNKNOWN`. `lstat` works everywhere.
 
@@ -78,7 +78,7 @@ Directories nest to any depth, so the natural shape is a function that calls its
 
 `readdir` hands you only the entry's name, like `main.c`. The system calls need the full path, `site/css/main.css`, so you glue `"<path>/<name>"` together in a buffer sized for it: `strlen(path) + 1 + strlen(name) + 1` bytes, for the slash and the final `'\0'`.
 
-Skip `.` and `..`. They are real entries, and `..` is the parent: going into it would climb out of the tree you were asked to remove.
+Skip `.` and `..`. They're real entries, and `..` is the parent: going into it would climb out of the tree you were asked to remove.
 
 Each level keeps its own directory open while it works on a child:
 
@@ -88,11 +88,11 @@ Each level keeps its own directory open while it works on a child:
 
 A tree 40 levels deep holds 40 directory descriptors at its deepest point: fine for normal trees, but very deep ones can hit the open-descriptor limit.
 
-You also delete entries from a directory while you are still reading it. That is safe: removing names `readdir` already returned does not make it skip or repeat the others.
+You also delete entries from a directory while you're still reading it. That's safe: removing names `readdir` already returned doesn't make it skip or repeat the others.
 
 ## Demo: removing names one by one
 
-This program removes each name given on its command line: a directory with `rmdir`, anything else with `unlink`, after asking `lstat` which it is. It does not look inside directories, so you choose the order yourself.
+This program removes each name given on its command line: a directory with `rmdir`, anything else with `unlink`, after asking `lstat` which it is. It doesn't look inside directories, so you choose the order yourself.
 
 ```c rmone.c
 /* rmone.c: remove each name given on the command line,
@@ -130,8 +130,8 @@ int main(int argc, char *argv[]) {
 }
 ```
 
-1. `lstat` looks at each name without following it. A name that does not exist is reported, and the program moves on to the next one.
-2. `S_ISDIR` picks the call: a real directory goes to `rmdir`, which only works when it is empty.
+1. `lstat` looks at each name without following it. A name that doesn't exist is reported, and the program moves on to the next one.
+2. `S_ISDIR` picks the call: a real directory goes to `rmdir`, which only works when it's empty.
 3. Everything else goes to `unlink`: regular files and symbolic links alike. `st_nlink` is the link count from before the call, so one less is the number of names the file still has.
 4. Every failure is reported with `perror` and remembered in `status`, but the loop goes on. That suits a command-line tool; your `remove_tree` stops at the first error instead.
 
@@ -183,10 +183,10 @@ The tests remove a single file, an empty directory, a nested tree with a hidden 
 
 ## Things to know
 
-- Build each child path in a buffer sized for it (`strlen(path) + 1 + strlen(name) + 1`, with `malloc` and `snprintf`). A fixed-size buffer silently truncates long paths: in the deep-tree test they are over 500 bytes.
-- The `ENOTDIR` for `"file.txt/inside"` comes from `lstat` itself. You do not have to check the middle of the path yourself.
-- When removal stops at an error, part of the tree may already be gone. That is expected: `rm -r` behaves the same way.
-- The `EACCES` test locks a directory with mode `0555`. It is skipped when the tests run as root, since root may delete anywhere.
+- Build each child path in a buffer sized for it (`strlen(path) + 1 + strlen(name) + 1`, with `malloc` and `snprintf`). A fixed-size buffer silently truncates long paths: in the deep-tree test they're over 500 bytes.
+- The `ENOTDIR` for `"file.txt/inside"` comes from `lstat` itself. You don't have to check the middle of the path yourself.
+- When removal stops at an error, part of the tree may already be gone. That's expected: `rm -r` behaves the same way.
+- The `EACCES` test locks a directory with mode `0555`. It's skipped when the tests run as root, since root may delete anywhere.
 
 ## Summary
 

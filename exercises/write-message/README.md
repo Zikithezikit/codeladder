@@ -1,6 +1,6 @@
 # Write a Message
 
-Write `write_message`, which saves a string in a file, using the three system calls under every file operation: `open`, `write` and `close`. First, though, you will see where system calls fit and how they report failure, because every later lesson builds on that.
+Write `write_message`, which saves a string in a file, using the three system calls under every file operation: `open`, `write` and `close`. First, though, you'll see where system calls fit and how they report failure, because every later lesson builds on that.
 
 ## In this lesson
 
@@ -14,14 +14,14 @@ Write `write_message`, which saves a string in a file, using the three system ca
 
 The **kernel** is the core of Linux. It manages memory, schedules processes, runs the file systems and the network, and drives the hardware. It runs with the processor in a privileged mode: this is **kernel space**.
 
-Everything else, from the shell to your programs, runs in **user space**, in an unprivileged mode. A user-space program cannot touch the disk or another process's memory. When it needs something only the kernel can do, it asks through one of a few hundred fixed entry points, the **system calls**.
+Everything else, from the shell to your programs, runs in **user space**, in an unprivileged mode. A user-space program can't touch the disk or another process's memory. When it needs something only the kernel can do, it asks through one of a few hundred fixed entry points, the **system calls**.
 
 ```flow
 [your program] --calls `write()`--> [C library] --system call--> {kernel}
 {kernel} --> [disk, terminal, network]
 ```
 
-You do not make the jump yourself. The C library (glibc on most desktops, musl on this website) has a small wrapper function for each system call. The `write` you call in C is that wrapper: it puts the arguments where the kernel expects them, runs the instruction that switches the processor into kernel mode, and hands back the answer.
+You don't make the jump yourself. The C library (glibc on most desktops, musl on this website) has a small wrapper function for each system call. The `write` you call in C is that wrapper: it puts the arguments where the kernel expects them, runs the instruction that switches the processor into kernel mode, and hands back the answer.
 
 Not every library function is a system call. `strlen` never enters the kernel. `printf` formats and buffers its text in user space, and calls `write` only to push the bytes out. The manual keeps them apart: section 2 documents system calls (`man 2 write`), section 3 library functions (`man 3 printf`).
 
@@ -29,7 +29,7 @@ Not every library function is a system call. `strlen` never enters the kernel. `
 
 C has no exceptions. Most system calls return `-1` on failure and store a number that says why in **`errno`**, a variable declared in `<errno.h>`. Each reason has a name: `ENOENT` (no such file or directory), `EACCES` (permission denied), `ENOSPC` (no space left on the device). Compare against the names, never the raw numbers.
 
-So checking takes two steps. First test the return value. Only if it says "failed" is `errno` meaningful: a successful call does not reset it, so an old value may still be there. Read it right after the failure, before another call can change it.
+So checking takes two steps. First test the return value. Only if it says "failed" is `errno` meaningful: a successful call doesn't reset it, so an old value may still be there. Read it right after the failure, before another call can change it.
 
 ```c
 int fd;
@@ -75,7 +75,7 @@ O_CREAT: create the file if it is missing
 O_TRUNC: if it exists, make it empty first
 ```
 
-Without `O_TRUNC`, writing a short text over a long file leaves the old file's tail after it. Without `O_CREAT`, `open` fails with `ENOENT` when the file does not exist yet.
+Without `O_TRUNC`, writing a short text over a long file leaves the old file's tail after it. Without `O_CREAT`, `open` fails with `ENOENT` when the file doesn't exist yet.
 
 With `O_CREAT`, `open` needs its third argument. Write the mode in octal, with the leading `0`: `0644` means read and write for the owner, read only for everyone else. The kernel then removes the bits that are set in your process's **umask**, so the new file gets `mode & ~umask`:
 
@@ -98,7 +98,7 @@ count: how many bytes to write
 
 `write` copies raw bytes. It knows nothing about strings: it neither stops at a `'\0'` nor adds a newline, so the count is yours to get right. It returns how many bytes it wrote, as an `ssize_t`, a signed type that can also hold `-1`. To a regular file it normally writes all `count` bytes, but the interface allows fewer, so a careful program checks `n` and writes the rest.
 
-A successful `open` does not mean the writes will work: `write` fails with `ENOSPC` when the disk is full, for example.
+A successful `open` doesn't mean the writes will work: `write` fails with `ENOSPC` when the disk is full, for example.
 
 ```call
 r = close(fd)
@@ -154,12 +154,12 @@ int main(int argc, char *argv[]) {
 
 1. `<fcntl.h>` declares `open` and its `O_` flags; `<unistd.h>` declares `write` and `close`.
 2. The mode `0640` gives the owner read and write, the group read, and others nothing, before the umask.
-3. If `open` fails, `perror` names the file and the reason. There is no descriptor to close.
+3. If `open` fails, `perror` names the file and the reason. There's no descriptor to close.
 4. `snprintf` returns the length of the line it formatted. That length, not `sizeof line`, goes to `write`, so no unused bytes of the buffer end up in the file.
 5. The demo only checks for `-1`. Its lines are tiny; code that writes more should also handle a short count.
-6. When `write` fails, `main` returns without `close`. That is fine here, because the process ends and the kernel closes everything. A function that returns to its caller cannot rely on that.
+6. When `write` fails, `main` returns without `close`. That's fine here, because the process ends and the kernel closes everything. A function that returns to its caller can't rely on that.
 
-Compile it, run it, and check what it wrote. Then make it fail: a directory that does not exist, and `/dev/full`, a device on which every write fails as if the disk were full.
+Compile it, run it, and check what it wrote. Then make it fail: a directory that doesn't exist, and `/dev/full`, a device on which every write fails as if the disk were full.
 
 ```console
 $ gcc -Wall -Wextra -o squares squares.c
@@ -187,7 +187,7 @@ write: No space left on device
 exit status 1
 ```
 
-The file got descriptor `3`, as predicted. The second run left one line, not three: that is `O_TRUNC`. The umask `077` turned `0640` into `0600`. And `/dev/full` opened without complaint; the failure came with the first `write`.
+The file got descriptor `3`, as predicted. The second run left one line, not three: that's `O_TRUNC`. The umask `077` turned `0640` into `0600`. And `/dev/full` opened without complaint; the failure came with the first `write`.
 
 ## Your turn
 
@@ -205,7 +205,7 @@ The tests write a short message, an empty one and a 200,000-byte one, overwrite 
 ## Things to know
 
 - `open` reports the problems the tests try: `ENOENT` when a directory in the path does not exist, `EISDIR` when the path is a directory, `EACCES` when you lack write permission on the file.
-- An empty message is not an error: the result is an empty file.
+- An empty message isn't an error: the result is an empty file.
 - The tests set the umask to `0` and check for exactly `0644`. That catches `0666`, which the usual umask `022` would also turn into `0644`. Forget the mode argument altogether and the file gets whatever value happens to be in its place.
 - The tests use `/dev/full` as `path`: `open` works, and every `write` to it fails with `ENOSPC`.
 - `close` is a system call too, and on an error path it could change `errno` before you return. Save `errno` in a local variable before you close, and put it back afterwards.

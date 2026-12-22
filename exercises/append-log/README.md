@@ -5,14 +5,14 @@ Write the two functions behind every log file: one opens the log for appending, 
 ## In this lesson
 
 - The file offset: where the next `write` lands, and how two descriptors can overwrite each other
-- Opening for appending with `O_APPEND`, and keeping what is already in the file
-- Why `O_APPEND` is safe when "find the end, then write" is not
+- Opening for appending with `O_APPEND`, and keeping what's already in the file
+- Why `O_APPEND` is safe when "find the end, then write" isn't
 - One record, one `write`: keeping a line and its newline together
 - Reporting your own errors the way system calls do
 
 ## The file offset
 
-When you `open` a file, the kernel creates an **open file description** for it, and inside it keeps a **file offset**: the position where the next `read` or `write` happens. It starts at `0`. Each `read` or `write` begins at the offset and then moves it past the bytes it transferred. That is why the loops in the last lessons never had to say where to read next.
+When you `open` a file, the kernel creates an **open file description** for it, and inside it keeps a **file offset**: the position where the next `read` or `write` happens. It starts at `0`. Each `read` or `write` begins at the offset and then moves it past the bytes it transferred. That's why the loops in the last lessons never had to say where to read next.
 
 Two `open` calls on the same file give two descriptors with two separate offsets:
 
@@ -21,7 +21,7 @@ Two `open` calls on the same file give two descriptors with two separate offsets
 [fd 4] --> [offset 0] --> [notes.txt]
 ```
 
-Say you write 12 bytes through fd 3. Its offset moves to 12, but fd 4's offset is still `0`. Now write 5 bytes through fd 4: they land at byte 0, on top of the first write. Neither call fails and nothing warns you. The first five bytes are simply gone. You will see exactly this in the demo.
+Say you write 12 bytes through fd 3. Its offset moves to 12, but fd 4's offset is still `0`. Now write 5 bytes through fd 4: they land at byte 0, on top of the first write. Neither call fails and nothing warns you. The first five bytes are simply gone. You'll see exactly this in the demo.
 
 ## Opening for appending
 
@@ -41,19 +41,19 @@ O_APPEND: every write goes to the end
 O_CREAT: create the file if it is missing
 ```
 
-Notice what is not there: `O_TRUNC`. A log keeps its history, so opening it must never empty it. Yesterday's lines stay, and today's go after them.
+Notice what isn't there: `O_TRUNC`. A log keeps its history, so opening it must never empty it. Yesterday's lines stay, and today's go after them.
 
 With `O_APPEND`, the offset you have no longer decides where a write goes. Right before **every** `write`, the kernel moves the offset to the current end of the file and writes there, as one step that no other writer can interrupt. "The current end" means the end at that moment, including whatever another descriptor or another process added a moment ago.
 
 ## Why not find the end yourself?
 
-The next lesson shows `lseek`, which moves the offset by hand. You could open the log without `O_APPEND`, move to the end, and then write. But that is two system calls, and another process can run between them:
+The next lesson shows `lseek`, which moves the offset by hand. You could open the log without `O_APPEND`, move to the end, and then write. But that's two system calls, and another process can run between them:
 
 ```flow
 [A: end is at 100] --> [B: end is at 100] --> [B writes at 100] --> [A writes at 100]
 ```
 
-Both processes saw the same end, so A writes over B's line. With `O_APPEND`, finding the end and writing are a single step inside the kernel, so this gap does not exist. That one property is what lets many programs share one log file safely. (It holds on local filesystems; network filesystems such as NFS may not keep it.)
+Both processes saw the same end, so A writes over B's line. With `O_APPEND`, finding the end and writing are a single step inside the kernel, so this gap doesn't exist. That one property is what lets many programs share one log file safely. (It holds on local filesystems; network filesystems such as NFS may not keep it.)
 
 ## One line, one write
 
@@ -78,7 +78,7 @@ rec: the whole record, newline included
 len: its length in bytes
 ```
 
-Lines can be any length, so the buffer for the record cannot have a fixed size: allocate it for the length you need. It needs no `'\0'` at the end, since `write` takes a length, not a string. Stdio is no shortcut here: `fprintf` and `dprintf` do not promise a single `write`, and with a long line they may make several.
+Lines can be any length, so the buffer for the record can't have a fixed size: allocate it for the length you need. It needs no `'\0'` at the end, since `write` takes a length, not a string. Stdio is no shortcut here: `fprintf` and `dprintf` don't promise a single `write`, and with a long line they may make several.
 
 On a regular file, `write` returns fewer bytes than you asked for only when something goes wrong, such as a full disk. If it happens, write the rest with more calls, as in [Copy a File](#/ex/copy-file).
 
@@ -132,7 +132,7 @@ int main(int argc, char *argv[]) {
 3. The two `open` calls on the same path create two open file descriptions, each with its own offset at `0`. They get descriptors `3` and `4`, the lowest free numbers. If an `open` fails, the program just exits, and the kernel closes whatever it had open.
 4. The first `write` goes through `a`, the second through `b`. Without `O_APPEND`, `b` still writes at offset `0`. With it, the kernel moves each write to the end first.
 
-Compile it and run it both ways, then once with a directory that does not exist:
+Compile it and run it both ways, then once with a directory that doesn't exist:
 
 ```console
 $ gcc -Wall -Wextra -o overlap overlap.c
@@ -191,7 +191,7 @@ The tests check the new log's mode and open flags, append to new and existing lo
 ## Things to know
 
 - The tests set the umask to `0`, so the new log gets exactly the mode you pass: use `0644`.
-- A file or a pipe cannot show how many `write` calls produced its bytes, but a datagram socket can: it keeps the data of each `write` as a separate message. The tests use one to check that `log_line` makes exactly one call, so do not assume `fd` is a regular file.
+- A file or a pipe can't show how many `write` calls produced its bytes, but a datagram socket can: it keeps the data of each `write` as a separate message. The tests use one to check that `log_line` makes exactly one call, so don't assume `fd` is a regular file.
 - Writing to a descriptor that was opened read-only fails with `EBADF`, even though the descriptor itself is valid. Pass that error on with `errno` as `write` set it.
 - A missing directory in `path` makes `open` fail with `ENOENT`. Just return `-1`; `errno` is already right.
 

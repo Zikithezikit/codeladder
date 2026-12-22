@@ -6,7 +6,7 @@ Write `read_file`, which loads a whole file into memory. Along the way you meet 
 
 - Opening a file for reading with `O_RDONLY`
 - What `read` returns: a count, `0` at the end, `-1` on error
-- Why a file's size cannot tell you how much to read
+- Why a file's size can't tell you how much to read
 - Growing a buffer with `realloc` while the data keeps coming
 - Leaving nothing behind when a call fails
 
@@ -21,7 +21,7 @@ path: the file to read, relative or absolute
 O_RDONLY: open for reading only
 ```
 
-If the file does not exist, `open` fails with `ENOENT`, and there is nothing to clean up yet. Once `open` succeeds, you own a descriptor, and every way out of your function has to `close` it.
+If the file doesn't exist, `open` fails with `ENOENT`, and there's nothing to clean up yet. Once `open` succeeds, you own a descriptor, and every way out of your function has to `close` it.
 
 ## read hands over some of the data
 
@@ -34,7 +34,7 @@ len: how many bytes you already have, so new data goes after them
 room: the most to read; never more than is free in `buf`
 ```
 
-`read` copies bytes from the kernel into your buffer and returns how many it copied. While there is data, that can be anything from `1` up to `room`. It never adds a `'\0'` and it does not care whether the bytes are text.
+`read` copies bytes from the kernel into your buffer and returns how many it copied. While there is data, that can be anything from `1` up to `room`. It never adds a `'\0'` and it doesn't care whether the bytes are text.
 
 ```flow
 [file] --read()--> [buf + len] --len += n--> [bytes so far]
@@ -46,16 +46,16 @@ A short count does **not** mean the end. A regular file usually fills your buffe
 
 ## The size is not the answer
 
-It is tempting to ask how big the file is, allocate that much, and read it in one call. That breaks in two common cases:
+It's tempting to ask how big the file is, allocate that much, and read it in one call. That breaks in two common cases:
 
-- Files in `/proc` report a size of `0`. The kernel writes their text at the moment you read them, so there is no size to report in advance.
-- A pipe has no size at all. The data does not exist yet; another process is still writing it.
+- Files in `/proc` report a size of `0`. The kernel writes their text at the moment you read them, so there's no size to report in advance.
+- A pipe has no size at all. The data doesn't exist yet; another process is still writing it.
 
 A loop that reads until `read` returns `0` works for all of them, and for ordinary files too. The demo shows both cases.
 
 ## Growing the buffer
 
-You do not know in advance how much is coming, so start with a buffer of some size, say 4096 bytes, and make it bigger whenever it fills up.
+You don't know in advance how much is coming, so start with a buffer of some size, say 4096 bytes, and make it bigger whenever it fills up.
 
 ```call
 bigger = realloc(buf, cap * 2)
@@ -112,7 +112,7 @@ int main(int argc, char *argv[]) {
 ```
 
 1. With no argument, `fd` stays `0`, standard input, which the shell has already opened. Otherwise `open` with `O_RDONLY` gives a new descriptor, and a failure is reported with `perror` before anything else happens.
-2. The loop calls `read`, keeps the result in `n` and goes on while it is positive. Each pass reuses the start of `buf`, because the program only counts the bytes. Your function will instead read into `buf + len` and keep them.
+2. The loop calls `read`, keeps the result in `n` and goes on while it's positive. Each pass reuses the start of `buf`, because the program only counts the bytes. Your function will instead read into `buf + len` and keep them.
 3. When the loop ends, `n` is either `0` (end of file) or `-1` (an error). The `if` tells them apart.
 4. The error path closes the descriptor before it returns. So does the normal path.
 
@@ -147,7 +147,7 @@ $ ./chunks /etc
 read: Is a directory
 ```
 
-The regular file came in full buffers and a short last chunk, and the total matches `wc -c`. The `/proc` file claims a size of `0` but holds over a thousand bytes (the exact number depends on the system). The pipe gave a short read of 6 bytes in the middle of its data: `read` returned what had arrived and did not wait for the rest.
+The regular file came in full buffers and a short last chunk, and the total matches `wc -c`. The `/proc` file claims a size of `0` but holds over a thousand bytes (the exact number depends on the system). The pipe gave a short read of 6 bytes in the middle of its data: `read` returned what had arrived and didn't wait for the rest.
 
 ## When something fails
 
@@ -180,7 +180,7 @@ The tests read a small text file, an empty file, a 1 MiB file, binary data with 
 ## Things to know
 
 - Keep one byte free for the final `'\0'` and store it yourself. The tests fill the heap with junk first, so a missing `'\0'` shows up.
-- The 1 MiB file is exactly a power of two, so a buffer that doubles from 4096 can end up exactly full. Make sure there is room for the `'\0'` before you store it.
+- The 1 MiB file is exactly a power of two, so a buffer that doubles from 4096 can end up exactly full. Make sure there's room for the `'\0'` before you store it.
 - The tests reach the pipe through its name `/proc/self/fd/N`, so your function gets it with a plain `open`, like any other path.
 - For a directory, `open` with `O_RDONLY` succeeds and the first `read` fails with `EISDIR`. Your error path must still free the buffer and close the descriptor.
 
@@ -188,9 +188,9 @@ The tests read a small text file, an empty file, a 1 MiB file, binary data with 
 
 - Open a file for reading with `open(path, O_RDONLY)`; no mode is needed.
 - `read` returns how many bytes it copied, which may be fewer than you asked for. Only `0` means end of file, and `-1` means an error.
-- A file's reported size is not reliable: `/proc` files say `0`, and pipes have no size. Read until `0` instead.
+- A file's reported size isn't reliable: `/proc` files say `0`, and pipes have no size. Read until `0` instead.
 - Grow the buffer with `realloc`, doubling it, and keep the result in a separate variable until you know it is not `NULL`.
-- Memory from `malloc` is not cleared: store the final `'\0'` yourself.
+- Memory from `malloc` isn't cleared: store the final `'\0'` yourself.
 - On an error path, free and close what you hold, and save and restore `errno` around it.
 
 Next, [Copy a File](#/ex/copy-file) reads in chunks the same way and writes each chunk to a second file.

@@ -43,7 +43,7 @@ argv: all the arguments, `argv[0]` first, ending with `NULL`
 
 `execvp` replaces the child's program with the command. The `p` means it looks the name up in the directories of `PATH`, like the shell, so `"echo"` finds the real `echo` wherever it lives. The `v` means the arguments come as an array, which is exactly what `capture_output` receives.
 
-A successful `exec` never returns. So any line after it runs only when the command could not be started, for example when no such program exists. Then the child must end right there with `_exit(127)`. `127` is the code the shell uses for "command not found".
+A successful `exec` never returns. So any line after it runs only when the command couldn't be started, for example when no such program exists. Then the child must end right there with `_exit(127)`. `127` is the code the shell uses for "command not found".
 
 Use `_exit`, not `exit`. The child is still a copy of your program, including any `stdio` output that was buffered and not yet written. `exit` would flush those buffers a second time, and the text would appear twice. `_exit` ends the process without touching them.
 
@@ -61,7 +61,7 @@ After `fork`, both processes hold both ends of the pipe. After `dup2`, the child
 
 ## Demo: feeding a list to a command
 
-The same pattern works in the other direction. This program runs any command with its standard input connected to a pipe, writes a short list into the pipe, and reports how the command exited. It is a small `printf '...' | command`.
+The same pattern works in the other direction. This program runs any command with its standard input connected to a pipe, writes a short list into the pipe, and reports how the command exited. It's a small `printf '...' | command`.
 
 ```c feed.c
 /* feed.c: send a list to a command's standard input. */
@@ -107,14 +107,14 @@ int main(int argc, char *argv[]) {
 }
 ```
 
-1. `dup2(fds[0], STDIN_FILENO)` makes the pipe's read end the child's descriptor 0. It is the mirror image of what `capture_output` does with descriptor 1.
+1. `dup2(fds[0], STDIN_FILENO)` makes the pipe's read end the child's descriptor 0. It's the mirror image of what `capture_output` does with descriptor 1.
 2. The child then closes both original ends. The command reads descriptor 0 and knows nothing about `fds`.
 3. `execvp(argv[1], &argv[1])` runs the rest of the demo's own command line. `argv[1]` is the program, and `&argv[1]` is an array that starts there and ends with the `NULL` that `main` always gets.
 4. `perror` and `_exit(127)` run only if the `exec` failed.
-5. The parent closes the read end it does not use, writes the list, and closes the write end. That last `close` is the end of file for the command. `sort` cannot print anything before it has seen all its input: without the `close`, `sort` waits in `read` and the parent waits in `waitpid`, forever.
+5. The parent closes the read end it doesn't use, writes the list, and closes the write end. That last `close` is the end of file for the command. `sort` can't print anything before it has seen all its input: without the `close`, `sort` waits in `read` and the parent waits in `waitpid`, forever.
 6. `waitpid` collects the child, and `WEXITSTATUS` takes the exit code out of the status.
 
-Compile it and feed a few commands, including one that does not exist:
+Compile it and feed a few commands, including one that doesn't exist:
 
 ```console
 $ gcc -Wall -Wextra -o feed feed.c
@@ -140,7 +140,7 @@ The commands print straight to the terminal, because only their standard input w
 
 ## Read first, wait second
 
-In `capture_output` the data flows from the child to the parent, and the parent has to keep up. A pipe holds a limited amount, 64 KiB by default on Linux. When it is full, the command's `write` blocks until someone reads. So the parent's work has a fixed order:
+In `capture_output` the data flows from the child to the parent, and the parent has to keep up. A pipe holds a limited amount, 64 KiB by default on Linux. When it's full, the command's `write` blocks until someone reads. So the parent's work has a fixed order:
 
 ```flow
 [read until 0] --> [close the read end] --> [waitpid]
@@ -184,7 +184,7 @@ The tests run `echo`, `printf`, `cat` and `sh -c`. They check the exit status an
 - Decode the wait status with `WIFEXITED`/`WEXITSTATUS` and `WIFSIGNALED`/`WTERMSIG`, as in [Run a Command](#/ex/run-command).
 - Save `errno` before cleanup calls such as `close` on an error path, and restore it before returning: `close` may change it.
 - Some programs check whether their standard output is a terminal and behave differently in a pipe. `ls`, for example, prints one name per line. `stdio` also buffers fully when descriptor 1 is a pipe, so a command's output may arrive in one large piece instead of line by line.
-- If a signal handler interrupts `read` or `waitpid`, the call can fail with `EINTR`. Call it again; it is not a real error.
+- If a signal handler interrupts `read` or `waitpid`, the call can fail with `EINTR`. Call it again; it isn't a real error.
 
 ## Summary
 

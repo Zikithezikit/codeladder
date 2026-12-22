@@ -12,7 +12,7 @@ Write `file_info`, the heart of `ls -l` and `stat`: ask the kernel what kind of 
 
 ## What the file system stores
 
-So far you have moved bytes in and out of files. This unit looks at the file system itself: how files are described, listed, linked and removed.
+So far you've moved bytes in and out of files. This unit looks at the file system itself: how files are described, listed, linked and removed.
 
 Everything the kernel knows about a file, except its name, lives in a record called an **inode**: the file's type, its permission bits, its owner, its size, its timestamps, and where its data blocks are on the disk. Each inode has a number, unique within its file system.
 
@@ -45,7 +45,7 @@ You declare the `struct stat` and pass its address; the kernel finds the inode a
 
 There are more: the owner and group (`st_uid`, `st_gid`) and three timestamps. `st_atime` changes when the data is read (many systems update it only now and then, to save disk writes), `st_mtime` when the data is written, and `st_ctime` when the inode itself changes, for example after a `chmod`. The `c` stands for change, not creation: `struct stat` has no creation time.
 
-When the file is already open, you do not need its name. `fstat` reads the same inode through the descriptor:
+When the file is already open, you don't need its name. `fstat` reads the same inode through the descriptor:
 
 ```call
 r = fstat(fd, &st)
@@ -68,7 +68,7 @@ The 12 permission bits, in octal, are:
 - the last three digits: read, write and execute (4, 2, 1) for the owner, the group and everyone else, as in `0644` or `0755`
 - the digit before them: set-user-ID (`04000`), set-group-ID (`02000`) and the sticky bit (`01000`). `/tmp` has mode `01777`: anyone may create files there, but the sticky bit lets only a file's owner (or the directory's owner) delete or rename it.
 
-So a regular file with permissions `0640` has an `st_mode` of `0100640`: the `0100000` part says "regular file". That is why you never compare `st_mode` with a plain number such as `0640`. Mask it with `& 07777` to keep only the permissions.
+So a regular file with permissions `0640` has an `st_mode` of `0100640`: the `0100000` part says "regular file". That's why you never compare `st_mode` with a plain number such as `0640`. Mask it with `& 07777` to keep only the permissions.
 
 For the type, `<sys/stat.h>` has macros that mask and compare for you:
 
@@ -80,7 +80,7 @@ For the type, `<sys/stat.h>` has macros that mask and compare for you:
 
 ## Symbolic links and lstat
 
-A hard link is a directory entry. A **symbolic link** is different: it is a small file of its own, with its own inode, whose content is a path. `ln -s list.txt shortcut` makes a file `shortcut` that contains the text `list.txt`.
+A hard link is a directory entry. A **symbolic link** is different: it's a small file of its own, with its own inode, whose content is a path. `ln -s list.txt shortcut` makes a file `shortcut` that contains the text `list.txt`.
 
 Most calls follow a symbolic link without telling you: `open("shortcut", ...)` opens `list.txt`. `stat` does the same, so it describes the target. To see the link itself, use `lstat`:
 
@@ -91,9 +91,9 @@ path: if this is a symbolic link, describe the link
 &st: filled with the link's own facts
 ```
 
-For anything that is not a symbolic link, `lstat` and `stat` give the same answer. For a link, `lstat` reports the type `S_IFLNK` (so `S_ISLNK` is true), and an `st_size` equal to the length of the path stored inside it, not the size of the target.
+For anything that isn't a symbolic link, `lstat` and `stat` give the same answer. For a link, `lstat` reports the type `S_IFLNK` (so `S_ISLNK` is true), and an `st_size` equal to the length of the path stored inside it, not the size of the target.
 
-A link can point at something that does not exist, because nothing checks the path when the link is made or when the target is later removed. Such a **dangling** link makes `stat` fail with `ENOENT`, while `lstat` still succeeds and describes the link.
+A link can point at something that doesn't exist, because nothing checks the path when the link is made or when the target is later removed. Such a **dangling** link makes `stat` fail with `ENOENT`, while `lstat` still succeeds and describes the link.
 
 ## Demo: two names, one file?
 
@@ -167,15 +167,15 @@ list.txt       inode 3151700, 2 name(s)
 gone.txt: No such file or directory
 ```
 
-Your inode numbers will differ. `ln` raised the count to 2 on both names, because they are one inode. The symbolic link did not: it is a separate file, and `stat` looked through it. The copy got a fresh inode.
+Your inode numbers will differ. `ln` raised the count to 2 on both names, because they're one inode. The symbolic link didn't: it's a separate file, and `stat` looked through it. The copy got a fresh inode.
 
 ## When the call fails
 
-The kernel fills `struct stat` only when the call succeeds. On failure it returns `-1`, sets `errno`, and leaves your structure as it was: if you never set it, it still holds garbage. Copy fields out of it only after checking the result. The errors you will meet most:
+The kernel fills `struct stat` only when the call succeeds. On failure it returns `-1`, sets `errno`, and leaves your structure as it was: if you never set it, it still holds garbage. Copy fields out of it only after checking the result. The errors you'll meet most:
 
 - `ENOENT`: no file by that name, or a symbolic link whose target is gone (with `stat`)
-- `ENOTDIR`: a path used something that is not a directory as one, as in `notes.txt/inside`
-- `EBADF`: `fstat` got a descriptor that is not open
+- `ENOTDIR`: a path used something that isn't a directory as one, as in `notes.txt/inside`
+- `EBADF`: `fstat` got a descriptor that isn't open
 
 ## Your turn
 
@@ -206,7 +206,7 @@ The tests describe regular files, directories (by path and by descriptor), hard 
 
 ## Things to know
 
-- Call `stat`, `lstat` or `fstat` into a local `struct stat`, and fill `*info` only after the call succeeded. That is how `*info` stays untouched on failure.
+- Call `stat`, `lstat` or `fstat` into a local `struct stat`, and fill `*info` only after the call succeeded. That's how `*info` stays untouched on failure.
 - Use the `S_IS*` macros for the type and `& 07777` for the permissions; never compare `st_mode` with a plain number.
 - `st_size` counts holes: write one byte at offset 1 MiB and the size is 1 MiB + 1, even though almost no disk space is used.
 

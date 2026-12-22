@@ -1,12 +1,12 @@
 # A Counter Shared Between Processes
 
-Build a counter that several processes update at the same time without losing a single update. You will put it in shared memory with `mmap` and protect it with a semaphore that works across processes.
+Build a counter that several processes update at the same time without losing a single update. You'll put it in shared memory with `mmap` and protect it with a semaphore that works across processes.
 
 ## In this lesson
 
 - Why a child made by `fork` gets a copy of its parent's memory, not the same memory
 - Mapping memory with `mmap`, and what `MAP_SHARED | MAP_ANONYMOUS` changes
-- Lost updates: why `value += delta` is not safe when two processes do it
+- Lost updates: why `value += delta` isn't safe when two processes do it
 - A semaphore used as a lock: `sem_init`, `sem_wait` and `sem_post`
 - Cleaning up with `sem_destroy` and `munmap`, and waiting again after `EINTR`
 
@@ -58,7 +58,7 @@ MAP_ANONYMOUS: no file behind it; starts zeroed
 
 Watch the error value. On failure `mmap` returns `MAP_FAILED`, which is `(void *) -1`, not `NULL`. A check for `NULL` lets the program carry on and crash on the first access. If no room is left for the mapping, or a limit on the address space forbids it, `mmap` fails with `ENOMEM`.
 
-When you are done, `munmap(m, n)` removes the mapping. Pass the same length you mapped. Using the address afterward is an error, just like using memory after `free`.
+When you're done, `munmap(m, n)` removes the mapping. Pass the same length you mapped. Using the address afterward is an error, just like using memory after `free`.
 
 ## Lost updates
 
@@ -74,7 +74,7 @@ The cure is to let only one process at a time run the load, add and store. That 
 
 ## A semaphore as a lock
 
-A semaphore is a counter that never goes below zero, with two operations. `sem_wait` takes one: if the count is above zero it goes down by one and the call returns; if it is zero the caller sleeps until it is not. `sem_post` gives one back: the count goes up by one, and a sleeping waiter wakes.
+A semaphore is a counter that never goes below zero, with two operations. `sem_wait` takes one: if the count is above zero it goes down by one and the call returns; if it's zero the caller sleeps until it isn't. `sem_post` gives one back: the count goes up by one, and a sleeping waiter wakes.
 
 Start the count at `1` and you have a lock. `1` means free, `0` means taken:
 
@@ -180,9 +180,9 @@ The parent sees every square the child wrote, but `plain` is still `0`: that var
 
 ## Interrupted waits
 
-A process sleeping in `sem_wait` can be interrupted by a signal. If a signal handler runs while it waits, `sem_wait` can give up and return `-1` with `errno` set to `EINTR`. That is not a real failure: the lock was never taken, and the right response is to call `sem_wait` again. Any other `errno` is a real error to pass on.
+A process sleeping in `sem_wait` can be interrupted by a signal. If a signal handler runs while it waits, `sem_wait` can give up and return `-1` with `errno` set to `EINTR`. That isn't a real failure: the lock was never taken, and the right response is to call `sem_wait` again. Any other `errno` is a real error to pass on.
 
-Whether it gives up depends on how the handler was installed. The next unit is about signals, where you will install such handlers yourself.
+Whether it gives up depends on how the handler was installed. The next unit is about signals, where you'll install such handlers yourself.
 
 ## Your turn
 
@@ -208,9 +208,9 @@ The tests fork children that call `counter_add` thousands of times at once and c
 - `sizeof *c` is the length to pass to both `mmap` and `munmap`. Anonymous memory starts zeroed, but set `value` to `0` anyway: it says what you mean.
 - With `pshared` set to `0` the counter may seem to work, but a process sleeping in `sem_wait` can miss the wake-up from another process.
 - If `sem_init` fails after `mmap` succeeded, unmap the memory before returning `NULL`, and save and restore `errno` around `munmap` so the caller sees `sem_init`'s reason.
-- `sem_init`, `sem_wait`, `sem_post` and `sem_destroy` return `-1` and set `errno` on failure, like system calls. (`pthread_*` functions, which you will meet later, return an error number instead.)
+- `sem_init`, `sem_wait`, `sem_post` and `sem_destroy` return `-1` and set `errno` on failure, like system calls. (`pthread_*` functions, which you'll meet later, return an error number instead.)
 - `/proc/self/maps` lists every mapping of a process. A shared one shows `s` at the end of its permissions (`rw-s`), a private one `p`. The tests look there to check that your counter is shared.
-- No System V IPC (`shmget`, `semget`) here: shared anonymous mappings are simpler, and the guest kernel does not have System V IPC anyway.
+- No System V IPC (`shmget`, `semget`) here: shared anonymous mappings are simpler, and the guest kernel doesn't have System V IPC anyway.
 
 ## Summary
 

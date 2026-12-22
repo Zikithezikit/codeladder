@@ -29,7 +29,7 @@ SOCK_STREAM: a reliable byte stream, which for IPv4 means TCP
 0: the protocol; `0` picks the usual one, TCP
 ```
 
-A fresh socket is not connected to anything and has no address yet. What happens next decides whether it becomes a server or a client.
+A fresh socket isn't connected to anything and has no address yet. What happens next decides whether it becomes a server or a client.
 
 ## An address: host and port
 
@@ -43,7 +43,7 @@ addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 addr.sin_port = htons(port);
 ```
 
-Zero the whole struct first, so that every field you do not set, the `sin_zero` padding at its end included, holds a known `0` instead of leftover stack bytes. `INADDR_LOOPBACK` is `127.0.0.1`, the address on which a machine talks to itself.
+Zero the whole struct first, so that every field you don't set, the `sin_zero` padding at its end included, holds a known `0` instead of leftover stack bytes. `INADDR_LOOPBACK` is `127.0.0.1`, the address on which a machine talks to itself.
 
 The numbers in the struct are in **network byte order**, big-endian: the most significant byte first. Most machines, including x86 and RISC-V, store integers the other way around, so you convert going in and coming out:
 
@@ -74,7 +74,7 @@ fd: the bound socket; from now on it only takes connections
 16: the backlog: how many finished connections may wait
 ```
 
-After `listen`, the kernel answers clients on its own. It completes each connection and queues it, up to the backlog, until the program picks it up. That is why a client's `connect` can succeed before the server has called `accept`.
+After `listen`, the kernel answers clients on its own. It completes each connection and queues it, up to the backlog, until the program picks it up. That's why a client's `connect` can succeed before the server has called `accept`.
 
 If you bound to port `0`, ask which port you got:
 
@@ -118,7 +118,7 @@ A listening socket never carries data. Each `accept` returns a new socket for on
 
 ## Demo: a server that greets its client
 
-This program plays both parts in one process. It listens on a port, connects to itself, accepts, and tells the client which port the client came from. One process can do that only because `connect` does not wait for `accept`.
+This program plays both parts in one process. It listens on a port, connects to itself, accepts, and tells the client which port the client came from. One process can do that only because `connect` doesn't wait for `accept`.
 
 ```c greet.c
 /* greet.c: one process plays server and client. */
@@ -168,7 +168,7 @@ int main(int argc, char *argv[]) {
 ```
 
 1. The address is built as in the section above. The port comes from the command line, or is `0` so the kernel picks one.
-2. `bind` is the call the failure cases below show, so it is the only one the demo checks. Your own functions must check every call.
+2. `bind` is the call the failure cases below show, so it's the only one the demo checks. Your own functions must check every call.
 3. `getsockname` overwrites `addr` with the real address, kernel-picked port included. `printf` turns the port back with `ntohs`.
 4. The client connects to that same `addr`. The connection waits in the backlog, so `connect` returns at once.
 5. `accept` hands the server a new socket, `conn`, and fills `peer` with the client's address. Its port is one the kernel gave the client.
@@ -196,9 +196,9 @@ The program exited, yet its port is still busy. Ports below 1024 are reserved fo
 
 ## Restarting on the same port
 
-When a TCP connection closes, the side that closed first keeps a record of it in the `TIME_WAIT` state for about a minute, so that late packets of the old connection cannot be mistaken for a new one. In the demo the server closed first, so the record sits on port `41235`, and a plain `bind` to that port fails with `EADDRINUSE` until it expires.
+When a TCP connection closes, the side that closed first keeps a record of it in the `TIME_WAIT` state for about a minute, so that late packets of the old connection can't be mistaken for a new one. In the demo the server closed first, so the record sits on port `41235`, and a plain `bind` to that port fails with `EADDRINUSE` until it expires.
 
-A server that crashes and restarts cannot wait a minute. The socket option `SO_REUSEADDR` lets `bind` ignore those leftovers. Set it after `socket` and before `bind`:
+A server that crashes and restarts can't wait a minute. The socket option `SO_REUSEADDR` lets `bind` ignore those leftovers. Set it after `socket` and before `bind`:
 
 ```call
 r = setsockopt(s, level, name, &v, n)
@@ -215,7 +215,7 @@ int one = 1;
 setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
 ```
 
-It does not let two sockets listen on one port: while a server really listens there, `bind` still fails with `EADDRINUSE`.
+It doesn't let two sockets listen on one port: while a server really listens there, `bind` still fails with `EADDRINUSE`.
 
 ## Your turn
 
@@ -251,7 +251,7 @@ The tests check the address and options of the listening socket, the errors, tha
 - TCP is a byte stream, like the socket pair before: `recv` returns whatever has arrived, which may be part of what the client sent, or several sends at once.
 - `ECONNREFUSED` means the other host answered "nobody listens on this port". The socket that failed to connect is useless: close it, and use a new one for the next try.
 - `ECONNRESET` means the peer aborted the connection with a reset (RST), for example by closing with unread data or with a zero `SO_LINGER` time. A normal close (FIN) makes `recv` return `0` instead.
-- Close the accepted connection when you are done. Left open, it leaks a descriptor, and the client never sees the end of the echo. The tests check that no descriptor is left open after each call.
+- Close the accepted connection when you're done. Left open, it leaks a descriptor, and the client never sees the end of the echo. The tests check that no descriptor is left open after each call.
 - When two clients wait in the backlog, each `tcp_echo_one` call serves the next one in order.
 
 ## Summary

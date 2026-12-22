@@ -1,6 +1,6 @@
 # Sum an Array with Threads
 
-Write `parallel_sum`, which adds up an array by splitting it between several threads. Threads run in the same process and share its memory, so there is no pipe to set up: the challenge is to give each thread its own work and its own place for the result.
+Write `parallel_sum`, which adds up an array by splitting it between several threads. Threads run in the same process and share its memory, so there's no pipe to set up: the challenge is to give each thread its own work and its own place for the result.
 
 ## In this lesson
 
@@ -37,7 +37,7 @@ f: the function the new thread runs
 p: the one argument passed to `f`
 ```
 
-When `pthread_create` returns `0`, a new thread exists and will run `f(p)`. It may already be running, or it may not have started yet; the calling thread does not wait, and goes on with its next line. The thread ends when `f` returns. The function must have exactly this shape:
+When `pthread_create` returns `0`, a new thread exists and will run `f(p)`. It may already be running, or it may not have started yet; the calling thread doesn't wait, and goes on with its next line. The thread ends when `f` returns. The function must have exactly this shape:
 
 ```c
 void *f(void *p);
@@ -60,7 +60,7 @@ Joining matters for one more reason. When `main` returns, or any thread calls `e
 
 ## One struct per thread
 
-Here is a classic mistake: one struct reused for every thread.
+Here's a classic mistake: one struct reused for every thread.
 
 ```c
 struct job job;
@@ -72,7 +72,7 @@ for (int i = 0; i < n; i++) {
 
 Every thread gets the same address. By the time a thread reads `job.word`, the loop may already have changed it, so two threads scan the same word and one word is never scanned. Passing `&i`, the address of the loop variable, fails the same way. The fix is an array with one struct per thread, which stays alive until every thread has been joined.
 
-With a struct of its own, each thread reads only its own inputs and writes only its own result field. No two threads touch the same memory, so there is nothing to lock. For dividing up an array, that looks like this:
+With a struct of its own, each thread reads only its own inputs and writes only its own result field. No two threads touch the same memory, so there's nothing to lock. For dividing up an array, that looks like this:
 
 ```flow
 [numbers 0-3] --thread 0--> [part 0: sum]
@@ -165,9 +165,9 @@ $ echo $?
 
 ## When a thread cannot start
 
-The demo gives up by returning from `main`. That is fine for a program: ending the process ends every thread it had started. A function that someone else calls cannot do that. If the third `pthread_create` fails, two threads are already running and reading the caller's data. The function has to join those two before it returns, or they would outlive the call.
+The demo gives up by returning from `main`. That's fine for a program: ending the process ends every thread it had started. A function that someone else calls can't do that. If the third `pthread_create` fails, two threads are already running and reading the caller's data. The function has to join those two before it returns, or they would outlive the call.
 
-The error itself needs translating too. `pthread_*` functions do not report errors in `errno`: they return `0` or an error number such as `EAGAIN`. Most of this course uses the system-call convention instead, `-1` with the reason in `errno`. To follow it, store the returned number in `errno` yourself, after the cleanup, and return `-1`.
+The error itself needs translating too. `pthread_*` functions don't report errors in `errno`: they return `0` or an error number such as `EAGAIN`. Most of this course uses the system-call convention instead, `-1` with the reason in `errno`. To follow it, store the returned number in `errno` yourself, after the cleanup, and return `-1`.
 
 ## Your turn
 
@@ -198,7 +198,7 @@ The tests try one thread, four threads, parts that cannot all be the same size (
 - `pthread_create` starts a thread running `f(p)`. Pass a pointer to a struct to give it inputs and a place for its result.
 - `pthread_join` waits for a thread to end and frees what it used. Read a thread's result only after joining it, and join every thread you start, on error paths too.
 - Give every thread its own struct, never a shared one or the address of a loop variable. When no two threads write the same memory, no lock is needed.
-- `pthread_*` functions return `0` or an error number; they do not report it in `errno`. Use `strerror(err)` to print it, or store it in `errno` to report it the usual way.
+- `pthread_*` functions return `0` or an error number; they don't report it in `errno`. Use `strerror(err)` to print it, or store it in `errno` to report it the usual way.
 
 Next, [Guard a Bank with a Mutex](#/ex/mutex-counter) lets several threads change the same data, and protects it with a mutex.
 

@@ -12,7 +12,7 @@ When a shell runs `cmd > out.txt`, it points descriptor 1 of `cmd` at the file b
 
 ## Standard output is descriptor 1
 
-`printf`, `puts` and `putchar` do not know about terminals or files. They collect text in a buffer inside your process, the `stdout` stream, and from time to time hand it to `write(1, ...)`. Where the text ends up depends only on what descriptor 1 refers to at that moment:
+`printf`, `puts` and `putchar` don't know about terminals or files. They collect text in a buffer inside your process, the `stdout` stream, and from time to time hand it to `write(1, ...)`. Where the text ends up depends only on what descriptor 1 refers to at that moment:
 
 ```flow
 [printf()] --> [stdout buffer] --write(1, ...)--> {fd 1} --> [terminal or file]
@@ -20,7 +20,7 @@ When a shell runs `cmd > out.txt`, it points descriptor 1 of `cmd` at the file b
 
 A process normally starts with three descriptors: `0` for standard input, `1` for standard output and `2` for standard error. The kernel keeps a descriptor table for your process, and each numbered entry points at an open file. So if you make entry 1 point at a different open file, every later write to descriptor 1 goes there, from `printf` and from `write` alike. No code that prints needs to change.
 
-That is all a shell does for `>`: it opens the file and makes it descriptor 1 of the new program. You will do the same with two calls, `dup` and `dup2`.
+That's all a shell does for `>`: it opens the file and makes it descriptor 1 of the new program. You'll do the same with two calls, `dup` and `dup2`.
 
 ## Copying a descriptor with dup
 
@@ -48,7 +48,7 @@ oldfd: the descriptor to copy
 newfd: the number that should refer to it
 ```
 
-`dup2` is `dup` with a chosen number. If `newfd` is already open, `dup2` closes it first, quietly, and in the same step makes it refer to what `oldfd` refers to. If `oldfd` is not open, it fails with `EBADF` and leaves `newfd` alone. If both numbers are the same and `oldfd` is open, it does nothing and returns `newfd`.
+`dup2` is `dup` with a chosen number. If `newfd` is already open, `dup2` closes it first, quietly, and in the same step makes it refer to what `oldfd` refers to. If `oldfd` isn't open, it fails with `EBADF` and leaves `newfd` alone. If both numbers are the same and `oldfd` is open, it does nothing and returns `newfd`.
 
 So `dup2(fd, 1)` redirects standard output to the file behind `fd`:
 
@@ -60,13 +60,13 @@ After the `dup2` you hold two descriptors for the file, and you only need one of
 
 ## The stdio buffer
 
-The `stdout` buffer lives in your process's memory, and the kernel does not know it exists. When text leaves it depends on what standard output is:
+The `stdout` buffer lives in your process's memory, and the kernel doesn't know it exists. When text leaves it depends on what standard output is:
 
 - to a terminal, `stdout` is **line buffered**: each newline sends the line out;
 - to a file or a pipe, it is **fully buffered**: text waits until the buffer fills, until you call `fflush(stdout)`, or until the program exits;
 - `stderr` is **unbuffered**: each call writes at once.
 
-The C library picks the mode once, when the stream is first used, by looking at what descriptor 1 is then. It does not look again after you move descriptor 1, so a program that started on a terminal stays line buffered while its output goes to a file. Line buffered or fully buffered, text without a newline waits in the buffer.
+The C library picks the mode once, when the stream is first used, by looking at what descriptor 1 is then. It doesn't look again after you move descriptor 1, so a program that started on a terminal stays line buffered while its output goes to a file. Line buffered or fully buffered, text without a newline waits in the buffer.
 
 ```call
 r = fflush(stream)
@@ -74,7 +74,7 @@ r: `0`, or `EOF` with `errno` set
 stream: the stream whose buffer to write out now
 ```
 
-Here is the trap. The buffer does not remember which file its text was meant for. Text still waiting in it when you switch descriptor 1 is written to whatever descriptor 1 means at the moment of the real `write`. So you flush **before** each switch: once so the old text goes to the old place, and again so the new text goes to the new place before you switch back.
+Here's the trap. The buffer doesn't remember which file its text was meant for. Text still waiting in it when you switch descriptor 1 is written to whatever descriptor 1 means at the moment of the real `write`. So you flush **before** each switch: once so the old text goes to the old place, and again so the new text goes to the new place before you switch back.
 
 ## Demo: a program that logs quietly
 
@@ -118,12 +118,12 @@ int main(int argc, char *argv[]) {
 
 1. `open` uses `O_APPEND`, so each run adds to the log instead of replacing it. In a fresh program it returns `3`, the lowest free number.
 2. `dup(2)` copies standard error before anything changes. It gets `4`, and it still refers to the terminal after the redirection.
-3. `fflush(stdout)` pushes the first line out while descriptor 1 is still the terminal. The next `printf` has no newline and no flush after it, so `working... ` is still in the buffer when the switch comes. That is the trap, set on purpose.
+3. `fflush(stdout)` pushes the first line out while descriptor 1 is still the terminal. The next `printf` has no newline and no flush after it, so `working... ` is still in the buffer when the switch comes. That's the trap, set on purpose.
 4. The two `dup2` calls point descriptors 1 and 2 at the log, like `> run.log 2>&1`. Now three descriptors share one open file, so `close(log)` drops the one nobody uses.
 5. The note goes through unbuffered `stderr`, so it reaches the log at once. `finished` joins the text already waiting in the `stdout` buffer.
 6. `dprintf` is `printf` for a descriptor number. It writes to the saved copy, so the last message reaches the terminal.
 
-Compile it, run it, and look at the log. Then give it a path whose directory does not exist:
+Compile it, run it, and look at the log. Then give it a path whose directory doesn't exist:
 
 ```console
 $ gcc -Wall -Wextra -o quiet quiet.c

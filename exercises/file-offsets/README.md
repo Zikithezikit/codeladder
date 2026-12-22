@@ -13,7 +13,7 @@ Store and fetch fixed-size records by number, the way simple databases do. Recor
 
 ## One offset per open file
 
-[Append to a Log](#/ex/append-log) introduced the **file offset**: the byte where the next `read` or `write` starts. After `open` it is `0`, and each `read` or `write` moves it forward past the bytes it transferred. That is why every program in this unit could work from front to back without saying where:
+[Append to a Log](#/ex/append-log) introduced the **file offset**: the byte where the next `read` or `write` starts. After `open` it is `0`, and each `read` or `write` moves it forward past the bytes it transferred. That's why every program in this unit could work from front to back without saying where:
 
 ```flow
 [open: offset 0] --read 32 bytes--> [offset 32] --read 32 bytes--> [offset 64]
@@ -23,7 +23,7 @@ The offset belongs to the open file description, not to your code: every part of
 
 ## Moving it with lseek
 
-Sequential access is not always what you want. To read byte 1000 you should not have to read the 1000 bytes before it. `lseek` sets the offset directly:
+Sequential access isn't always what you want. To read byte 1000 you shouldn't have to read the 1000 bytes before it. `lseek` sets the offset directly:
 
 ```call
 pos = lseek(fd, offset, whence)
@@ -56,7 +56,7 @@ If every record has the same size, a file can act as an array on disk. Record `i
 
 A record here is raw bytes, not a string. It can hold `'\0'` bytes anywhere, so copy and compare it with its length, never with `strlen` or `strcmp`.
 
-Offsets have their own type, `off_t`. It is signed, and on 64-bit Linux it is 64 bits wide. Do the multiplication in `off_t`: with an `int` index, record 100 million at 32 bytes each would be 3.2 GB, more than an `int` can hold.
+Offsets have their own type, `off_t`. It's signed, and on 64-bit Linux it is 64 bits wide. Do the multiplication in `off_t`: with an `int` index, record 100 million at 32 bytes each would be 3.2 GB, more than an `int` can hold.
 
 Updating one record with `lseek` alone takes care. Read it, change it, and write it back:
 
@@ -88,17 +88,17 @@ count: how many to write
 offset: where in the file to start
 ```
 
-Each one does the positioning and the transfer in a single system call, without using or changing the file offset. Otherwise they behave like `read` and `write`: the return value is a count, and it can be short. `pread` returns fewer bytes than you asked for when the file ends in the middle of the range, and `0` when the range starts at or past the end. Reading past the end is not an error.
+Each one does the positioning and the transfer in a single system call, without using or changing the file offset. Otherwise they behave like `read` and `write`: the return value is a count, and it can be short. `pread` returns fewer bytes than you asked for when the file ends in the middle of the range, and `0` when the range starts at or past the end. Reading past the end isn't an error.
 
 ## Writing past the end: holes
 
-Seeking past the end of a file is allowed. The file does not grow until you write there. When you do, the file's size jumps, and the gap between the old end and your data becomes a **hole**:
+Seeking past the end of a file is allowed. The file doesn't grow until you write there. When you do, the file's size jumps, and the gap between the old end and your data becomes a **hole**:
 
 ```flow
 [data] --> {hole: reads back as zeros} --> [data]
 ```
 
-Reading a hole gives zero bytes. Most filesystems do not even store it: they only remember that the range is empty. A file can report a size of a gigabyte and use a few kilobytes of disk.
+Reading a hole gives zero bytes. Most filesystems don't even store it: they only remember that the range is empty. A file can report a size of a gigabyte and use a few kilobytes of disk.
 
 ## Demo: stamping text into a sparse file
 
@@ -141,9 +141,9 @@ int main(int argc, char *argv[]) {
 
 1. `strtoll` turns the offset argument into a number. A negative one is passed through on purpose, to see what the kernel says.
 2. The `open` has no `O_TRUNC`. Stamping must change only the bytes it writes and keep everything else in the file.
-3. `pwrite` writes `len` bytes starting at byte `where`. A short write is not checked here; a real program would loop as in Copy a File.
-4. `lseek(fd, 0, SEEK_CUR)` reads the offset back. It is still `0` after the `pwrite`, because `pwrite` never touches it.
-5. `lseek(fd, 0, SEEK_END)` returns the size. It moves the offset to the end, which does not matter here because the program closes the file next.
+3. `pwrite` writes `len` bytes starting at byte `where`. A short write isn't checked here; a real program would loop as in Copy a File.
+4. `lseek(fd, 0, SEEK_CUR)` reads the offset back. It's still `0` after the `pwrite`, because `pwrite` never touches it.
+5. `lseek(fd, 0, SEEK_END)` returns the size. It moves the offset to the end, which doesn't matter here because the program closes the file next.
 
 Compile it, stamp a word at the start and another about a megabyte in, and look at the result. Then try a pipe and a negative offset:
 
@@ -173,11 +173,11 @@ $ ./stamp notes.db -1 oops
 stamp: pwrite: Invalid argument
 ```
 
-The file is a million bytes long, but `du` shows that it takes only a few kilobytes of disk: the hole is not stored. `od` prints the zeros of the hole once and marks the repeats with `*`. Stamping `X` at byte 2 replaced one byte in the middle and left the size alone. With `| cat`, `/dev/stdout` is a pipe, and `pwrite` on it fails. (These runs are from the Linux in this page; with glibc, as on most desktop Linux systems, that line says `Illegal seek` instead.)
+The file is a million bytes long, but `du` shows that it takes only a few kilobytes of disk: the hole isn't stored. `od` prints the zeros of the hole once and marks the repeats with `*`. Stamping `X` at byte 2 replaced one byte in the middle and left the size alone. With `| cat`, `/dev/stdout` is a pipe, and `pwrite` on it fails. (These runs are from the Linux in this page; with glibc, as on most desktop Linux systems, that line says `Illegal seek` instead.)
 
 ## When there is no offset
 
-A pipe, a terminal or a socket is a stream: bytes arrive and are consumed, and there is no byte 100 to go back to. On those descriptors `lseek`, `pread` and `pwrite` all fail with `ESPIPE`, which `perror` reports as an illegal seek (glibc) or an invalid seek (musl, the C library of the Linux in this page). A negative position is a different mistake, and `pread` and `pwrite` reject it with `EINVAL`, as `lseek` does.
+A pipe, a terminal or a socket is a stream: bytes arrive and are consumed, and there's no byte 100 to go back to. On those descriptors `lseek`, `pread` and `pwrite` all fail with `ESPIPE`, which `perror` reports as an illegal seek (glibc) or an invalid seek (musl, the C library of the Linux in this page). A negative position is a different mistake, and `pread` and `pwrite` reject it with `EINVAL`, as `lseek` does.
 
 ## Your turn
 
@@ -203,7 +203,7 @@ The tests write records out of order and overwrite one in the middle, count reco
 
 - `pwrite` and `pread` can transfer fewer bytes than asked, like `write` and `read`. Loop until the whole record is done, and treat a `0` from `pread` as the end of the file.
 - After `write_record(fd, 9, ...)` on an empty file, the file holds ten records: records 0 to 8 are a hole, and each reads back as 32 zero bytes.
-- Do not open a record file with `O_APPEND`: on Linux, `pwrite` on such a descriptor ignores the offset and appends.
+- Don't open a record file with `O_APPEND`: on Linux, `pwrite` on such a descriptor ignores the offset and appends.
 - `count_records` must not trust that the offset is `0` when it is called. The tests move it first and check it afterwards.
 
 ## Summary
@@ -213,9 +213,9 @@ The tests write records out of order and overwrite one in the middle, count reco
 - `pread` and `pwrite` take the position as an argument and leave the offset alone.
 - Fixed-size records turn a file into an array: record `i` is at `i * size`, computed in `off_t`.
 - Writing past the end leaves a hole that reads as zeros and usually takes no disk space.
-- Pipes, terminals and sockets cannot seek: those calls fail there with `ESPIPE`.
+- Pipes, terminals and sockets can't seek: those calls fail there with `ESPIPE`.
 
-Next, [Explain errno](#/ex/explain-errno) looks closely at the error codes you have been passing back in this unit.
+Next, [Explain errno](#/ex/explain-errno) looks closely at the error codes you've been passing back in this unit.
 
 ## Useful man pages
 

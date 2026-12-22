@@ -12,9 +12,9 @@ Every system call can fail, and a careful program has to notice when one does an
 
 ## When calls go wrong
 
-Since [Write a Message](#/ex/write-message) you have tested return values for `-1`, and since [Read a Whole File](#/ex/read-file) you have saved `errno` around your cleanup. This unit looks at failure head on. A file is missing, a disk fills up, a user has no permission, a pipe's reader goes away: good code keeps working, or fails cleanly and says why. It covers error reporting (this lesson), calls that do only part of the job (the next one), and moving descriptors around so output lands where you want it (the last one).
+Since [Write a Message](#/ex/write-message) you've tested return values for `-1`, and since [Read a Whole File](#/ex/read-file) you've saved `errno` around your cleanup. This unit looks at failure head on. A file is missing, a disk fills up, a user has no permission, a pipe's reader goes away: good code keeps working, or fails cleanly and says why. It covers error reporting (this lesson), calls that do only part of the job (the next one), and moving descriptors around so output lands where you want it (the last one).
 
-Remember that C has no exceptions. A system call cannot jump out of your function when something breaks. It just returns, and the return value is the only signal you get. If you do not look at it, the failure passes by silently and your program carries on with a descriptor that is `-1` or a buffer that was never filled.
+Remember that C has no exceptions. A system call can't jump out of your function when something breaks. It just returns, and the return value is the only signal you get. If you don't look at it, the failure passes by silently and your program carries on with a descriptor that is `-1` or a buffer that was never filled.
 
 ## How a call reports failure
 
@@ -34,7 +34,7 @@ path: the file to open
 O_RDONLY: open it for reading only
 ```
 
-You will often see the call and the test on one line: `if ((fd = open(path, O_RDONLY)) == -1)`. The inner parentheses matter. Without them, `==` binds first, and `fd` gets the result of the comparison, `0` or `1`, instead of the descriptor.
+You'll often see the call and the test on one line: `if ((fd = open(path, O_RDONLY)) == -1)`. The inner parentheses matter. Without them, `==` binds first, and `fd` gets the result of the comparison, `0` or `1`, instead of the descriptor.
 
 ## errno and error numbers
 
@@ -42,13 +42,13 @@ You will often see the call and the test on one line: `if ((fd = open(path, O_RD
 
 - `ENOENT`: no such file or directory
 - `EACCES`: permission denied
-- `ENOTDIR`: a part of the path that should be a directory is not
+- `ENOTDIR`: a part of the path that should be a directory isn't
 - `EISDIR`: the path is a directory, and you asked to write to it
 - `EEXIST`: `O_CREAT | O_EXCL` found that the file already exists
 
 `man 3 errno` lists the rest. Section 2 of the manual describes system calls and section 3 describes C library functions, and each system call's page has an ERRORS part that says which numbers it can give you and when.
 
-Two rules keep you out of trouble. First, `errno` only means something right after a call has **reported** a failure. A successful call does not reset it to `0`, and it is even allowed to change it. So never use `errno` to decide *whether* a call failed; use the return value. Second, `errno` is shared by every call you make. The next `printf`, `close` or `malloc` may overwrite it. If you need the value after another call, copy it first.
+Two rules keep you out of trouble. First, `errno` only means something right after a call has **reported** a failure. A successful call doesn't reset it to `0`, and it's even allowed to change it. So never use `errno` to decide *whether* a call failed; use the return value. Second, `errno` is shared by every call you make. The next `printf`, `close` or `malloc` may overwrite it. If you need the value after another call, copy it first.
 
 ## From numbers to words
 
@@ -67,7 +67,7 @@ context: printed first, then `: ` and the text
 
 `perror` reads `errno` itself and writes one line to standard error: your context, a colon and a space, the description, and a newline. With a `NULL` or empty context it writes only the description. `strerror` gives you the text to place in a message of your own design.
 
-Error messages go to standard error, descriptor `2`, not standard output. That way a user who redirects a program's output into a file still sees the errors on the screen, and the file does not fill up with them.
+Error messages go to standard error, descriptor `2`, not standard output. That way a user who redirects a program's output into a file still sees the errors on the screen, and the file doesn't fill up with them.
 
 The exact wording of each message belongs to the C library. glibc and musl describe some errors differently, so programs and tests should compare error **numbers**, never message strings.
 
@@ -103,13 +103,13 @@ int main(int argc, char *argv[]) {
 }
 ```
 
-1. `mkdir` returns `0` on success and `-1` on failure. The `if` tests the return value first; `errno` is not looked at on the success path.
-2. The first thing after the failure is `int err = errno;`. From here on the program uses `err`, so the `printf` and `fprintf` calls cannot spoil the reason.
-3. `err == EEXIST` compares against the name, not a number or a message. That is how a program reacts differently to different failures.
+1. `mkdir` returns `0` on success and `-1` on failure. The `if` tests the return value first; `errno` isn't looked at on the success path.
+2. The first thing after the failure is `int err = errno;`. From here on the program uses `err`, so the `printf` and `fprintf` calls can't spoil the reason.
+3. `err == EEXIST` compares against the name, not a number or a message. That's how a program reacts differently to different failures.
 4. The report goes to `stderr` and includes the program name and the path, so a user knows which of several arguments failed. `strerror(err)` turns the number into words.
 5. The exit status is `1` if anything failed, so a script that runs `mkdirs` can check `$?`.
 
-Compile it, make two directories, then try three paths that cannot work: one under a regular file, one under a missing parent, and one in `/etc`, which a normal user may not write to:
+Compile it, make two directories, then try three paths that can't work: one under a regular file, one under a missing parent, and one in `/etc`, which a normal user may not write to:
 
 ```console
 $ gcc -Wall -Wextra -o mkdirs mkdirs.c

@@ -36,7 +36,7 @@ A few kilobytes is plenty: bigger buffers save fewer and fewer calls. The same c
 
 ## State that lives across reads
 
-Chunk boundaries do not care about your data: one can fall in the middle of a word. Suppose the text `"kernel calls\n"` arrives in three reads:
+Chunk boundaries don't care about your data: one can fall in the middle of a word. Suppose the text `"kernel calls\n"` arrives in three reads:
 
 ```flow
 [read 1: `ker`] --> [read 2: `nel ca`] --> [read 3: `ll\n`]
@@ -57,7 +57,7 @@ b: one byte from `buf`
 unsigned char: turns bytes `0x80` to `0xff` into 128 to 255
 ```
 
-`isspace` from `<ctype.h>` decides what white space is. In the default C locale that is space, `'\t'`, `'\n'`, `'\v'`, `'\f'` and `'\r'`. It takes an `int` that must be a valid `unsigned char` value (or `EOF`). A plain `char` is signed on x86 (not on ARM or RISC-V), so the UTF-8 bytes of a letter like `é` (`0xc3 0xa9`) come out negative there, and passing a negative value is undefined behavior. The cast fixes it. Those bytes are not white space, so they belong to the word around them.
+`isspace` from `<ctype.h>` decides what white space is. In the default C locale that is space, `'\t'`, `'\n'`, `'\v'`, `'\f'` and `'\r'`. It takes an `int` that must be a valid `unsigned char` value (or `EOF`). A plain `char` is signed on x86 (not on ARM or RISC-V), so the UTF-8 bytes of a letter like `é` (`0xc3 0xa9`) come out negative there, and passing a negative value is undefined behavior. The cast fixes it. Those bytes aren't white space, so they belong to the word around them.
 
 ## Demo: the longest line, chunk by chunk
 
@@ -108,10 +108,10 @@ int main(int argc, char *argv[]) {
 ```
 
 1. `buf` is `static`, so its 64 KiB stay off the stack. `read` never gets more than `size` bytes, so a small chunk size just uses the front of `buf`.
-2. `cur`, the length of the line being read, is declared before the loop. That is what lets a line start in one chunk and end in the next.
+2. `cur`, the length of the line being read, is declared before the loop. That's what lets a line start in one chunk and end in the next.
 3. The inner loop stops at `n`, not at `size`: a short chunk leaves old bytes behind it in `buf`.
 4. A `'\n'` closes the current line: compare it with the best so far, then start again at `0`.
-5. After the loop, `n == -1` means an error. Otherwise the input has ended, and a last line with no `'\n'` has not been compared yet, so the program does that now.
+5. After the loop, `n == -1` means an error. Otherwise the input has ended, and a last line with no `'\n'` hasn't been compared yet, so the program does that now.
 
 Compile it and try it. The third command writes its line in two pieces with a pause between them, so the pipe delivers two chunks. (In the Linux in this page, which is emulated, the `time ./longest 1` run takes about 20 seconds.)
 

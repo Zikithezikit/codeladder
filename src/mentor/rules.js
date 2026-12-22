@@ -21,22 +21,22 @@ export const RULES = {
     severity: 'warning',
     title: 'No _exit() after exec in the child',
     explanation: ({ name = 'execvp' } = {}) =>
-      `${q(name + '()')} only returns when it fails (for example the program does not exist). ` +
+      `${q(name + '()')} only returns when it fails (for example the program doesn't exist). ` +
       'After that, nothing in this child branch ends the process, so the child goes on running the parent\'s code: it returns into the caller, ' +
       'runs the rest of the test, and you end up with two copies of the program doing the parent\'s work.',
-    fix: 'Right after the exec call, end the child: `_exit(127);` (127 is what shells use for "command not found"). There is no need to check the return value: reaching that line means exec failed.',
+    fix: 'Right after the exec call, end the child: `_exit(127);` (127 is what shells use for "command not found"). There\'s no need to check the return value: reaching that line means exec failed.',
   },
   'unchecked-result': {
     severity: 'warning',
     title: 'System call result ignored',
     explanation: ({ name = 'open' } = {}) => {
       const what = {
-        read: '`read()` returns how many bytes it actually read: fewer than you asked for, 0 at end of file, or -1 on error. Ignoring it, you cannot know how much of the buffer holds data.',
+        read: '`read()` returns how many bytes it actually read: fewer than you asked for, 0 at end of file, or -1 on error. Ignoring it, you can\'t know how much of the buffer holds data.',
         recv: '`recv()` returns how many bytes arrived: possibly fewer than asked for, 0 when the peer closed, or -1 on error.',
         pread: '`pread()` returns how many bytes it actually read, 0 at end of file, or -1.',
         fork: '`fork()` returns twice: 0 in the child and the child\'s pid in the parent (or -1 on failure). Ignoring it, parent and child run exactly the same code from here on, and nobody can wait for the child.',
         pipe: '`pipe()` returns -1 when it fails (for example too many open files), leaving the descriptor array uninitialized; reading or writing those garbage numbers then fails in confusing ways.',
-        malloc: 'Allocation can fail and return NULL; without keeping the pointer you also cannot free the memory.',
+        malloc: 'Allocation can fail and return NULL; without keeping the pointer you also can\'t free the memory.',
         pthread_create: '`pthread_create()` returns 0 or an error number. If it fails, no thread runs, and joining the uninitialized `pthread_t` is undefined.',
         mmap: '`mmap()` returns the address of the new mapping, or `MAP_FAILED` (not NULL) when it fails. Ignoring it, a failed mapping goes unnoticed until the first access to the memory crashes.',
       }[name];
@@ -71,7 +71,7 @@ export const RULES = {
     severity: 'info',
     title: 'A single read() may return less than you expect',
     explanation: ({ name = 'read' } = {}) =>
-      `This ${q(name + '()')} is not in a loop. A read returns whatever is available, up to the count you pass: on a pipe or socket it can return part of a message ` +
+      `This ${q(name + '()')} isn't in a loop. A read returns whatever is available, up to the count you pass: on a pipe or socket it can return part of a message ` +
       'and the rest arrives in later reads; on a file larger than the buffer it returns only the beginning.',
     fix: 'If you need all the data (or a whole message), call it in a loop until it returns 0 (end of file) or you have enough bytes, handling -1 and `EINTR`.',
   },
@@ -105,7 +105,7 @@ export const RULES = {
     severity: 'info',
     title: 'Use sig_atomic_t for a flag set by a signal handler',
     explanation: ({ name = 'flag', handler = 'handler' } = {}) =>
-      `${q(name)} is \`volatile\`, which is good, but its type is not \`sig_atomic_t\`. Only \`volatile sig_atomic_t\` (or a lock-free atomic) is guaranteed to be written in one step when ${q(handler + '()')} interrupts the main code.`,
+      `${q(name)} is \`volatile\`, which is good, but its type isn't \`sig_atomic_t\`. Only \`volatile sig_atomic_t\` (or a lock-free atomic) is guaranteed to be written in one step when ${q(handler + '()')} interrupts the main code.`,
     fix: ({ name = 'flag' } = {}) => `Declare it as \`static volatile sig_atomic_t ${name};\`.`,
   },
   'open-creat-mode': {
@@ -120,7 +120,7 @@ export const RULES = {
     severity: 'warning',
     title: 'Buffer from read() used as a string without a terminating \'\\0\'',
     explanation: ({ name = 'buf', call = 'read', use = 'strlen' } = {}) =>
-      `${q(call + '()')} copies raw bytes into ${q(name)} and does not add a \`'\\0'\`. ${q(use + '()')} treats ${q(name)} as a C string and keeps going until it finds a zero byte, ` +
+      `${q(call + '()')} copies raw bytes into ${q(name)} and doesn't add a \`'\\0'\`. ${q(use + '()')} treats ${q(name)} as a C string and keeps going until it finds a zero byte, ` +
       'so it reads past the data (and possibly past the end of the array) into garbage.',
     fix: ({ name = 'buf', call = 'read' } = {}) =>
       `Leave room for the terminator and add it yourself: \`ssize_t n = ${call}(fd, ${name}, sizeof ${name} - 1); if (n >= 0) ${name}[n] = '\\0';\`.`,
@@ -130,7 +130,7 @@ export const RULES = {
     title: 'Terminating \'\\0\' can be written past the end of the buffer',
     explanation: ({ name = 'buf', count = 'n' } = {}) =>
       `${q(count)} can be as large as \`sizeof ${name}\`, because the read was allowed to fill the whole buffer. Then \`${name}[${count}]\` is one byte past the end of ${q(name)}, and the \`'\\0'\` overwrites whatever lives next to it in memory.`,
-    fix: ({ name = 'buf' } = {}) => `Read at most \`sizeof ${name} - 1\` bytes, so there is always room for the terminator.`,
+    fix: ({ name = 'buf' } = {}) => `Read at most \`sizeof ${name} - 1\` bytes, so there's always room for the terminator.`,
   },
   'sizeof-pointer': {
     severity: 'warning',
@@ -144,7 +144,7 @@ export const RULES = {
     severity: 'warning',
     title: 'fork() without waiting for the child',
     explanation: () =>
-      'This file creates child processes but never calls `wait()` or `waitpid()`. When a child exits, the kernel keeps its exit status until the parent collects it; until then it is a zombie. ' +
+      'This file creates child processes but never calls `wait()` or `waitpid()`. When a child exits, the kernel keeps its exit status until the parent collects it; until then it\'s a zombie. ' +
       'Without waiting you also never learn whether the child succeeded, and the parent may return before the child has done its work.',
     fix: 'Keep the pid `fork()` returns and call `waitpid(pid, &status, 0)` for every child, then inspect `status` with `WIFEXITED()`/`WEXITSTATUS()`.',
   },
@@ -163,7 +163,7 @@ export const RULES = {
       const what = (e) => `${q(`${name}[${e}]`)} (the ${e === '1' ? 'write' : 'read'} end)`;
       const closed = who === 'parent'
         ? `${end === 'both' ? `The child closes ${what('0')} and ${what('1')}` : `The child closes ${what(end)}`}, but the parent never does: ` +
-          'each process has its own copy of every descriptor, and closing it in the child does not close the parent\'s copy. '
+          'each process has its own copy of every descriptor, and closing it in the child doesn\'t close the parent\'s copy. '
         : (end === 'both'
           ? `Neither ${what('0')} nor ${what('1')} is ever closed in this function. `
           : `${what(end)} is never closed in this function. `);
@@ -172,13 +172,13 @@ export const RULES = {
           ? 'A reader only sees end of file when every write end is closed, in every process, so a reader in this program can wait forever (a timeout), and the descriptor leaks.'
           : 'The descriptor leaks, and a writer never gets `SIGPIPE`/`EPIPE` when the real reader stops, because this copy of the read end keeps the pipe open.');
     },
-    fix: 'In each process close the end it does not use right after `fork()`, and close the end it used when it is done with it.',
+    fix: 'In each process close the end it doesn\'t use right after `fork()`, and close the end it used when it\'s done with it.',
   },
   'raw-wait-status': {
     severity: 'warning',
     title: 'Wait status compared as if it were the exit code',
     explanation: ({ name = 'status', value = '1' } = {}) =>
-      `${q(name)} is filled by \`wait()\`/\`waitpid()\`. It is not the exit code: it packs the exit code, the signal that killed the child and other flags into one int (on Linux an exit code of ${value} is stored as ${Number.isFinite(Number(value)) ? Number(value) * 256 : `${value} << 8`}). ` +
+      `${q(name)} is filled by \`wait()\`/\`waitpid()\`. It isn't the exit code: it packs the exit code, the signal that killed the child and other flags into one int (on Linux an exit code of ${value} is stored as ${Number.isFinite(Number(value)) ? Number(value) * 256 : `${value} << 8`}). ` +
       `So \`${name} == ${value}\` is never true for a child that called \`exit(${value})\`.`,
     fix: ({ name = 'status', value = '1' } = {}) => `Decode it with the macros from \`<sys/wait.h>\`: \`if (WIFEXITED(${name}) && WEXITSTATUS(${name}) == ${value})\`.`,
   },
@@ -208,7 +208,7 @@ export const RULES = {
     severity: 'warning',
     title: 'Assignment (=) used as a condition',
     explanation: ({ name = 'fd', keyword = 'if' } = {}) =>
-      `The ${q(keyword)} condition contains \`=\`, which assigns, not \`==\`, which compares. \`${keyword} (${name} = ...)\` stores the value in ${q(name)} and then tests whether it is non-zero, ` +
+      `The ${q(keyword)} condition contains \`=\`, which assigns, not \`==\`, which compares. \`${keyword} (${name} = ...)\` stores the value in ${q(name)} and then tests whether it's non-zero, ` +
       'so `if (fd = -1)` is always true and destroys the descriptor.',
     fix: 'Use `==` to compare. If you do mean to assign and test, add parentheses and an explicit comparison: `if ((fd = open(path, O_RDONLY)) == -1)`.',
   },
@@ -247,7 +247,7 @@ export const RULES = {
     severity: 'warning',
     title: 'pthread functions do not return -1',
     explanation: ({ name = 'pthread_create' } = {}) =>
-      `${q(name + '()')} returns 0 on success and an error number (a positive value such as \`EAGAIN\`) on failure. It never returns -1 and it does not set \`errno\`, so this check never detects an error.`,
+      `${q(name + '()')} returns 0 on success and an error number (a positive value such as \`EAGAIN\`) on failure. It never returns -1 and it doesn't set \`errno\`, so this check never detects an error.`,
     fix: ({ name = 'pthread_create' } = {}) => `Check for non-zero: \`int err = ${name}(...); if (err != 0) { errno = err; return -1; }\`.`,
   },
   'port-byte-order': {
@@ -291,8 +291,8 @@ export const RULES = {
     severity: 'warning',
     title: 'Reading into a pointer that points nowhere',
     explanation: ({ name = 'buf', call = 'read' } = {}) =>
-      `${q(name)} is a pointer that was never given a value, so it holds a random address. ${q(call + '()')} will write to that address: \`EFAULT\` if you are lucky, silent memory corruption or a crash otherwise. ` +
-      'A pointer is not a buffer; it must point to memory you own.',
+      `${q(name)} is a pointer that was never given a value, so it holds a random address. ${q(call + '()')} will write to that address: \`EFAULT\` if you're lucky, silent memory corruption or a crash otherwise. ` +
+      'A pointer isn\'t a buffer; it must point to memory you own.',
     fix: ({ name = 'buf' } = {}) => `Use an array, \`char ${name}[4096];\`, or allocate: \`char *${name} = malloc(size);\` (and check it for NULL).`,
   },
   'sigaction-uninitialized': {
@@ -331,7 +331,7 @@ export const RULES = {
     explanation: ({ name = 'fd', call = 'open', close = 'close' } = {}) =>
       `${q(name)} comes from ${q(call + '()')} but this function never calls ${q(close + '()')} on it, never returns it and never hands it to anyone else. ` +
       'Every call of the function leaks one open descriptor, and a process can only have a limited number (often 1024) open at once; the test harness reports it as a leak.',
-    fix: ({ name = 'fd', close = 'close' } = {}) => `Call \`${close}(${name})\` when you are done, on the success path and on every error path after the open.`,
+    fix: ({ name = 'fd', close = 'close' } = {}) => `Call \`${close}(${name})\` when you're done, on the success path and on every error path after the open.`,
   },
   'exit-in-thread': {
     severity: 'warning',

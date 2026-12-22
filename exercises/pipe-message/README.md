@@ -6,13 +6,13 @@ Write `send_to_child`, which starts a child process and sends it a message throu
 
 - Why two processes need the kernel's help to share data
 - What a pipe is: a one-way byte buffer inside the kernel, with two descriptors
-- Sharing a pipe with a child through `fork`, and closing the ends you do not use
+- Sharing a pipe with a child through `fork`, and closing the ends you don't use
 - When the reader sees end of file, and what happens to a writer nobody reads
 - A demo where a child reports back to its parent
 
 ## Processes that need to talk
 
-After `fork`, the parent and the child each have their own copy of memory. If the child changes a variable, the parent never sees it, and an exit status from `0` to `255` is not much of a conversation.
+After `fork`, the parent and the child each have their own copy of memory. If the child changes a variable, the parent never sees it, and an exit status from `0` to `255` isn't much of a conversation.
 
 To move real data, both processes have to go through something the kernel keeps outside either of them:
 
@@ -20,7 +20,7 @@ To move real data, both processes have to go through something the kernel keeps 
 [process A] --write()--> {the kernel} --read()--> [process B]
 ```
 
-This unit covers three such channels. A **pipe** connects related processes, a **named pipe** (FIFO) has a name in the file system that unrelated processes can open, and a **shared mapping** is memory that two processes can both see. Pipes come first: they are the simplest, and you already use them every time you type `|` in the shell.
+This unit covers three such channels. A **pipe** connects related processes, a **named pipe** (FIFO) has a name in the file system that unrelated processes can open, and a **shared mapping** is memory that two processes can both see. Pipes come first: they're the simplest, and you already use them every time you type `|` in the shell.
 
 ## A pipe: a buffer with two ends
 
@@ -43,33 +43,33 @@ The buffer has a fixed size, 64 KiB by default on Linux. That size keeps the two
 - `read` on an empty pipe waits until some data arrives.
 - `write` on a full pipe waits until the reader takes some out.
 
-So a fast writer cannot run far ahead of a slow reader.
+So a fast writer can't run far ahead of a slow reader.
 
 ## Sharing a pipe with fork
 
-A pipe has no name, so another process cannot open it. To reach it, a process inherits its descriptors. That is why you call `pipe` first and `fork` second: the child gets copies of both descriptors, and both copies refer to the same pipe.
+A pipe has no name, so another process can't open it. To reach it, a process inherits its descriptors. That's why you call `pipe` first and `fork` second: the child gets copies of both descriptors, and both copies refer to the same pipe.
 
 ```flow
 [parent: both ends] --fork()--> [child: copies of both ends]
 ```
 
-Right after `fork`, four descriptors point at the pipe. Each process now picks a direction and closes the end it will not use. For a message from parent to child:
+Right after `fork`, four descriptors point at the pipe. Each process now picks a direction and closes the end it won't use. For a message from parent to child:
 
 ```flow
 [parent] --writes fds[1]--> {pipe} --reads fds[0]--> [child]
 ```
 
-The parent closes `fds[0]` and the child closes `fds[1]`. This is not just tidiness: a forgotten end can make a program hang forever.
+The parent closes `fds[0]` and the child closes `fds[1]`. This isn't just tidiness: a forgotten end can make a program hang forever.
 
 ## End of file, and writing to nobody
 
 `read` on a pipe returns `0`, end of file, only when the pipe is empty **and every write end is closed**, in every process. While one write end is open anywhere, someone might still write, so `read` waits.
 
-So the writer's `close` is how the reader learns that the message is complete. Data written before the `close` is not lost: the reader gets all of it, and only then sees `0`.
+So the writer's `close` is how the reader learns that the message is complete. Data written before the `close` isn't lost: the reader gets all of it, and only then sees `0`.
 
 This explains the most common pipe bug. If the reader forgets to close its own copy of the write end, it waits for data that only it could send, forever.
 
-The other direction has a rule too. A `write` to a pipe whose read ends are all closed cannot succeed, because nobody will read the data. The kernel sends the writer the signal `SIGPIPE`, which kills it by default. If the program ignores, blocks or catches `SIGPIPE`, the `write` fails with `EPIPE` instead.
+The other direction has a rule too. A `write` to a pipe whose read ends are all closed can't succeed, because nobody will read the data. The kernel sends the writer the signal `SIGPIPE`, which kills it by default. If the program ignores, blocks or catches `SIGPIPE`, the `write` fails with `EPIPE` instead.
 
 ## Demo: a child reports to its parent
 
@@ -169,7 +169,7 @@ The tests check that the message arrives intact (also an empty one, and one of 2
 
 ## Things to know
 
-- The 256 KiB message does not fit in the 64 KiB buffer, so `write` blocks until the child reads. That is fine, because the child reads while the parent writes. Write the message in a loop anyway: `write` may write fewer bytes than you asked for.
+- The 256 KiB message doesn't fit in the 64 KiB buffer, so `write` blocks until the child reads. That's fine, because the child reads while the parent writes. Write the message in a loop anyway: `write` may write fewer bytes than you asked for.
 - In the child, use `_exit`, not `exit` or `return`. `exit` flushes `stdio` buffers copied from the parent, and returning would run the rest of the parent's code in the child.
 - `WIFEXITED(status)` and `WEXITSTATUS(status)` decode a normal exit, `WIFSIGNALED(status)` and `WTERMSIG(status)` a death by signal.
 - The `EPIPE` test ignores `SIGPIPE`, so the failed `write` returns `-1` instead of killing your process.
@@ -177,7 +177,7 @@ The tests check that the message arrives intact (also an empty one, and one of 2
 
 ## Summary
 
-- Processes do not share memory after `fork`. To pass data, they go through a channel in the kernel, and a pipe is the simplest one.
+- Processes don't share memory after `fork`. To pass data, they go through a channel in the kernel, and a pipe is the simplest one.
 - `pipe(fds)` gives you a read end, `fds[0]`, and a write end, `fds[1]`. Bytes flow one way, in order, with no message boundaries.
 - A full pipe blocks the writer and an empty pipe blocks the reader, which keeps the two loosely in step.
 - Call `pipe` before `fork`, then have each process close the end it does not use.

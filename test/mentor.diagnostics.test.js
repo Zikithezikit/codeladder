@@ -240,9 +240,9 @@ describe('TinyCC output (real messages from the guest)', () => {
     const src = '#include <fcntl.h>\n#include <unistd.h>\n\nint make_pipe(int fds[2]) {\n    return pipe2(fds, O_CLOEXEC);\n}\n';
     const d = one(out, { sources: { 'p.c': src } });
     assert.match(d.hint.title, /_GNU_SOURCE/);
-    assert.doesNotMatch(d.hint.explanation, /does not include/);
+    assert.doesNotMatch(d.hint.explanation, /doesn't include/);
     assert.match(one(out, { sources: { 'p.c': '#include <unistd.h>\n#define _GNU_SOURCE\n' + src } }).hint.explanation, /only after/);
-    assert.match(one(out, { sources: { 'p.c': src.replace('#include <unistd.h>\n', '') } }).hint.explanation, /does not include/);
+    assert.match(one(out, { sources: { 'p.c': src.replace('#include <unistd.h>\n', '') } }).hint.explanation, /doesn't include/);
     assert.match(one(out).hint.fix, /#include <unistd\.h>/);
   });
 

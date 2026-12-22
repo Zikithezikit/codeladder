@@ -273,13 +273,13 @@ describe('explainDiagnostic', () => {
     const gnu = why('pipe2', { includes: ['fcntl.h', 'unistd.h'] });
     assert.match(gnu.title, /_GNU_SOURCE/);
     assert.match(gnu.explanation, /which this file includes/);
-    assert.doesNotMatch(gnu.explanation, /does not include/);
+    assert.doesNotMatch(gnu.explanation, /doesn't include/);
     assert.match(gnu.fix, /#define _GNU_SOURCE/);
     assert.match(why('memrchr', { includes: ['string.h'], gnuSource: 'late' }).explanation, /only after an `#include`/);
     // Defined early, still missing: no point in repeating the same advice.
     assert.doesNotMatch(why('memrchr', { includes: ['string.h'], gnuSource: 'early' }).title, /needs _GNU_SOURCE/);
     // Without the include, or without the source: the missing-include hint as before.
-    assert.match(why('pipe2', { includes: ['fcntl.h'] }).explanation, /does not include/);
+    assert.match(why('pipe2', { includes: ['fcntl.h'] }).explanation, /doesn't include/);
     assert.match(why('pipe2').fix, /#include <unistd\.h>/);
     assert.match(explainDiagnostic("'O_PATH' undeclared", { includes: ['fcntl.h'] }).fix, /_GNU_SOURCE/);
     assert.match(explainDiagnostic("'sighandler_t' undeclared", { includes: ['signal.h'] }).title, /_GNU_SOURCE/);

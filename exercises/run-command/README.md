@@ -12,7 +12,7 @@ Write `run_command`, the heart of every shell: `fork` a child, turn it into anot
 
 ## A new program in the same process
 
-After `fork` you have two processes, but both still run the same program. To run something else, the child calls `exec`. `exec` does not create a process. It throws away the program the current process is running, loads a new one from a file, and starts it from its `main`.
+After `fork` you have two processes, but both still run the same program. To run something else, the child calls `exec`. `exec` doesn't create a process. It throws away the program the current process is running, loads a new one from a file, and starts it from its `main`.
 
 ```flow
 [pid 4021: your program] --execvp()--> [pid 4021: ls]
@@ -20,7 +20,7 @@ After `fork` you have two processes, but both still run the same program. To run
 
 Some things are replaced and some stay:
 
-- Replaced: the code, the global data, the heap and the stack. Every variable is gone, and so is every stdio buffer that was not flushed yet.
+- Replaced: the code, the global data, the heap and the stack. Every variable is gone, and so is every stdio buffer that wasn't flushed yet.
 - Kept: the process ID and the parent, the open file descriptors (except those marked close-on-exec), the current directory, and the environment unless you pass a new one.
 
 This is why a shell forks first. If the shell called `exec` itself, it would turn into `ls`, and when `ls` ended there would be no shell left to print the next prompt.
@@ -53,7 +53,7 @@ No shell is involved. Each string reaches the program exactly as it is, spaces i
 
 ## When exec comes back
 
-A successful `exec` never returns: the code that called it no longer exists. So any line after `execvp` runs only when it failed, and you do not need to check its return value. The usual reasons are `ENOENT` (no such file, or not found in any `$PATH` directory) and `EACCES` (the file exists but you may not execute it).
+A successful `exec` never returns: the code that called it no longer exists. So any line after `execvp` runs only when it failed, and you don't need to check its return value. The usual reasons are `ENOENT` (no such file, or not found in any `$PATH` directory) and `EACCES` (the file exists but you may not execute it).
 
 ```flow
 [child] --execvp() works--> [the new program runs]
@@ -100,9 +100,9 @@ int main(int argc, char *argv[]) {
 1. `chdir` changes this process's current directory. The directory survives `exec`, so the command starts inside `DIR`.
 2. The program prints its PID before the `exec`. The `fflush` matters: when standard output is a pipe or a file, the line is still in the stdio buffer, and `exec` throws that buffer away with the rest of the program's memory.
 3. The array that `main` got ends with a `NULL` pointer, so from `argv[2]` on it is already a complete vector: the command name, its arguments, then `NULL`. `argv + 2` points there, and the command name also becomes the new program's `argv[0]`.
-4. After `execvp` there is only the failure path. `perror` names the reason, and the program ends with `127` like a shell would. Returning from `main` is fine here: this program never calls `fork`, so no other process holds a copy of its buffers or runs its code. In a forked child you would call `_exit(127)`.
+4. After `execvp` there's only the failure path. `perror` names the reason, and the program ends with `127` like a shell would. Returning from `main` is fine here: this program never calls `fork`, so no other process holds a copy of its buffers or runs its code. In a forked child you'd call `_exit(127)`.
 
-Compile it and try it. The last two runs fail: `/etc/hostname` exists but is not executable, and `/etc/passwd` is not a directory:
+Compile it and try it. The last two runs fail: `/etc/hostname` exists but isn't executable, and `/etc/passwd` isn't a directory:
 
 ```console
 $ gcc -Wall -Wextra -o indir indir.c
@@ -149,7 +149,7 @@ pid: the child that `fork` returned
 Two details turn this into a reliable function:
 
 - A blocked `waitpid` can fail with `EINTR`. That happens when a signal arrives and its handler was installed without `SA_RESTART`. Nothing is wrong with the child, which is still running: call `waitpid` again. Any other error is real.
-- The shell reports how the command ended as one number, `$?`. If the child exited, that is its exit code, `WEXITSTATUS(status)`. If a signal killed it, the shell uses `128` plus the signal number, `128 + WTERMSIG(status)`: that is why `$?` is `137` after `kill -9`. You decoded these statuses in [Decode a Wait Status](#/ex/decode-status).
+- The shell reports how the command ended as one number, `$?`. If the child exited, that's its exit code, `WEXITSTATUS(status)`. If a signal killed it, the shell uses `128` plus the signal number, `128 + WTERMSIG(status)`: that's why `$?` is `137` after `kill -9`. You decoded these statuses in [Decode a Wait Status](#/ex/decode-status).
 
 ## Your turn
 
@@ -170,7 +170,7 @@ The tests run `true`, `false` and `sh -c "exit 42"`, a program given by path, an
 
 - The tests check that a failed `exec` ends the child with `_exit`: they leave text in a parent's stdio buffer and check it is written only once, and they notice a child that returns from `run_command`.
 - The arguments go to the program unchanged: in the tests, `"hello world"` must arrive as one argument, not two.
-- Real shells go one step further: they exit with `126` when the program exists but cannot be executed (`errno` is `EACCES`). Here every failed `exec` gives `127`.
+- Real shells go one step further: they exit with `126` when the program exists but can't be executed (`errno` is `EACCES`). Here every failed `exec` gives `127`.
 
 ## Summary
 

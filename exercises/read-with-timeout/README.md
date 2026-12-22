@@ -8,11 +8,11 @@ Write `read_with_timeout`: a `read` that gives up when no data arrives in time. 
 - Waiting for a descriptor with `poll`
 - What "readable" means: data, end of file, or a bad descriptor
 - Measuring time with `CLOCK_MONOTONIC`
-- Signals that cut the wait short, and how to wait only for the time that is left
+- Signals that cut the wait short, and how to wait only for the time that's left
 
 ## Reads that wait forever
 
-A `read` from a pipe, a terminal or a socket blocks until data arrives. If the other side never writes and never closes, the call never returns. There is no timeout argument to `read`.
+A `read` from a pipe, a terminal or a socket blocks until data arrives. If the other side never writes and never closes, the call never returns. There's no timeout argument to `read`.
 
 The classic workaround uses a signal. You install a handler for `SIGALRM` **without** `SA_RESTART`, call `alarm(seconds)`, and then `read`. If the time runs out first, the kernel sends `SIGALRM`, the handler runs, and `read` fails with `EINTR` instead of going back to sleep:
 
@@ -20,11 +20,11 @@ The classic workaround uses a signal. You install a handler for `SIGALRM` **with
 [alarm(5)] --> [read() sleeps] --SIGALRM--> [handler runs] --> {read fails: EINTR}
 ```
 
-It works, but it has two problems. A process has only one alarm, so a library function that borrows it breaks any other code using it. And there is a race: if the signal arrives just before `read` starts, the handler runs too early, and `read` then sleeps with no alarm left to wake it. There is a better tool.
+It works, but it has two problems. A process has only one alarm, so a library function that borrows it breaks any other code using it. And there's a race: if the signal arrives just before `read` starts, the handler runs too early, and `read` then sleeps with no alarm left to wake it. There's a better tool.
 
 ## Waiting with `poll`
 
-`poll` asks the kernel a different question: not "give me data", but "tell me when this descriptor has something for me, and do not wait longer than this".
+`poll` asks the kernel a different question: not "give me data", but "tell me when this descriptor has something for me, and don't wait longer than this".
 
 ```call
 ready = poll(&p, 1, timeout_ms)
@@ -48,17 +48,17 @@ struct pollfd p = { .fd = fd, .events = POLLIN };
 [your program] --read() returns at once--> [buf]
 ```
 
-A `timeout_ms` of `0` does not sleep at all: it just reports what is true right now. A negative timeout means no limit, and `poll` then waits like a plain `read` would.
+A `timeout_ms` of `0` doesn't sleep at all: it just reports what's true right now. A negative timeout means no limit, and `poll` then waits like a plain `read` would.
 
 ## What "readable" means
 
-"Readable" means a `read` would not block. That covers more than data:
+"Readable" means a `read` wouldn't block. That covers more than data:
 
-- **Data is waiting.** `revents` has `POLLIN`. `read` returns what is there, perhaps fewer bytes than you asked for.
+- **Data is waiting.** `revents` has `POLLIN`. `read` returns what's there, perhaps fewer bytes than you asked for.
 - **End of file.** The writer closed its end of the pipe: `revents` has `POLLHUP`, and maybe `POLLIN` too if the writer left data behind. `read` returns that data first, then `0`.
-- **A descriptor that is not open.** `poll` does not fail with `EBADF` for it. It returns `1` and sets `POLLNVAL`. `read` then fails with `EBADF`. (A negative `fd` is different: `poll` skips that entry and just waits.)
+- **A descriptor that isn't open.** `poll` doesn't fail with `EBADF` for it. It returns `1` and sets `POLLNVAL`. `read` then fails with `EBADF`. (A negative `fd` is different: `poll` skips that entry and just waits.)
 
-So you do not have to decode `revents` here. Whenever `poll` says the descriptor is ready, calling `read` gives the right answer: data, `0`, or `-1` with the right `errno`.
+So you don't have to decode `revents` here. Whenever `poll` says the descriptor is ready, calling `read` gives the right answer: data, `0`, or `-1` with the right `errno`.
 
 ## Measuring time
 
@@ -71,7 +71,7 @@ CLOCK_MONOTONIC: time since an arbitrary start; never jumps
 &ts: filled with `tv_sec` and `tv_nsec`
 ```
 
-The time of day (`CLOCK_REALTIME`, `gettimeofday`) can jump forward or back when the clock is adjusted, and a timeout measured with it would end far too early or far too late. The monotonic clock's start point means nothing, so only differences between two readings matter. In milliseconds, a reading is `tv_sec * 1000 + tv_nsec / 1000000`; use `long long` so it cannot overflow.
+The time of day (`CLOCK_REALTIME`, `gettimeofday`) can jump forward or back when the clock is adjusted, and a timeout measured with it would end far too early or far too late. The monotonic clock's start point means nothing, so only differences between two readings matter. In milliseconds, a reading is `tv_sec * 1000 + tv_nsec / 1000000`; use `long long` so it can't overflow.
 
 ## Demo: noticing when input goes quiet
 
@@ -126,8 +126,8 @@ int main(void) {
 1. `now` reads the monotonic clock and turns it into seconds. `main` takes one reading at the start and one at the end, and prints the difference.
 2. The `pollfd` is set up fresh on every pass. The designated initializer also sets `revents` to `0`.
 3. `poll` waits at most 1000 ms for descriptor `0`. A result of `0` means a quiet second: the program reports it and polls again.
-4. Any positive result means `read` will not block. It returns data, `0` at end of file (which ends the loop), or `-1`.
-5. This program installs no signal handlers, so `poll` cannot fail with `EINTR` here. Your function will not be so lucky.
+4. Any positive result means `read` won't block. It returns data, `0` at end of file (which ends the loop), or `-1`.
+5. This program installs no signal handlers, so `poll` can't fail with `EINTR` here. Your function won't be so lucky.
 
 Compile it and feed it input with a pause in the middle. Then try a directory and a closed standard input:
 
@@ -151,7 +151,7 @@ In the last two runs, `poll` reported the descriptor as ready (`POLLIN` for the 
 
 If a signal handler runs while `poll` sleeps, `poll` returns `-1` with `errno` set to `EINTR`. Unlike `read`, `poll` is never restarted after a handler, not even when the handler was installed with `SA_RESTART`. So a caller that just wants to wait has to call `poll` again.
 
-But not with the same timeout. Suppose the timeout is 200 ms and a signal arrives every 25 ms. Starting the full 200 ms over after each one means the timeout never ends. Instead, fix the **deadline** once, before the first `poll`, and after each `EINTR` wait only for what is left:
+But not with the same timeout. Suppose the timeout is 200 ms and a signal arrives every 25 ms. Starting the full 200 ms over after each one means the timeout never ends. Instead, fix the **deadline** once, before the first `poll`, and after each `EINTR` wait only for what's left:
 
 ```flow
 [deadline = now + timeout] --> [poll(left)] --EINTR--> [left = deadline - now]
@@ -178,13 +178,13 @@ The tests use pipes. They check data that is already there, data that arrives la
 ## Things to know
 
 - Read only once, with the `count` you were given. A test reads 5 bytes of an 11-byte message and then expects the other 6 from the next call.
-- `O_NONBLOCK` is not needed: `poll` already tells you `read` will not block. The tests check the descriptor's flags with `fcntl` afterwards.
+- `O_NONBLOCK` isn't needed: `poll` already tells you `read` won't block. The tests check the descriptor's flags with `fcntl` afterwards.
 - The tests' `SIGUSR1` handler is installed without `SA_RESTART`. If `read` itself is ever interrupted, calling it again is safe.
 - Do the deadline arithmetic in `long long` milliseconds. The time left is never more than the original `timeout_ms`, so it fits back into the `int` that `poll` takes.
 
 ## Summary
 
-- A blocking `read` has no timeout. The `alarm` plus `SIGALRM` trick adds one, but it is racy and uses the process's only alarm.
+- A blocking `read` has no timeout. The `alarm` plus `SIGALRM` trick adds one, but it's racy and uses the process's only alarm.
 - `poll` waits until a descriptor is ready or a timeout ends: it returns the number ready, `0` on timeout, or `-1` with `errno`.
 - "Readable" includes end of file and a bad descriptor. After `poll` says ready, `read` gives the right answer.
 - Measure timeouts with `CLOCK_MONOTONIC`, never the time of day.

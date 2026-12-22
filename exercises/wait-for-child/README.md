@@ -21,7 +21,7 @@ Only the low 8 bits of the number survive, so the parent sees a value from 0 to 
 
 ## Zombies
 
-The exit status is meant for the parent, which may be busy when the child ends, so the kernel cannot throw the child away yet. It frees the child's memory and closes its files, but keeps a tiny record: the process ID and how the process ended. A process in that state is a **zombie**. `ps` shows it with state `Z` and the word `<defunct>`.
+The exit status is meant for the parent, which may be busy when the child ends, so the kernel can't throw the child away yet. It frees the child's memory and closes its files, but keeps a tiny record: the process ID and how the process ended. A process in that state is a **zombie**. `ps` shows it with state `Z` and the word `<defunct>`.
 
 ```flow
 [parent] --fork()--> [child runs] --_exit(3)--> {zombie: pid + status}
@@ -40,15 +40,15 @@ status: where the kernel writes how the child ended
 0: no options: block until the child ends
 ```
 
-`waitpid` puts the parent to sleep until that child has ended. If the child is already a zombie, it returns at once. Either way, it hands over the status and removes the zombie. Pass `NULL` instead of `&status` when you do not care how the child ended.
+`waitpid` puts the parent to sleep until that child has ended. If the child is already a zombie, it returns at once. Either way, it hands over the status and removes the zombie. Pass `NULL` instead of `&status` when you don't care how the child ended.
 
-`wait(&status)` is the short form of `waitpid(-1, &status, 0)`: it takes *any* child that has ended. That is fine with one child. With several, it may collect a different child than the one you meant, and that child's status is then gone for whoever wanted it. To wait for one particular child, pass its pid.
+`wait(&status)` is the short form of `waitpid(-1, &status, 0)`: it takes *any* child that has ended. That's fine with one child. With several, it may collect a different child than the one you meant, and that child's status is then gone for whoever wanted it. To wait for one particular child, pass its pid.
 
-A pid can be collected only once. If `pid` is not your child at all, or you have already waited for it, `waitpid` fails with `ECHILD`. After the wait, the pid is no longer yours: the kernel may give the same number to a new process later.
+A pid can be collected only once. If `pid` isn't your child at all, or you've already waited for it, `waitpid` fails with `ECHILD`. After the wait, the pid is no longer yours: the kernel may give the same number to a new process later.
 
 ## Reading the status
 
-`status` is not the exit code. It is one `int` that packs several facts together, and you read it with macros from `<sys/wait.h>`:
+`status` isn't the exit code. It's one `int` that packs several facts together, and you read it with macros from `<sys/wait.h>`:
 
 ```flow
 [status] --WIFEXITED--> [WEXITSTATUS(status): 0-255]
@@ -70,7 +70,7 @@ status: filled in only when `r` is the pid
 WNOHANG: answer at once; never block
 ```
 
-A return value of `0` is not an error: the child exists and is still running, and `status` was not touched. When the child has ended, the call collects it just like a blocking wait. Calling it in a tight loop works, but burns CPU while nothing happens: use it to *check*, and a blocking wait to *wait*.
+A return value of `0` isn't an error: the child exists and is still running, and `status` wasn't touched. When the child has ended, the call collects it just like a blocking wait. Calling it in a tight loop works, but burns CPU while nothing happens: use it to *check*, and a blocking wait to *wait*.
 
 ## Demo: a parent that keeps busy while its child naps
 
@@ -151,7 +151,7 @@ A blocking `waitpid` can end early for a reason that has nothing to do with the 
 [waitpid blocks] --a signal handler runs--> [-1, errno EINTR] --call it again--> [waitpid blocks]
 ```
 
-`EINTR` does not mean the child has ended or that anything is wrong: the child is still there, waiting to be collected. Call `waitpid` again with the same arguments. Every other error is real and should be passed on.
+`EINTR` doesn't mean the child has ended or that anything is wrong: the child is still there, waiting to be collected. Call `waitpid` again with the same arguments. Every other error is real and should be passed on.
 
 ## Your turn
 
@@ -181,7 +181,7 @@ The tests try exit codes 0, 1, 42 and 255, children killed by `SIGKILL` and `SIG
 
 - In the "given child only" test, another child has already ended when you start waiting. `waitpid(-1, ...)` or `wait(...)` may collect that one instead and return its exit code.
 - The `EINTR` test fires a `SIGALRM` handler without `SA_RESTART` every 10 ms, so one `waitpid` call is almost sure to be interrupted.
-- When `waitpid` with `WNOHANG` returns `0`, `status` holds nothing: do not decode it.
+- When `waitpid` with `WNOHANG` returns `0`, `status` holds nothing: don't decode it.
 - Both functions turn a status into the same number, so one small helper that does it saves writing the rules twice.
 - The tests' harness reports any child you leave unreaped. After `poll_child` returns `1`, the tests check that the child is really gone: waiting for it again must fail with `ECHILD`.
 

@@ -63,7 +63,7 @@ If the mutex is free, `pthread_mutex_lock` takes it and returns at once. If anot
 
 Now B loads only after A has stored, and both deposits count.
 
-The mutex does not know what it protects. That is a rule you keep: every access to the shared data, reads included, happens with the lock held. One thread that skips the lock brings the race back for everybody.
+The mutex doesn't know what it protects. That's a rule you keep: every access to the shared data, reads included, happens with the lock held. One thread that skips the lock brings the race back for everybody.
 
 ## Demo: a shared counter
 
@@ -119,8 +119,8 @@ int main(int argc, char *argv[]) {
 
 1. `counter` and `lock` are globals, so every thread sees the same ones. The comment on `lock` records the rule: it protects `counter`.
 2. In `worker`, the critical section is the single line `counter++`. The lock is taken just before it and released just after, so other threads wait as briefly as possible.
-3. `main` initializes the mutex before it starts any thread. The result of `pthread_mutex_init` is an error number, so it goes to `strerror` directly, not through `errno` and `perror`. If a thread cannot start, `main` returns 1, which also ends the threads that did start.
-4. After `pthread_join` has returned for every worker, no other thread is running. `main` reads `counter` without the lock, and it is safe to destroy the mutex.
+3. `main` initializes the mutex before it starts any thread. The result of `pthread_mutex_init` is an error number, so it goes to `strerror` directly, not through `errno` and `perror`. If a thread can't start, `main` returns 1, which also ends the threads that did start.
+4. After `pthread_join` has returned for every worker, no other thread is running. `main` reads `counter` without the lock, and it's safe to destroy the mutex.
 5. The exit status says whether the count came out right, so the shell can check it.
 
 Compile it and run it with and without the lock:
@@ -139,11 +139,11 @@ $ ./tally nolock
 expected 4000000, got 1037209
 ```
 
-Without the lock, most of the increments were lost, and the number changes from run to run. On a machine with several CPUs the threads really run at the same moment, so the race shows up at once. On a single CPU the threads take turns, and you may get the right total by luck. The Linux in this page has a single CPU (`nproc` prints `1`), so there `./tally nolock` almost always prints the right total: run the demo on your own machine (see "Work locally") to see the updates disappear. That luck is not correctness.
+Without the lock, most of the increments were lost, and the number changes from run to run. On a machine with several CPUs the threads really run at the same moment, so the race shows up at once. On a single CPU the threads take turns, and you may get the right total by luck. The Linux in this page has a single CPU (`nproc` prints `1`), so there `./tally nolock` almost always prints the right total: run the demo on your own machine (see "Work locally") to see the updates disappear. That luck isn't correctness.
 
 ## One lock for the whole operation
 
-A counter is one variable. A bank transfer changes two: it takes money from one account and puts it in another. Between those two stores the bank holds the wrong total. Locking each store on its own is not enough, because another thread could look in the gap. Hold the lock across both changes, and make every reader take the same lock, so nobody ever sees the halfway state.
+A counter is one variable. A bank transfer changes two: it takes money from one account and puts it in another. Between those two stores the bank holds the wrong total. Locking each store on its own isn't enough, because another thread could look in the gap. Hold the lock across both changes, and make every reader take the same lock, so nobody ever sees the halfway state.
 
 Deciding is part of the operation too. Suppose a transfer first checks the balance and only then locks to move the money. Two threads can both pass the check:
 
@@ -190,15 +190,15 @@ The tests check each function alone, then hold the lock themselves to check that
 
 - `bank_init` needs no lock: no other thread can see the bank yet. Reading `naccounts` for the argument checks needs none either, because it never changes after `bank_init`.
 - The tests check that the mutex is free after every call, on the success, the "not enough money" and the `EINVAL` paths. A test that hangs usually means some path returned with the mutex still locked.
-- A normal mutex is not recursive: a thread that locks it twice waits for itself forever. Do not call `bank_total` from inside `bank_transfer` while you hold the lock.
-- With a mutex you initialized and use correctly, `pthread_mutex_lock` and `pthread_mutex_unlock` do not fail, so you need not check their results here.
+- A normal mutex isn't recursive: a thread that locks it twice waits for itself forever. Don't call `bank_total` from inside `bank_transfer` while you hold the lock.
+- With a mutex you initialized and use correctly, `pthread_mutex_lock` and `pthread_mutex_unlock` don't fail, so you don't have to check their results here.
 - The guest machine has a single CPU, so races show up rarely there. A missing lock is still a bug: the tests hold the lock themselves to check that your code waits for it.
 
 ## Summary
 
 - Threads share memory. `x += n` is a load, an add and a store, so two threads doing it at once can lose an update.
 - A `pthread_mutex_t` lets one thread at a time into a critical section: `pthread_mutex_lock` waits until the mutex is free, `pthread_mutex_unlock` lets the next thread in.
-- `pthread_mutex_*` functions return `0` or an error number; they do not report errors in `errno`.
+- `pthread_mutex_*` functions return `0` or an error number; they don't report errors in `errno`.
 - Hold one lock for the whole operation: every change that must look atomic, every read of the shared data, and the check together with the act.
 - Unlock on every path out, or the next thread waits forever.
 

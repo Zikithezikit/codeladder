@@ -12,14 +12,14 @@ Write `copy_file`, a small version of `cp`, using only the low-level system call
 
 ## Descriptors from the shell
 
-As you saw in [Write a Message](#/ex/write-message), every program starts with three descriptors already open. Usually they are connected to the terminal:
+As you saw in [Write a Message](#/ex/write-message), every program starts with three descriptors already open. Usually they're connected to the terminal:
 
 ```flow
 [keyboard] --fd 0: standard input--> [your program] --fd 1: standard output--> [screen]
 [your program] --fd 2: standard error--> [screen]
 ```
 
-The shell can redirect them (`< file`, `> file`, `|`) before the program starts, and the program cannot tell the difference: it still reads fd 0 and writes fd 1. So a program that only reads fd 0 and writes fd 1 can copy one file to another without calling `open` at all: the shell does the opening, as the demo below shows.
+The shell can redirect them (`< file`, `> file`, `|`) before the program starts, and the program can't tell the difference: it still reads fd 0 and writes fd 1. So a program that only reads fd 0 and writes fd 1 can copy one file to another without calling `open` at all: the shell does the opening, as the demo below shows.
 
 ## Opening both files
 
@@ -33,9 +33,9 @@ flags: `O_WRONLY | O_CREAT | O_TRUNC`
 0644: permissions for a new file, minus the umask
 ```
 
-Exactly one of `O_RDONLY`, `O_WRONLY` and `O_RDWR` says how you will use the file; the other flags add behavior. `O_TRUNC` matters here: copy a short file over a long one without it, and the old file's tail stays after your data.
+Exactly one of `O_RDONLY`, `O_WRONLY` and `O_RDWR` says how you'll use the file; the other flags add behavior. `O_TRUNC` matters here: copy a short file over a long one without it, and the old file's tail stays after your data.
 
-Open the source first. If it is missing, you stop before you have created or emptied the destination for nothing.
+Open the source first. If it's missing, you stop before you've created or emptied the destination for nothing.
 
 ## The copy loop
 
@@ -43,7 +43,7 @@ Open the source first. If it is missing, you stop before you have created or emp
 [source file] --read()--> [buf] --write()--> [destination file]
 ```
 
-Read a Whole File kept everything in memory. A copy does not need to, and should not: the file may be bigger than memory, and each chunk can go out as soon as it comes in. So you move the data through one fixed buffer, a chunk at a time.
+Read a Whole File kept everything in memory. A copy doesn't need to, and shouldn't: the file may be bigger than memory, and each chunk can go out as soon as it comes in. So you move the data through one fixed buffer, a chunk at a time.
 
 ```call
 n = read(in, buf, sizeof buf)
@@ -69,7 +69,7 @@ Write a Message warned that `write` may write fewer bytes than you asked for. It
 
 ## Demo: an uppercase filter
 
-Here is a filter like `tr a-z A-Z`. It reads standard input and writes the same bytes, in upper case, to standard output. It needs no `open` at all, because its descriptors come from the shell.
+Here's a filter like `tr a-z A-Z`. It reads standard input and writes the same bytes, in upper case, to standard output. It needs no `open` at all, because its descriptors come from the shell.
 
 ```c upper.c
 /* upper.c: copy stdin to stdout in upper case. */
@@ -131,7 +131,7 @@ As in Read a Whole File, the shell could open the directory `/etc`; the error ca
 
 ## Cleaning up after an error
 
-A copy opens two files, so it can fail halfway: the source opened but the destination did not, or a `write` failed in the middle. Every path out of the function has to close exactly what is open at that point. As in Read a Whole File, save `errno` before the cleanup, because `close` may change it, and put it back afterwards. Here the destination failed to open, so only the source is closed:
+A copy opens two files, so it can fail halfway: the source opened but the destination didn't, or a `write` failed in the middle. Every path out of the function has to close exactly what is open at that point. As in Read a Whole File, save `errno` before the cleanup, because `close` may change it, and put it back afterwards. Here the destination failed to open, so only the source is closed:
 
 ```c
 int saved = errno;
