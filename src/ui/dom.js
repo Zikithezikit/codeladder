@@ -53,7 +53,6 @@ const ICONS = {
   upload: '<path d="M12 20V9M7 13.5l5-5 5 5M5 4.5h14" />',
   timeout: '<circle cx="12" cy="12" r="8" /><path d="M12 8v4.5l3 2" />',
   copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="2" /><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5" />',
-  terminal: '<rect x="3.5" y="5" width="17" height="14" rx="2" /><path d="M7.5 10l3 2.5-3 2.5M12.5 15.5h4" />',
   warning: '<path d="M12 4.5l8.5 15h-17z" /><path d="M12 10v4.5M12 17v.3" />',
 };
 

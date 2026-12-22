@@ -109,6 +109,34 @@ for (const theme of ['light', 'dark']) {
   });
 }
 
+// The terminal (src/ui/terminal-theme.js) is Linux's side: every ANSI color
+// a program may write in is read on its ground, except black, which
+// programs use as a ground themselves, so the text on it is read instead.
+const TERM_TEXT = ['red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white'].flatMap((name) => [
+  `--term-${name}`, `--term-bright-${name}`]).concat('--term-bright-black');
+
+for (const theme of ['light', 'dark']) {
+  test(`${theme} theme: the terminal's colors have 4.5:1 on petrol`, () => {
+    const tokens = scope(theme, 'kernel');
+    const failures = [];
+    for (const fg of TERM_TEXT) {
+      const ratio = contrast(color(tokens, fg), color(tokens, '--ground'));
+      if (ratio < 4.5) failures.push(`${fg}: ${ratio.toFixed(2)}`);
+    }
+    for (const bg of ['--term-black', '--term-selection']) {
+      const ratio = contrast(color(tokens, '--ink'), color(tokens, bg));
+      if (ratio < 4.5) failures.push(`--ink on ${bg}: ${ratio.toFixed(2)}`);
+    }
+    assert.deepEqual(failures, []);
+  });
+
+  test(`${theme} theme: the terminal's cursor stands out from petrol`, () => {
+    const tokens = scope(theme, 'kernel');
+    assert.ok(contrast(color(tokens, '--line'), color(tokens, '--ground')) >= 3);
+    assert.ok(contrast(color(tokens, '--on-line'), color(tokens, '--line')) >= 4.5);
+  });
+}
+
 test('the kernel scope paints petrol: its grounds are the kernel tokens', () => {
   for (const theme of ['light', 'dark']) {
     const tokens = scope(theme, 'kernel');

@@ -1,61 +1,73 @@
-/* The terminal panel (src/ui/shell.js). It is Linux's side itself: the
-   page gives it its place and size (src/styles/exercise.css), and the
-   screen takes the height the header and notes leave. */
+/* The terminal panel (src/ui/shell.js). It is Linux's side itself, with no
+   frame: the page gives it its place, size and padding
+   (src/styles/exercise.css), the header and notes take what they need and
+   the screen the rest. xterm.js paints the screen in the side's tokens
+   (src/ui/terminal-theme.js), so the screen and the column are one. */
 .shell {
   display: flex;
   flex-direction: column;
+  background: var(--ground);
+  color: var(--ink);
 }
 
 .shell-header {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4rem 0.8rem;
+  align-items: baseline;
+  gap: 0.25rem 1rem;
+  margin-block-end: 0.75rem;
 }
 
+/* As the results' title beside it. */
 .shell-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text);
   font-weight: 600;
 }
 
 .shell-status {
   color: var(--muted);
-  font-size: 0.9rem;
+  font-size: var(--text-small);
 }
 
 .shell-restart {
+  align-self: center;
   margin-inline-start: auto;
+  margin-block: -0.5rem;
 }
 
 .shell-note {
-  margin-block: 0.4rem;
+  margin-block: 0 0.75rem;
 }
 
+/* A few rows at least; the fit addon gives the terminal whole rows and
+   columns, and what is left is the same petrol. */
 .shell-screen {
   flex: 1;
-  min-block-size: 8rem;
-  margin-block-start: 0.75rem;
-  background: #0f1115;
-  border-radius: 4px;
+  min-block-size: 4.5rem;
   overflow: hidden;
 }
 
-/* The fit addon subtracts the terminal element's padding, not its parent's. */
 .shell-screen .xterm {
   block-size: 100%;
-  padding: 0.4rem;
 }
 
-.shell-keys {
-  margin-block: 0.4rem 0;
+/* Under the last whole row: xterm.js's stylesheet makes it black, with a
+   native scroll bar that peeks out below its own. */
+.shell-screen .xterm .xterm-viewport {
+  background-color: var(--ground);
+  scrollbar-width: none;
+}
+
+.shell-keys,
+.shell-pause {
+  margin-block: 0.5rem 0;
+  font-size: var(--text-small);
 }
 
 .shell-pause {
-  margin-block: 0.4rem 0;
   color: var(--muted);
-  font-size: var(--text-small);
 }
 
 .shell-dialog h2 {

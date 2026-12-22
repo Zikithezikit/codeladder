@@ -27,17 +27,22 @@ import {
   beforeUnloadNeeded,
   commandKeys,
   createFocusEscape,
-  dimLines,
   formatPauseNote,
   isTerminalReply,
+  lastWithin,
+  noteLines,
   shellStatusText,
   showsShellOutput,
 } from './shell-text.js';
+import {
+  FONT_WAIT_MS, TERMINAL_FONT_SIZE, TERMINAL_LINE_HEIGHT, fontStack, settleWithin, terminalTheme,
+} from './terminal-theme.js';
 
 export { beforeUnloadNeeded, formatPauseNote };
 
 const READY = new Set(['ready', 'busy']);
-const MONO = 'ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace';
+// The guest hears of a new size at most this often while the boundary is dragged.
+const RESIZE_EVERY_MS = 100;
 
 let nextId = 1;
 
@@ -71,9 +76,10 @@ export function createShellPanel(vmCtrl, { dir, onUsed = () => {}, prepare = asy
     h('h2', { id: `shell-restart-${id}` }, RESTART_TITLE),
     h('p', { id: `shell-restart-desc-${id}` }, RESTART_CONFIRM),
     h('div', { class: 'shell-dialog-buttons' }, cancelButton, confirmButton));
-  const el = h('section', { class: 'shell', 'aria-label': 'Linux terminal' },
+  // The terminal is Linux's side wherever it stands.
+  const el = h('section', { class: 'shell kernel', 'aria-label': 'Linux terminal' },
     h('header', { class: 'shell-header' },
-      h('span', { class: 'shell-title' }, icon('terminal'), 'Terminal'),
+      h('h2', { class: 'shell-title' }, 'Terminal'),
       status,
       restartButton),
     h('p', { class: 'shell-note muted small' }, HEADER_NOTE),
@@ -83,11 +89,14 @@ export function createShellPanel(vmCtrl, { dir, onUsed = () => {}, prepare = asy
     dialog);
 
   // ---- terminal ----
+  const fonts = fontStack(getComputedStyle(document.documentElement).getPropertyValue('--font-mono'));
   const term = new Terminal({
-    fontFamily: MONO,
-    fontSize: 13,
+    fontFamily: fonts.fallback,
+    fontSize: TERMINAL_FONT_SIZE,
+    lineHeight: TERMINAL_LINE_HEIGHT,
     scrollback: 5000,
-    theme: { background: '#0f1115', foreground: '#d7dae0', cursor: '#d7dae0' },
+    // Programs may write in any color, black on petrol included.
+    minimumContrastRatio: 4.5,
   });
   const fit = new FitAddon();
   term.loadAddon(fit);
@@ -95,10 +104,37 @@ export function createShellPanel(vmCtrl, { dir, onUsed = () => {}, prepare = asy
   // Esc reaches the shell only while a program (vi, less) runs.
   term.attachCustomKeyEventHandler(createFocusEscape(() => !isIdle()));
 
+  // The colors are Linux's side's tokens, read where the panel is.
+  const applyTheme = () => {
+    if (!el.isConnected) return;
+    const style = getComputedStyle(el);
+    term.options.theme = terminalTheme((token) => style.getPropertyValue(token));
+  };
+  const darkTheme = window.matchMedia('(prefers-color-scheme: dark)');
+  darkTheme.addEventListener('change', applyTheme);
+
+  // xterm.js measures its font when it opens: it waits a moment for the
+  // webfont (preloaded, so usually there), else opens with the fallback
+  // and measures again when the webfont comes.
+  let fontSettled = false;
+  const fontLoading = document.fonts?.load(`${TERMINAL_FONT_SIZE}px ${fonts.first}`);
+  const fontReady = settleWithin(fontLoading, FONT_WAIT_MS).then((loaded) => {
+    fontSettled = true;
+    if (disposed) return;
+    if (loaded) term.options.fontFamily = fonts.all;
+    fitToScreen();
+  });
+  fontLoading?.then(() => {
+    if (disposed || !fontSettled || term.options.fontFamily === fonts.all) return;
+    term.options.fontFamily = fonts.all;
+    fitToScreen();
+  }, () => {});
+
   /** xterm.js measures its font when opened, so it opens once it is on the page. */
   const fitToScreen = () => {
-    if (disposed || !screen.isConnected || !screen.clientWidth || !screen.clientHeight) return;
+    if (disposed || !fontSettled || !screen.isConnected || !screen.clientWidth || !screen.clientHeight) return;
     if (!term.element) {
+      applyTheme();
       term.open(screen);
       term.textarea?.setAttribute('aria-describedby', keysNote.id);
     }
@@ -121,9 +157,11 @@ export function createShellPanel(vmCtrl, { dir, onUsed = () => {}, prepare = asy
     if (!isTerminalReply(data)) markUsed();
     vm()?.shellInput(data);
   });
-  term.onResize(({ cols, rows }) => {
-    if (shellRuns()) vm()?.resizeShell(cols, rows);
-  });
+  // A drag of the boundary resizes the terminal every frame.
+  const sendSize = lastWithin(() => {
+    if (!disposed && shellRuns()) vm()?.resizeShell(term.cols, term.rows);
+  }, RESIZE_EVERY_MS);
+  term.onResize(sendSize);
 
   // ---- once the terminal was used, leaving the tab asks first (the VM
   // controller keeps that for the tab: the files outlive this page) ----
@@ -166,19 +204,19 @@ export function createShellPanel(vmCtrl, { dir, onUsed = () => {}, prepare = asy
       // Each :w in vi may bring the same note: show it once.
       if (!deferredNotes.includes(text)) deferredNotes.push(text);
     } else {
-      aboveThePrompt(dimLines(text));
+      aboveThePrompt(noteLines(text));
     }
   }
 
   function printTranscript(text) {
     if (!isIdle()) return false;
-    aboveThePrompt(dimLines(text));
+    aboveThePrompt(noteLines(text));
     return true;
   }
 
   const flushDeferred = () => {
     if (!deferredNotes.length || (shell === 'open' && fg.busy)) return;
-    aboveThePrompt(dimLines(deferredNotes.splice(0).join('\n')));
+    aboveThePrompt(noteLines(deferredNotes.splice(0).join('\n')));
   };
 
   function isIdle() {
@@ -194,7 +232,7 @@ export function createShellPanel(vmCtrl, { dir, onUsed = () => {}, prepare = asy
   const ended = (line = SHELL_ENDED) => {
     shell = 'ended';
     setForeground(null);
-    writeLines(dimLines(line));
+    writeLines(noteLines(line));
   };
 
   /** Resolves when Linux is ready; rejects if it stops or cannot run. */
@@ -232,6 +270,8 @@ export function createShellPanel(vmCtrl, { dir, onUsed = () => {}, prepare = asy
         if (disposed) return;
         if (machine.generation === generation && READY.has(vmCtrl.state().status)) break;
       }
+      await fontReady;
+      if (disposed) return;
       fitToScreen();
       // Before TOPEN goes out (openShell sends it): the new shell's first
       // prompt may come in the same chunk as CLTOPEN.
@@ -359,6 +399,8 @@ export function createShellPanel(vmCtrl, { dir, onUsed = () => {}, prepare = asy
       for (const cancel of [...waiters]) cancel();
       for (const off of unsubscribers) off();
       resizeObserver.disconnect();
+      sendSize.cancel();
+      darkTheme.removeEventListener('change', applyTheme);
       if (dialog.open) dialog.close('');
       term.dispose();
     },

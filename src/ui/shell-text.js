@@ -20,7 +20,7 @@ export const SHELL_ENDED = '[shell ended: press Enter for a new one]';
 export const SHELL_NO_ANSWER = '[the shell did not start: press Enter to try again]';
 
 /** Under the terminal: the way out for keyboard users (see createFocusEscape). */
-export const KEYS_NOTE = 'In the terminal, Tab completes. To move focus out of the terminal, press Esc and then Tab.';
+export const KEYS_NOTE = 'Tab completes. To move focus out of the terminal, press Esc and then Tab.';
 
 /** The dim line shown while clmux pauses the learner's programs for a test run. */
 export function formatPauseNote(paused) {
@@ -95,13 +95,40 @@ export function isTerminalReply(data) {
   return REPLY_RE.test(data);
 }
 
-/** Text as dim terminal lines, each ending in CR LF. */
-export function dimLines(text) {
+/**
+ * The page's notes as terminal lines, each ending in CR LF, in bright black:
+ * the theme makes it the muted text color of Linux's side
+ * (src/ui/terminal-theme.js). Not SGR 2 (dim), which halves the contrast.
+ */
+export function noteLines(text) {
   return String(text)
     .replace(/\r?\n$/, '')
     .split(/\r?\n/)
-    .map((line) => `\x1b[2m${line}\x1b[22m\r\n`)
+    .map((line) => `\x1b[90m${line}\x1b[39m\r\n`)
     .join('');
+}
+
+/**
+ * fn(...args) at most once every `ms`, always with the last arguments, and
+ * never sooner than `ms` after the first call: a drag of the boundary
+ * resizes the terminal every frame, and the guest needs only some of the
+ * sizes and the last. Returns the throttled function, with cancel().
+ */
+export function lastWithin(fn, ms, timers = globalThis) {
+  let timer = null;
+  let args = [];
+  const throttled = (...latest) => {
+    args = latest;
+    timer ??= timers.setTimeout(() => {
+      timer = null;
+      fn(...args);
+    }, ms);
+  };
+  throttled.cancel = () => {
+    if (timer !== null) timers.clearTimeout(timer);
+    timer = null;
+  };
+  return throttled;
 }
 
 const MODIFIERS = new Set(['Shift', 'Control', 'Alt', 'Meta']);

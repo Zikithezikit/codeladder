@@ -514,7 +514,7 @@ body[data-route="exercise"] .site-header {
 
 .ex-shell-slot .shell {
   block-size: min(28rem, 75vh);
-  padding: 1.75rem var(--gutter) 1rem;
+  padding: 1.75rem var(--to-boundary) 1rem;
   border-block-start: 1px solid var(--rule);
 }
 
@@ -587,6 +587,7 @@ body[data-route="exercise"] .site-header {
 
   .ex-shell-slot .shell {
     block-size: 100%;
+    padding-block-end: 0.75rem;
     padding-inline: var(--to-boundary) var(--gutter);
     border-block-start: 0;
   }

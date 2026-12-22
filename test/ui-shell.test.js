@@ -9,9 +9,10 @@ import {
   beforeUnloadNeeded,
   commandKeys,
   createFocusEscape,
-  dimLines,
+  noteLines,
   formatPauseNote,
   isTerminalReply,
+  lastWithin,
   leaveQuestion,
   shellStatusText,
   showsShellOutput,
@@ -83,9 +84,9 @@ describe('terminal panel helpers', () => {
     assert.equal(showsShellOutput('open'), true);
   });
 
-  test('dim lines end in CR LF and reset the style', () => {
-    assert.equal(dimLines('a\nb'), '\x1b[2ma\x1b[22m\r\n\x1b[2mb\x1b[22m\r\n');
-    assert.equal(dimLines('one\r\n'), '\x1b[2mone\x1b[22m\r\n');
+  test('note lines are in the muted color (bright black, not dim: dim halves the contrast), end in CR LF and reset the color', () => {
+    assert.equal(noteLines('a\nb'), '\x1b[90ma\x1b[39m\r\n\x1b[90mb\x1b[39m\r\n');
+    assert.equal(noteLines('one\r\n'), '\x1b[90mone\x1b[39m\r\n');
   });
 
   describe('Esc and then Tab moves focus out of the terminal', () => {
@@ -139,6 +140,69 @@ describe('terminal panel helpers', () => {
       assert.match(KEYS_NOTE, /Esc/);
       assert.match(KEYS_NOTE, /Tab/);
       assert.match(KEYS_NOTE, /move focus out of the terminal/);
+    });
+  });
+
+  describe('a terminal size reaches the guest at most once in a while, and the last one always', () => {
+    const fakeTimers = () => {
+      let now = 0;
+      const timers = new Map();
+      let next = 1;
+      return {
+        setTimeout(fn, ms) {
+          timers.set(next, { fn, at: now + ms });
+          return next++;
+        },
+        clearTimeout(id) {
+          timers.delete(id);
+        },
+        advance(ms) {
+          now += ms;
+          for (const [id, t] of [...timers]) {
+            if (t.at <= now) {
+              timers.delete(id);
+              t.fn();
+            }
+          }
+        },
+      };
+    };
+
+    test('a burst of sizes sends the last one, once', () => {
+      const timers = fakeTimers();
+      const sent = [];
+      const send = lastWithin((cols, rows) => sent.push([cols, rows]), 100, timers);
+      send(80, 20);
+      send(80, 21);
+      send(80, 22);
+      assert.deepEqual(sent, []);
+      timers.advance(100);
+      assert.deepEqual(sent, [[80, 22]]);
+      timers.advance(500);
+      assert.deepEqual(sent, [[80, 22]]);
+    });
+
+    test('a long drag sends a size every interval, not every frame', () => {
+      const timers = fakeTimers();
+      const sent = [];
+      const send = lastWithin((rows) => sent.push(rows), 100, timers);
+      for (let rows = 10; rows < 40; rows++) {
+        send(rows);
+        timers.advance(16);
+      }
+      timers.advance(100);
+      assert.ok(sent.length <= 6, `${sent.length} sizes sent`);
+      assert.equal(sent.at(-1), 39);
+    });
+
+    test('cancel drops a size not yet sent', () => {
+      const timers = fakeTimers();
+      const sent = [];
+      const send = lastWithin((rows) => sent.push(rows), 100, timers);
+      send(5);
+      send.cancel();
+      timers.advance(200);
+      assert.deepEqual(sent, []);
     });
   });
 });

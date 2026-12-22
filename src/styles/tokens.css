@@ -107,6 +107,29 @@
   --tok-def: #eaf5f3;
   --tok-macro: #e0c2f5;
   --tok-property: #cfe6e3;
+
+  /* The terminal (src/ui/terminal-theme.js). Each color but black reads at
+     4.5:1 on petrol, so ls, gcc and vi stay legible; black is a ground,
+     for programs that draw on it. Bright black is the page's notes. */
+  --term-black: #031a1f;
+  --term-red: #ff9f97;
+  --term-green: #7fdcae;
+  --term-yellow: #f5cf5c;
+  --term-blue: #9cc1ff;
+  --term-magenta: #e2acf2;
+  --term-cyan: #7fd9e3;
+  --term-white: #cfe0de;
+  --term-bright-black: var(--kernel-muted);
+  --term-bright-red: #ffc0b9;
+  --term-bright-green: #aaf0cc;
+  --term-bright-yellow: #ffe28f;
+  --term-bright-blue: #c0d8ff;
+  --term-bright-magenta: #efcbfa;
+  --term-bright-cyan: #b0ecf2;
+  --term-bright-white: #ffffff;
+  --term-selection: #2d6b76;
+  --term-scrollbar: #a9cfcf40;
+  --term-scrollbar-hover: #a9cfcf80;
 }
 
 @media (prefers-color-scheme: dark) {
