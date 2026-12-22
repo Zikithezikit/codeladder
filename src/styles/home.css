@@ -197,8 +197,9 @@ body[data-route="home"] .site-footer::after {
 }
 
 /* Narrower than this the prompt alone fills a line: Linux's side stays
-   empty, and Linux is not downloaded (src/ui/home-shell.js). */
-@media (max-width: 47.99rem) {
+   empty, and Linux is not downloaded (src/ui/home-shell.js). Nor is a
+   terminal of use on paper. */
+@media print, (max-width: 47.99rem) {
   .home-hero .hero-linux > * {
     display: none;
   }
