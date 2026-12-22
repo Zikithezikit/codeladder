@@ -29,7 +29,7 @@
 //                                     Makefile (the download's, for the terminal's folder)
 //   dist/dl/<slug>.tar.gz             deterministic download for `make test`
 //   dist/THIRD_PARTY_LICENSES.txt     license texts of the npm packages in the bundles
-//   everything in public/ (_headers, favicon.svg, ...)
+//   everything in public/ (_headers, 404.html, the icons)
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';

@@ -33,7 +33,8 @@ export function renderAbout(root) {
       'and if Linux gets into a mess, "Restart Linux" gives you a fresh one. Just be careful with your solution: ',
       'the terminal and the editor share that file, so overwriting it in one overwrites it in the other.'),
     h('p', null, 'The first visit downloads the kernel and the files it touches, which is several megabytes. ',
-      "They're cached, so later visits start faster and work offline."),
+      "They're cached, so later visits start faster and work offline. ",
+      'Linux boots in this tab, which is why the ladder in the logo wears boots.'),
 
     h('h2', null, 'The C assistant'),
     h('p', null, 'The editor gets its completions and live errors from ', link('https://clangd.llvm.org/', 'clangd'),

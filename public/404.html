@@ -7,6 +7,7 @@
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#1b2426" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="/favicon.png" sizes="32x32" type="image/png">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <style>
     /* The site's tokens (src/styles/tokens.css), in the system font: this
@@ -16,6 +17,8 @@
       :root { --user: #1b2426; --ink: #eef3f2; --muted: #a9b8b8; --rule: #36464a; --link: #8fd0dc; }
     }
     body { margin: 0; background: var(--user); color: var(--ink); font: 18px/1.58 system-ui, sans-serif; }
+    svg { flex: none; fill: currentColor; }
+    .boots { fill: var(--line); }
     header { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 clamp(20px, 3.4vw, 48px); border-bottom: 1px solid var(--rule); font-weight: 800; }
     main { max-width: 32em; margin: 0 auto; padding: clamp(24px, 5vw, 64px) 20px; }
     h1 { margin: 0 0 0.4em; font-size: clamp(34px, 5vw, 48px); line-height: 1.08; letter-spacing: -0.015em; }
@@ -27,7 +30,7 @@
 </head>
 <body>
   <header>
-    <svg viewBox="0 0 26 26" width="26" height="26" aria-hidden="true"><path fill="#cfd9d8" d="M0 0h13v26H0z"/><path fill="#174d57" d="M13 0h13v26H13z"/><path fill="#ffc400" d="M11 0h4v26h-4zM5 11h16v4H5z"/></svg>
+    <svg viewBox="3 1 26 30" width="26" height="30" aria-hidden="true"><path d="M4 1H8V3H17V1H21V18H17V15H8V23H4zM8 5V8H17V5zM8 10V13H17V10z"/><path class="boots" d="M3 21H9V25H11C14 25 16 26.8 16 29.3V31H9V30H7V31H3zM16 16H22V20H24C27 20 29 21.8 29 24.3V26H22V25H20V26H16z"/></svg>
     CodeLadder
   </header>
   <main>

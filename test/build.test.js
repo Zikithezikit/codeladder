@@ -567,7 +567,7 @@ describe('full build', () => {
     const outDir = path.join(root, 'dist');
     const { buildId, linuxVersion, count } = await buildAll({ root, outDir, allowMissing: true, quiet: true });
     assert.equal(count, 1);
-    for (const f of ['index.html', 'app.js', 'styles.css', 'sw.js', '_headers', 'favicon.svg', 'harness/ladder.h',
+    for (const f of ['index.html', 'app.js', 'styles.css', 'sw.js', '_headers', '404.html', 'favicon.svg', 'favicon.png', 'apple-touch-icon.png', 'logo.svg', 'harness/ladder.h',
       'exercises/index.json', 'exercises/copy-file/README.html', 'dl/copy-file.tar.gz', 'THIRD_PARTY_LICENSES.txt']) {
       assert.ok(fs.existsSync(path.join(outDir, f)), f);
     }

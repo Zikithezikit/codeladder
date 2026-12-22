@@ -1,3 +1,5 @@
+<img src="public/logo.svg" width="120" height="120" alt="The CodeLadder logo: a ladder in yellow boots, taking a step up">
+
 # CodeLadder
 
 Thirty short lessons on the Linux system-call API in C: files, processes,
