@@ -34,7 +34,7 @@ export function renderAbout(root) {
       h('li', null, 'The editor\'s C assistant is ', link('https://clangd.llvm.org/', 'clangd'),
         ', the C language server, also compiled to WebAssembly and running in your browser. It reads the same ',
         'musl headers as the compiler in the Linux guest, so its completions and live errors match what the tests ',
-        'will see. It is about 15 MB, downloaded once and cached; you can turn it off below the editor.'),
+        'will see. It is about 15 MB, downloaded once and cached; you can turn it off above the editor.'),
       h('li', null, 'Your code and progress stay in this browser (', code('localStorage'), '). ',
         'You can export them to a file and import it on another computer.'),
       h('li', null, 'Every exercise can also be downloaded and run locally with ', code('make test'), ': ',
