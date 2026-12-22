@@ -34,6 +34,11 @@
   text-align: start;
 }
 
+/* A long call in the text breaks rather than run out of a narrow column. */
+.prose :not(pre) > code {
+  overflow-wrap: anywhere;
+}
+
 /* Function signatures in the instructions wrap rather than scroll. */
 .ex-body pre {
   max-inline-size: 100%;

@@ -269,11 +269,11 @@ body[data-route="exercise"] .site-header {
 }
 
 .ex-page[data-step="exercise"] .ex-intro {
-  padding-block: 1.5rem 0;
+  padding-block: 1.25rem 0;
 }
 
 .ex-page[data-step="exercise"] .ex-title {
-  margin-block-end: 0.5rem;
+  margin-block-end: 0.375rem;
   font-size: 1.75rem;
 }
 
@@ -281,19 +281,32 @@ body[data-route="exercise"] .site-header {
   font-size: var(--text);
 }
 
+/* The header names the lesson already; the task starts soon after. */
+.ex-page[data-step="exercise"] .ex-meta {
+  display: none;
+}
+
+.ex-page[data-step="exercise"] .ex-step {
+  padding-block-start: 0;
+}
+
 .ex-page[data-step="exercise"] .ex-body {
   font-size: var(--text);
 }
 
 .ex-page[data-step="exercise"] .ex-body h2 {
-  margin-block-start: 1.75rem;
+  margin-block: 1.75rem 0.5rem;
   font-size: 1.25rem;
 }
 
-/* Code on the task's ground stands on the page's own. */
+.ex-page[data-step="exercise"] .ex-body > h2:first-child {
+  margin-block-start: 0.75rem;
+}
+
+/* Code on the task's ground: a tint of it, so it reads as code. */
 .ex-page[data-step="exercise"] .ex-lesson pre:not(.kernel) {
   padding: 0.75rem 1rem;
-  background: var(--user);
+  background: var(--code-tint);
 }
 
 .ex-workspace {

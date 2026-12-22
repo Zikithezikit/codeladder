@@ -180,6 +180,8 @@
 :root,
 .kernel {
   --code-active-line: color-mix(in srgb, var(--link) 7%, transparent);
+  /* Code on the task column's grey; comments keep 4.5:1 on it. */
+  --code-tint: color-mix(in srgb, var(--link) 5%, transparent);
   --code-selection: color-mix(in srgb, var(--link) 26%, transparent);
   --diag-error-bg: color-mix(in srgb, var(--bad) 15%, transparent);
   --diag-warning-bg: color-mix(in srgb, var(--warn) 16%, transparent);
