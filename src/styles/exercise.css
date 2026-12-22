@@ -343,6 +343,9 @@ body[data-route="exercise"] .site-header {
 }
 
 .tab {
+  /* Holds its note when the note is hidden, so a note past the end of the
+     scrolling row does not widen the page. */
+  position: relative;
   display: inline-flex;
   flex: none;
   align-items: baseline;
