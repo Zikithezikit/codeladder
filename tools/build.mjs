@@ -152,18 +152,62 @@ function escapeHtml(text) {
   return String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 }
 
-/** Highlight C source into HTML spans with `tok-*` classes. */
+/**
+ * The parts of the prototypes in C source that a line may break between, as
+ * [from, to] offsets: the type and name up to "(", then each parameter with
+ * its comma. Only whole prototypes on one line count.
+ */
+export function signatureParts(code) {
+  const parts = [];
+  for (const line of code.matchAll(/^[A-Za-z_][\w ]*[ *]\w+\(.*\);$/gm)) {
+    let start = 0;
+    let depth = 0;
+    [...line[0]].forEach((c, i) => {
+      if (c === '(') depth++;
+      else if (c === ')') depth--;
+      if (!(depth === 1 && ((c === '(' && start === 0) || c === ','))) return;
+      parts.push([line.index + start, line.index + i + 1]);
+      start = i + 1;
+      while (line[0][start] === ' ') start++;
+    });
+    parts.push([line.index + start, line.index + line[0].length]);
+  }
+  return parts;
+}
+
+/**
+ * Highlight C source into HTML spans with `tok-*` classes, each part of a
+ * prototype in a `sig-part` span (src/styles/lesson.css).
+ */
 export function highlightC(code) {
+  const opens = new Map();
+  const closes = new Set();
+  for (const [from, to] of signatureParts(code)) {
+    opens.set(from, '<span class="sig-part">');
+    closes.add(to);
+  }
+  const edges = [...opens.keys(), ...closes].sort((a, b) => a - b);
   let html = '';
+  let pos = 0;
   highlightCode(
     code,
     cppParser.parse(code),
     classHighlighter,
     (text, classes) => {
-      html += classes ? `<span class="${classes}">${escapeHtml(text)}</span>` : escapeHtml(text);
+      // Text without a class may run from one part into the next.
+      const end = pos + text.length;
+      while (pos < end) {
+        const next = Math.min(end, edges.find((edge) => edge > pos) ?? end);
+        const piece = escapeHtml(text.slice(text.length - (end - pos), text.length - (end - next)));
+        html += opens.get(pos) ?? '';
+        html += classes ? `<span class="${classes}">${piece}</span>` : piece;
+        if (closes.has(next)) html += '</span>';
+        pos = next;
+      }
     },
     () => {
       html += '\n';
+      pos += 1;
     },
   );
   return html;

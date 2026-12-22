@@ -46,6 +46,13 @@
   overflow-wrap: anywhere;
 }
 
+/* A prototype's parts (tools/build.mjs): lines break between parameters,
+   and inside one only when it is wider than the column. */
+.sig-part {
+  display: inline-block;
+  max-inline-size: 100%;
+}
+
 /* ---- lesson diagrams (rendered at build time by tools/diagrams.mjs) ---- */
 
 /* A call, on Linux's side, with a line from each part to its label.
@@ -113,6 +120,11 @@
   font-size: var(--text-small);
   line-height: 1.45;
   color: var(--ink);
+}
+
+/* The label is the smallest text there is; code in it is no smaller. */
+.call-label code {
+  font-size: 1em;
 }
 
 /* In a column too narrow for the lined-up layout, each label is listed

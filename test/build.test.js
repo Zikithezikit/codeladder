@@ -21,9 +21,11 @@ import {
   extractDemos,
   extractTests,
   gzipDeterministic,
+  highlightC,
   makefileFor,
   perTestSeconds,
   renderMarkdown,
+  signatureParts,
   splitLesson,
   thirdPartyLicenses,
   writeExercises,
@@ -131,6 +133,34 @@ describe('markdown', () => {
     assert.match(html, /&lt;script&gt;/);
     assert.doesNotMatch(html, /javascript:/);
     assert.match(html, /<a href="https:\/\/example.com" rel="noopener noreferrer" target="_blank">y<\/a>/);
+  });
+});
+
+describe('prototypes', () => {
+  const parts = (code) => signatureParts(code).map(([from, to]) => code.slice(from, to));
+
+  test('break after the name and between parameters', () => {
+    assert.deepEqual(parts('int copy_file(const char *src, const char *dst);'),
+      ['int copy_file(', 'const char *src,', 'const char *dst);']);
+    assert.deepEqual(parts('struct counter *counter_create(void);'), ['struct counter *counter_create(', 'void);']);
+  });
+
+  test('a function pointer parameter stays whole', () => {
+    assert.deepEqual(parts('int redirect(const char *path, void (*callback)(void *arg, int n), void *arg);'),
+      ['int redirect(', 'const char *path,', 'void (*callback)(void *arg, int n),', 'void *arg);']);
+  });
+
+  test('other code has none', () => {
+    assert.deepEqual(parts('struct bank {\n    long balance[16]; /* accounts (0, 1) */\n};\nputs("a, b");\n    int x = f(a, b);\n'), []);
+  });
+
+  test('highlighting marks each part and changes no text', () => {
+    const code = '#define N 32\n\nint write_record(int fd, off_t index, const char *record);\nvoid done(void);\n';
+    const html = highlightC(code);
+    assert.equal(html.replace(/<[^>]+>/g, ''), code);
+    assert.equal(html.match(/<span class="sig-part">/g).length, 6);
+    assert.equal(html.match(/<span/g).length, html.match(/<\/span>/g).length);
+    assert.match(html, /<span class="sig-part"><span class="tok-typeName">int<\/span> [^<]*(<span[^>]*>)?write_record/);
   });
 });
 
