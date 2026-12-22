@@ -108,9 +108,10 @@ function progressTools(ctx) {
 }
 
 /**
- * Show in each row the calls that fit its Linux cell, whole, and "and
- * more" for the rest. The cells all have one width; the stylesheet says
- * how many lines (--calls-lines) and calls (--calls-max) a row may use.
+ * Show in each row its calls, whole, if they fit its Linux cell; else
+ * those that fit and "and more". The cells all have one width; the
+ * stylesheet says how many lines a row may use (--calls-lines) and how
+ * many calls go before "and more" at most (--calls-max).
  */
 function callsFitter(content) {
   let shown = '';

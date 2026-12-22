@@ -116,9 +116,17 @@ describe('calls that fit', () => {
     assert.deepEqual(fit(['lstat', 'opendir', 'readdir', 'closedir'], { width: 12, lines: 2 }), { count: 1, more: true });
   });
 
-  test('at most maxCalls calls, then "and more"', () => {
-    assert.deepEqual(fit(['open', 'read', 'close'], { width: 40, lines: 2, maxCalls: 2 }), { count: 2, more: true });
+  test('all the calls when they fit, however many', () => {
+    assert.deepEqual(fit(['open', 'read', 'close'], { width: 40, lines: 2, maxCalls: 2 }), { count: 3, more: false });
+    // line 1: 'fork  waitpid' (13), line 2: 'execvp' (6)
+    assert.deepEqual(fit(['fork', 'waitpid', 'execvp'], { width: 14, lines: 2, maxCalls: 2 }), { count: 3, more: false });
     assert.deepEqual(fit(['open', 'read'], { width: 40, lines: 2, maxCalls: 2 }), { count: 2, more: false });
+  });
+
+  test('when they do not fit, at most maxCalls calls, then "and more"', () => {
+    // all five need three lines of 15; three and "and more" would fit in two
+    assert.deepEqual(fit(['open', 'read', 'write', 'close', 'lseek'], { width: 15, lines: 2, maxCalls: 2 }), { count: 2, more: true });
+    assert.deepEqual(fit(['open', 'read', 'write', 'close', 'lseek'], { width: 15, lines: 2 }), { count: 3, more: true });
   });
 
   test('no calls', () => {

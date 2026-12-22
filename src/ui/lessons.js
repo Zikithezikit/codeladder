@@ -56,14 +56,14 @@ function fits(widths, { width, gap, lines }) {
 }
 
 /**
- * How many of a lesson's calls to show: as many as fit whole in `lines`
- * lines of `width`, at most `maxCalls`; when some are left out, "and more"
- * (`more` wide) must fit after them. Widths are in any one unit.
+ * How many of a lesson's calls to show: all of them if they fit whole in
+ * `lines` lines of `width`; else as many as fit, at most `maxCalls`, with
+ * "and more" (`more` wide) after them. Widths are in any one unit.
  * Returns {count, more}.
  */
 export function fitCalls(widths, { width, gap, more, lines = 1, maxCalls = Infinity }) {
   const layout = { width, gap, lines };
-  if (widths.length <= maxCalls && fits(widths, layout)) return { count: widths.length, more: false };
+  if (fits(widths, layout)) return { count: widths.length, more: false };
   for (let k = Math.min(widths.length - 1, maxCalls); k >= 0; k--) {
     if (fits([...widths.slice(0, k), more], layout)) return { count: k, more: true };
   }

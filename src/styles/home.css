@@ -257,8 +257,9 @@ body[data-route="home"] .site-footer::after {
   padding-block: 0.5rem;
 }
 
-/* The calls are drawn by home.js, as many as fit whole; these two
-   properties tell it how many lines and calls a row may use. */
+/* The calls are drawn by home.js: all of them if they fit whole, else
+   those that fit and "and more". These two properties tell it how many
+   lines a row may use, and how many calls go before "and more" at most. */
 .calls {
   --calls-lines: 1;
   --calls-max: 99;
