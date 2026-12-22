@@ -139,7 +139,7 @@ $ ./tally nolock
 expected 4000000, got 1037209
 ```
 
-Without the lock, most of the increments were lost, and the number changes from run to run. On a machine with several CPUs the threads really run at the same moment, so the race shows up at once. On a single CPU the threads take turns, and you may get the right total by luck. The Linux in this page has a single CPU (`nproc` prints `1`), so there `./tally nolock` almost always prints the right total: run the demo on your own machine (see "Work locally") to see the updates disappear. That luck isn't correctness.
+Without the lock, most of the increments were lost, and the number changes from run to run. On a machine with several CPUs the threads really run at the same moment, so the race shows up at once. On a single CPU the threads take turns, and you may get the right total by luck. The Linux in this page has a single CPU (`nproc` prints `1`), so there `./tally nolock` almost always prints the right total: run the demo on your own machine (see "Work locally") to see the updates disappear. The bug is there either way.
 
 ## One lock for the whole operation
 
@@ -192,7 +192,7 @@ The tests check each function alone, then hold the lock themselves to check that
 - The tests check that the mutex is free after every call, on the success, the "not enough money" and the `EINVAL` paths. A test that hangs usually means some path returned with the mutex still locked.
 - A normal mutex isn't recursive: a thread that locks it twice waits for itself forever. Don't call `bank_total` from inside `bank_transfer` while you hold the lock.
 - With a mutex you initialized and use correctly, `pthread_mutex_lock` and `pthread_mutex_unlock` don't fail, so you don't have to check their results here.
-- The guest machine has a single CPU, so races show up rarely there. A missing lock is still a bug: the tests hold the lock themselves to check that your code waits for it.
+- The website's machine has a single CPU, so races show up rarely there. A missing lock is still a bug: the tests hold the lock themselves to check that your code waits for it.
 
 ## Summary
 

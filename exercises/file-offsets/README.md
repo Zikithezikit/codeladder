@@ -56,7 +56,7 @@ If every record has the same size, a file can act as an array on disk. Record `i
 
 A record here is raw bytes, not a string. It can hold `'\0'` bytes anywhere, so copy and compare it with its length, never with `strlen` or `strcmp`.
 
-Offsets have their own type, `off_t`. It's signed, and on 64-bit Linux it is 64 bits wide. Do the multiplication in `off_t`: with an `int` index, record 100 million at 32 bytes each would be 3.2 GB, more than an `int` can hold.
+Offsets have their own type, `off_t`. It's signed, and 64 bits wide on 64-bit Linux. Do the multiplication in `off_t`: with an `int` index, record 100 million at 32 bytes each would be 3.2 GB, more than an `int` can hold.
 
 Updating one record with `lseek` alone takes care. Read it, change it, and write it back:
 

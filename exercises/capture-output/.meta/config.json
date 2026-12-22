@@ -5,7 +5,7 @@
   "difficulty": 2,
   "concepts": ["pipe()", "dup2()", "fork() and exec", "reading until end of file", "pipe buffer deadlock"],
   "syscalls": ["pipe", "fork", "dup2", "execvp", "read", "close", "waitpid", "_exit"],
-  "built": "That's the shell's `$(command)`: run a program, keep what it prints, and find out how it ended.",
+  "built": "That's the shell's `$(command)`, except that yours keeps the newline at the end.",
   "files": {
     "solution": "capture_output.c",
     "header": "capture_output.h",

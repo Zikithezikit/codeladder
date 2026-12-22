@@ -210,7 +210,7 @@ The tests fork children that call `counter_add` thousands of times at once and c
 - If `sem_init` fails after `mmap` succeeded, unmap the memory before returning `NULL`, and save and restore `errno` around `munmap` so the caller sees `sem_init`'s reason.
 - `sem_init`, `sem_wait`, `sem_post` and `sem_destroy` return `-1` and set `errno` on failure, like system calls. (`pthread_*` functions, which you'll meet later, return an error number instead.)
 - `/proc/self/maps` lists every mapping of a process. A shared one shows `s` at the end of its permissions (`rw-s`), a private one `p`. The tests look there to check that your counter is shared.
-- No System V IPC (`shmget`, `semget`) here: shared anonymous mappings are simpler, and the guest kernel doesn't have System V IPC anyway.
+- No System V IPC (`shmget`, `semget`) here: shared anonymous mappings are simpler, and the website's kernel doesn't have System V IPC anyway.
 
 ## Summary
 

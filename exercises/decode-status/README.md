@@ -160,7 +160,7 @@ status 0x0009: killed by signal 9
 $ ./rawstatus signal 19
 status 0x137f: stopped by signal 19
 $ ./rawstatus signal 6
-status 0x0086: killed by signal 6
+status 0x0006: killed by signal 6
 $ ./rawstatus signal 99
 status 0x6300: exited, code 99
 $ ./rawstatus exit; echo $?
@@ -170,7 +170,7 @@ usage: rawstatus exit|signal N
 
 The exit code sits in the high byte (`0x03`, `0x2c`, `0x89`), and the signal in the low bits (`0x09`). Exit code 137 and signal 9 are now easy to tell apart. Signal 19 is `SIGSTOP` here, so the low byte is `0x7f` and `0x13` (19) sits above it. Signal numbers can differ between architectures, which is one more reason to use names like `SIGSTOP` in code.
 
-For signal 6, `SIGABRT`, this machine has a core-dump handler set up, so the kernel set bit 7: `0x80 | 6` is `0x86`. On a machine that writes no core dump you'd see `0x0006`. Signal 99 doesn't exist: `raise` failed, and the child fell through to `_exit(99)`.
+For signal 6, `SIGABRT`, you may see `0x0086` on your own machine. Where a core dump gets written, the kernel also sets bit 7, and `0x80 | 6` is `0x86`. The Linux in this page writes none. Signal 99 doesn't exist: `raise` failed, and the child fell through to `_exit(99)`.
 
 ## Your turn
 

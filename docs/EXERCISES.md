@@ -26,7 +26,7 @@ exercises/<slug>/
   "difficulty": 2,
   "concepts": ["open()", "read()", "write()", "close()", "short reads", "partial writes", "errno"],
   "syscalls": ["open", "read", "write", "close"],
-  "built": "That's `cp` without the options: two descriptors, a buffer and a loop.",
+  "built": "That's a small `cp`: two descriptors, a buffer and a loop.",
   "files": {
     "solution": "copy_file.c",
     "header": "copy_file.h",

@@ -132,7 +132,7 @@ int main(void) {
 ```
 
 1. Before the fork, the program prints one line and calls `fflush(stdout)`. That empties the stdio buffer now, so there's nothing left in it for the child to copy. The next section shows why that matters.
-2. `fork()` returns twice. The `-1` test comes first: if it fails there's no child, and `perror` prints the reason from `errno`.
+2. `fork()` returns twice. The `-1` test comes first: if `fork` failed, there's no child, and `perror` prints the reason from `errno`.
 3. In the child, `pid` is `0`. The child adds `1` to its copy of `count`, prints, flushes its own line out, and ends with `_exit(0)`. It never reaches the parent's code below.
 4. Only the parent gets past the `if`. `waitpid` holds it until the child has ended, so the child's line always comes before the parent's. Then the parent takes `1` off its own `count`.
 

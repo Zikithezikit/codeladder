@@ -5,7 +5,7 @@
   "difficulty": 2,
   "concepts": ["read()", "short reads", "end of file", "growing a buffer with realloc", "errno"],
   "syscalls": ["open", "read", "close"],
-  "built": "You can load a file without knowing its size first. That's why yours also works on a pipe, and on the files in `/proc` that say they're empty.",
+  "built": "You can load a file without knowing its size first. That's why your function also works on a pipe, and on the files in `/proc` that say they're empty.",
   "files": {
     "solution": "read_file.c",
     "header": "read_file.h",

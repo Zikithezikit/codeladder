@@ -21,7 +21,7 @@ Everything else, from the shell to your programs, runs in **user space**, in an 
 {kernel} --> [disk, terminal, network]
 ```
 
-You don't make the jump yourself. The C library (glibc on most desktops, musl on this website) has a small wrapper function for each system call. The `write` you call in C is that wrapper: it puts the arguments where the kernel expects them, runs the instruction that switches the processor into kernel mode, and hands back the answer.
+You don't make the jump yourself. The C library (glibc on most desktops, musl on this website) has a small wrapper function for almost every system call you'll need. The `write` you call in C is that wrapper: it puts the arguments where the kernel expects them, runs the instruction that switches the processor into kernel mode, and hands back the answer.
 
 Not every library function is a system call. `strlen` never enters the kernel. `printf` formats and buffers its text in user space, and calls `write` only to push the bytes out. The manual keeps them apart: section 2 documents system calls (`man 2 write`), section 3 library functions (`man 3 printf`).
 

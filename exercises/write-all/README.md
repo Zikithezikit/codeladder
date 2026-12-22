@@ -12,7 +12,7 @@
 
 ## A count, not a promise
 
-When you call `write(fd, buf, 3000)`, you're asking for 3000 bytes. The kernel answers with how many it actually took. Usually that's all of them, but only the return value tells you:
+When you call `write(fd, buf, 3000)`, you're asking the kernel to take 3000 bytes. It answers with how many it actually took. Usually that's all of them, but only the return value tells you:
 
 ```flow
 [3000 bytes in `buf`] --write()--> {kernel} --took 512--> [file at its size limit]

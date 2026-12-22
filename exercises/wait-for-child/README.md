@@ -21,7 +21,7 @@ Only the low 8 bits of the number survive, so the parent sees a value from 0 to 
 
 ## Zombies
 
-The exit status is meant for the parent, which may be busy when the child ends, so the kernel can't throw the child away yet. It frees the child's memory and closes its files, but keeps a tiny record: the process ID and how the process ended. A process in that state is a **zombie**. `ps` shows it with state `Z` and the word `<defunct>`.
+The exit status is meant for the parent, which may be busy when the child ends, so the kernel can't throw the child away yet. It frees the child's memory and closes its files, but keeps a tiny record: the process ID and how the process ended. A process in that state is a **zombie**. `ps -o pid,stat,args` shows it with state `Z`, and most desktop systems add the word `<defunct>`.
 
 ```flow
 [parent] --fork()--> [child runs] --_exit(3)--> {zombie: pid + status}

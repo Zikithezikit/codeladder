@@ -5,7 +5,7 @@
   "difficulty": 1,
   "concepts": ["wait status", "WIFEXITED", "WIFSIGNALED", "WCOREDUMP", "WIFSTOPPED", "WIFCONTINUED", "signals"],
   "syscalls": ["waitpid"],
-  "built": "`waitpid` packs all of that into one `int`, and now you can read it: exited, killed, stopped or continued.",
+  "built": "`waitpid` packs a child's whole story into one `int`, and now you can read it: exited, killed, stopped or continued.",
   "files": {
     "solution": "decode_status.c",
     "header": "decode_status.h",

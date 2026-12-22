@@ -162,7 +162,7 @@ More than a megabyte went through a 64 KiB pipe, because the reader read while t
 
 In a pipeline both ends are children, and the parent only starts them and waits. Start both before you wait for either. A pipe holds 64 KiB by default: if you wait for `cmd1` before `cmd2` exists, and `cmd1` writes more than that, it blocks on the full pipe and you wait forever.
 
-`wait` returns whichever child ends first, and that isn't always `cmd2`: in `yes | head -n 2`, `head` finishes first. Wait for each child by its PID:
+`wait` returns whichever child ends first, and that isn't always `cmd1`: in `yes | head -n 2`, `head` finishes first. Wait for each child by its PID:
 
 ```call
 w = waitpid(pid2, &status, 0)
