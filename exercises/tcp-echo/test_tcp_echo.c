@@ -180,7 +180,7 @@ static void test_connects_before_the_server_accepts(void) {
 static void test_connect_fails_with_econnrefused(void) {
     struct sockaddr_in addr;
     socklen_t len = sizeof addr;
-    int s, r, err, before, after;
+    int s, r, err, lowest_before, lowest_after;
     ASSERT_SYSCALL(s = socket(AF_INET, SOCK_STREAM, 0));
     /* Reserve a free port, but do not listen on it. */
     memset(&addr, 0, sizeof addr);
@@ -188,11 +188,11 @@ static void test_connect_fails_with_econnrefused(void) {
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     ASSERT_SYSCALL(closing_on_failure(bind(s, (struct sockaddr *)&addr, sizeof addr), s, -1, -1));
     ASSERT_SYSCALL(closing_on_failure(getsockname(s, (struct sockaddr *)&addr, &len), s, -1, -1));
-    before = lowest_free_fd();
+    lowest_before = lowest_free_fd();
     errno = 0;
     r = tcp_connect(ntohs(addr.sin_port));
     err = errno;
-    after = lowest_free_fd();
+    lowest_after = lowest_free_fd();
     close(s);
     if (r != -1) {
         close(r);
@@ -200,19 +200,19 @@ static void test_connect_fails_with_econnrefused(void) {
     ASSERT_EQ_INT(-1, r);
     ASSERT_EQ_ERRNO(ECONNREFUSED, err);
     /* The socket that could not connect was closed. */
-    ASSERT_EQ_INT(before, after);
+    ASSERT_EQ_INT(lowest_before, lowest_after);
 }
 
 static void test_listen_fails_with_eaddrinuse(void) {
     uint16_t port = 0;
-    int lfd, r, err, before, after;
+    int lfd, r, err, lowest_before, lowest_after;
     ASSERT_SYSCALL(lfd = tcp_listen(0, &port));
     /* SO_REUSEADDR does not let two sockets listen on the same port. */
-    before = lowest_free_fd();
+    lowest_before = lowest_free_fd();
     errno = 0;
     r = tcp_listen(port, NULL);
     err = errno;
-    after = lowest_free_fd();
+    lowest_after = lowest_free_fd();
     close(lfd);
     if (r != -1) {
         close(r);
@@ -220,29 +220,29 @@ static void test_listen_fails_with_eaddrinuse(void) {
     ASSERT_EQ_INT(-1, r);
     ASSERT_EQ_ERRNO(EADDRINUSE, err);
     /* The socket that could not bind was closed. */
-    ASSERT_EQ_INT(before, after);
+    ASSERT_EQ_INT(lowest_before, lowest_after);
 }
 
 static void test_echoes_one_client_and_closes_the_connection(void) {
     char buf[64];
     uint16_t port = 0;
-    int lfd, cfd, before, after;
+    int lfd, cfd, lowest_before, lowest_after;
     ssize_t n;
     ASSERT_SYSCALL(lfd = tcp_listen(0, &port));
     ASSERT_SYSCALL(cfd = closing_on_failure(tcp_connect(port), lfd, -1, -1));
     /* The whole request is queued before the server even accepts. */
     ASSERT_SYSCALL(send_all(cfd, "hello, tcp\n", 11));
     ASSERT_SYSCALL(shutdown(cfd, SHUT_WR));
-    before = lowest_free_fd();
+    lowest_before = lowest_free_fd();
     ASSERT_SYSCALL(closing_on_failure(tcp_echo_one(lfd), lfd, cfd, -1));
-    after = lowest_free_fd();
-    if (after != before) {
+    lowest_after = lowest_free_fd();
+    if (lowest_after != lowest_before) {
         close(cfd);
         close(lfd);
     }
     /* The accepted connection was closed, not just shut down. (Left open,
      * the client would never see the end of the echo.) */
-    ASSERT_EQ_INT(before, after);
+    ASSERT_EQ_INT(lowest_before, lowest_after);
     n = recv_all(cfd, buf, sizeof buf);
     close(cfd);
     /* The listening socket must still be open. */
@@ -376,23 +376,23 @@ static void test_echo_one_fails_with_einval_on_a_socket_that_is_not_listening(vo
 static void test_echo_one_fails_with_econnreset_and_closes_the_connection(void) {
     struct linger hard = {1, 0};
     uint16_t port = 0;
-    int lfd, cfd, r, err, before, after;
+    int lfd, cfd, r, err, lowest_before, lowest_after;
     ASSERT_SYSCALL(lfd = tcp_listen(0, &port));
     ASSERT_SYSCALL(cfd = closing_on_failure(tcp_connect(port), lfd, -1, -1));
     /* Closing with a zero linger time aborts the connection: the client
      * sends a reset (RST) instead of the normal end of data (FIN). */
     setsockopt(cfd, SOL_SOCKET, SO_LINGER, &hard, sizeof hard);
     close(cfd);
-    before = lowest_free_fd();
+    lowest_before = lowest_free_fd();
     errno = 0;
     r = tcp_echo_one(lfd);
     err = errno;
-    after = lowest_free_fd();
+    lowest_after = lowest_free_fd();
     close(lfd);
     ASSERT_EQ_INT(-1, r);
     ASSERT_EQ_ERRNO(ECONNRESET, err);
     /* The accepted connection was closed on the error path too. */
-    ASSERT_EQ_INT(before, after);
+    ASSERT_EQ_INT(lowest_before, lowest_after);
 }
 
 int main(void) {

@@ -338,8 +338,6 @@ const SIGNALS = {
     'Use the libc wrappers for system calls.'],
 };
 const SIGNAL_ALIASES = { SIGIOT: 'SIGABRT', SIGPOLL: 'SIGIO', SIGCLD: 'SIGCHLD' };
-const STOPPING = new Set(['SIGSTOP', 'SIGTSTP', 'SIGTTIN', 'SIGTTOU']);
-const HARMLESS = new Set(['SIGCHLD', 'SIGCONT', 'SIGURG', 'SIGWINCH']);
 const SIGNAL_BY_NUMBER = {};
 for (const [name, [num]] of Object.entries(SIGNALS)) SIGNAL_BY_NUMBER[num] = name;
 
@@ -354,10 +352,9 @@ export function explainSignal(nameOrNumber) {
     name = SIGNAL_ALIASES[name] || name;
   }
   if (name && has(SIGNALS, name)) {
-    const [num, title, explanation, fix] = SIGNALS[name];
-    // Most signals terminate by default; these stop the process or do nothing.
-    const verb = STOPPING.has(name) ? 'Stopped by' : HARMLESS.has(name) ? 'Received' : 'Killed by';
-    return hint(`signal-${name}`, `${verb} ${name} (${num}): ${title}`, explanation, fix);
+    // The page has just said which signal it was (src/ui/results.js).
+    const [, title, explanation, fix] = SIGNALS[name];
+    return hint(`signal-${name}`, title, explanation, fix);
   }
   const shown = name || `signal ${nameOrNumber}`;
   return hint('signal-unknown', `Killed by ${shown}`,

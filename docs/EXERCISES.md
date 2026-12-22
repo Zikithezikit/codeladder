@@ -270,6 +270,9 @@ The harness:
   0..1023) before and after. Comparing only the lowest free descriptor
   misses a leak above it: a solution that closes its file but leaks a
   `dup()`ed copy leaves the lowest slot free.
+  Compare with a helper called `lowest_free_fd()` or `count_open_fds()`,
+  or with its value saved as `lowest_after` or `open_after`: the page then
+  says in words that something is still open (`src/ui/format.js`).
 - A failed assertion returns from the test function immediately, so
   close test-owned descriptors before asserting when you can.
 - To make `mmap` fail, lower `RLIMIT_AS` to 0 in a forked child, call the

@@ -1,6 +1,7 @@
 // Tests for the UI's pure text helpers (src/ui/format.js) and the console
 // sanitizer of the terminal view.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { describe, test } from 'node:test';
 
 import {
@@ -15,6 +16,7 @@ import {
   siteBase,
   storageProblemText,
   passedCleanly,
+  showsValues,
   spokenOutcome,
   summaryText,
   tidyPath,
@@ -98,7 +100,7 @@ describe('summaries', () => {
     assert.match(summaryText({ status: 'compile-error', summary: {} }).text, /didn't compile/);
     assert.equal(summaryText({ status: 'timeout', summary: { passed: 1, total: 9 } }, { timeoutSeconds: 10 }).text,
       'Time ran out after 10 seconds, so the tests were stopped. 1 of the 9 tests had passed by then.');
-    assert.equal(summaryText({ status: 'crashed', error: 'Linux stopped responding and was restarted.', summary: {} }).kind, 'error');
+    assert.equal(summaryText({ status: 'crashed', error: 'Linux stopped or was restarted before the tests ended.', summary: {} }).kind, 'error');
     assert.equal(summaryText({ status: 'internal-error' }).kind, 'error');
   });
 
@@ -148,7 +150,7 @@ describe('Linux errors', () => {
       ['cannot start the VM worker: SecurityError', /background worker/],
       ['the VM worker failed: oops', /^The Linux emulator stopped unexpectedly \(oops\)\. It isn't your code/],
       ['the emulator stopped: abort(42)', /^The Linux emulator stopped unexpectedly \(abort\(42\)\)/],
-      ['Linux stopped responding and was restarted.', /^Linux stopped responding and was restarted\. Run the tests again\.$/],
+      ['Linux stopped or was restarted before the tests ended.', /^Linux stopped or was restarted before the tests ended\. Run the tests again\.$/],
       ['the guest went away', /^The guest went away\. Run the tests again\.$/],
       ['', /isn't your code/],
     ];
@@ -211,6 +213,23 @@ describe('failure explanations', () => {
     assert.match(flat(failureText({ kind: 'file', expr: 'contents of "out.txt"', expected: '"a"', actual: '"b"' })), /`"out.txt"` doesn't hold/);
     assert.equal(flat(failureText({ kind: 'bool', expr: 'x > 0', expected: 'true', actual: 'false' })), 'Expected `x > 0` to be true, but it was false.');
     assert.match(flat(failureText({ kind: 'notnull', expr: 'p', expected: 'not NULL', actual: 'NULL' })), /valid pointer/);
+  });
+  test('a descriptor left open is said in words, without Expected and Actual', () => {
+    const failure = { kind: 'int', expr: 'lowest_free_fd()', expected: '3', actual: '6', errno: {} };
+    assert.equal(flat(failureText(failure)), "Something your code opened is still open: the lowest free descriptor was `3` before, and it's `6` now.");
+    assert.equal(showsValues(failure), false);
+    assert.match(flat(failureText({ ...failure, expr: 'count_open_fds()' })), /`3` descriptors were open before, and `6` are now/);
+    assert.equal(showsValues({ ...failure, actual: '2' }), true, 'one closed too many is another mistake');
+  });
+  test("every lesson's tests compare descriptors under names the page can say in words", () => {
+    const exercises = new URL('../exercises/', import.meta.url);
+    const tests = fs.readdirSync(exercises, { recursive: true }).filter((file) => /test_\w+\.c$/.test(file));
+    const compared = tests.flatMap((file) => [...fs.readFileSync(new URL(file, exercises), 'utf8')
+      .matchAll(/ASSERT_EQ_INT\(\w*before, (.+?)\);/g)].map(([, expr]) => ({ file, expr })));
+    assert.ok(compared.length > 20);
+    for (const { file, expr } of compared) {
+      assert.equal(showsValues({ kind: 'int', expr, expected: '3', actual: '4' }), false, `${file}: ${expr}`);
+    }
   });
   test('warnings: paths are shown relative to the test directory', () => {
     assert.equal(tidyPath('3 -> /work/job/tmp/ladder-MkgoNJ/in.txt'), '3 -> in.txt');

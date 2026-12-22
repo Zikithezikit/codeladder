@@ -111,7 +111,6 @@ describe('explainSignal', () => {
     for (const name of new Set([...fromHarness, ...SIGNAL_NAMES])) {
       const h = isHint(explainSignal(name), name);
       assert.equal(h.id, `signal-${name}`);
-      assert.ok(h.title.includes(name), h.title);
     }
   });
 
@@ -133,15 +132,11 @@ describe('explainSignal', () => {
     assert.equal(explainSignal('SEGV').id, 'signal-SIGSEGV');
     assert.equal(explainSignal('sigterm').id, 'signal-SIGTERM');
     assert.equal(explainSignal('SIGIOT').id, 'signal-SIGABRT');
-    assert.match(explainSignal(9).title, /SIGKILL \(9\)/);
+    assert.equal(explainSignal(9).id, 'signal-SIGKILL');
   });
 
-  test('titles say what the signal did, and texts fit the RISC-V guest', () => {
-    assert.match(explainSignal('SIGSEGV').title, /^Killed by SIGSEGV/);
-    assert.match(explainSignal('SIGCHLD').title, /^Received SIGCHLD/);
-    assert.match(explainSignal('SIGCONT').title, /^Received SIGCONT/);
-    assert.match(explainSignal('SIGSTOP').title, /^Stopped by SIGSTOP/);
-    assert.match(explainSignal('SIGTSTP').title, /^Stopped by SIGTSTP/);
+  test('titles are in plain English (the page names the signal), and texts fit the RISC-V guest', () => {
+    assert.equal(explainSignal('SIGSEGV').title, 'Segmentation fault');
     // A function that falls off its end does not trap in C.
     assert.doesNotMatch(explainSignal('SIGILL').explanation, /without a value/);
     assert.match(explainSignal('SIGILL').explanation, /x86/);

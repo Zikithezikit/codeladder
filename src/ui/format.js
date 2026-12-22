@@ -292,12 +292,32 @@ function outcome(value, errnoName) {
   return ['returned ', { code: v || '?' }, ' (no error)'];
 }
 
+// How the tests say "the lowest free descriptor now" and "how many are open
+// now": a helper's call, or its value saved before the test cleans up.
+const LOWEST_FREE = new Set(['lowest_free_fd()', 'lowest_after']);
+const OPEN_COUNT = new Set(['count_open_fds()', 'open_after']);
+
+/**
+ * What it means when a test compares the descriptors before and after the
+ * learner's calls and finds one left open, as segments; null for any other
+ * failure.
+ */
+function leftOpen({ kind, expr, expected, actual } = {}) {
+  if (kind !== 'int' || !(Number(actual) > Number(expected))) return null;
+  const say = (...rest) => ['Something your code opened is still open: ', ...rest];
+  if (LOWEST_FREE.has(expr)) return say('the lowest free descriptor was ', { code: expected }, " before, and it's ", { code: actual }, ' now.');
+  if (OPEN_COUNT.has(expr)) return say({ code: expected }, ' descriptors were open before, and ', { code: actual }, ' are now.');
+  return null;
+}
+
 /**
  * What went wrong in a failed test, as segments. `failure` comes from
  * @@LADDER FAIL (docs/ARCHITECTURE.md): {line, kind, expr, expected, actual, errno}.
  */
 export function failureText(failure) {
   if (!failure) return [];
+  const open = leftOpen(failure);
+  if (open) return open;
   const { kind, expr, expected, actual } = failure;
   const e = failure.errno ?? {};
   switch (kind) {
@@ -360,5 +380,5 @@ export function failureText(failure) {
 
 /** Whether a failure has expected/actual values worth showing side by side. */
 export function showsValues(failure) {
-  return Boolean(failure) && ['int', 'oct', 'str', 'mem', 'file'].includes(failure.kind);
+  return Boolean(failure) && ['int', 'oct', 'str', 'mem', 'file'].includes(failure.kind) && !leftOpen(failure);
 }

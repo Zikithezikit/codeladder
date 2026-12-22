@@ -244,7 +244,7 @@ export function renderResults(result, findings, context) {
   }
 
   if (!parts.length) {
-    parts.push(h('p', { class: 'muted' }, 'Nothing here yet. Write your solution, press Run tests, and see what Linux makes of it.'));
+    parts.push(h('p', { class: 'muted' }, 'Nothing here yet. Press Run tests to see what Linux makes of your code.'));
   }
   return parts;
 }

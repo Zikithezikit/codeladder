@@ -439,7 +439,7 @@ export async function runExercise(vm, exercise, source, options = {}) {
   if (isOutputFlood(out, result)) {
     markOutputFlood(result);
   } else if (out.crashed && !result.error) {
-    result.error = 'Linux stopped responding and was restarted.';
+    result.error = 'Linux stopped or was restarted before the tests ended.';
   }
   result.durationMs = Math.round(Number.isFinite(out.durationMs) ? out.durationMs : nowMs() - started);
   return result;
