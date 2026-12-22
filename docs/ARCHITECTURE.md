@@ -363,7 +363,7 @@ programming:
 
 ## UI: `src/`
 
-- Hash router: `#/` (the ladder), `#/ex/<slug>/<step>` with step `learn`,
+- Hash router: `#/` (the lessons), `#/ex/<slug>/<step>` with step `learn`,
   `example` or `exercise`, `#/about`, `#/local` (how to work locally).
   `#/ex/<slug>` opens the step last visited for that exercise
   (`localStorage` key `codeladder:steps`, `src/ui/steps.js`), or Learn, and
@@ -371,6 +371,13 @@ programming:
   terminal and file sync); leaving the exercise while a program runs in
   the terminal's foreground asks "vi is still running in the terminal;
   leave anyway?", and a cancel puts the previous address back.
+- Home (`src/ui/home.js`): a hero with the main button and a short session
+  from a real lesson, then each lesson as one link across both sides, the
+  calls it uses on Linux's side. Which lesson is current (the first not
+  passed), the button's text, the state in words and how many calls fit
+  whole in a row (the rest is "and more") are in `src/ui/lessons.js`,
+  tested without a DOM. A change of status in another tab redraws the list
+  and keeps focus on the same row.
 - Exercise page (`src/ui/exercise.js`), in three steps under a step bar,
   from the build's `<section data-step>` parts of README.html; the title
   and hook head every step. Learn: one reading column, which never waits

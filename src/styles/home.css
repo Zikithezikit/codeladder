@@ -1,293 +1,366 @@
-/* ---- home: hero ---- */
+/* ---- home: two sides and the boundary between them ---- */
 
-.hero {
-  padding-block: 1.5rem 2rem;
-  max-inline-size: 46rem;
+/* Every band of the page (header, hero, unit heads, lesson rows, tools,
+   footer) is a grid of the same two columns, 1.25 to 1, over the yellow:
+   the gap between the columns is the boundary, so it runs the full height
+   and lines up at every width. On wide windows the content keeps to the
+   boundary's two sides and the grounds run on to the window's edges. */
+body[data-route="home"] {
+  --sides: minmax(0, 1.25fr) minmax(0, 1fr);
+  --to-boundary: clamp(1.25rem, 2.8vw, 2.5rem);
+  /* Grid items resolve 100% against their column. */
+  --you-padding: max(var(--gutter), 100% - 46rem - var(--to-boundary)) var(--to-boundary);
+  --linux-padding: var(--to-boundary) max(var(--gutter), 100% - 36rem - var(--to-boundary));
+}
+
+body[data-route="home"] main {
+  max-inline-size: none;
+  padding: 0;
+}
+
+.sides {
+  display: grid;
+  grid-template-columns: var(--sides);
+  column-gap: var(--boundary);
+  background: var(--line);
+}
+
+.home-you,
+.lesson-you {
+  padding-inline: var(--you-padding);
+  background: var(--ground);
+}
+
+.home-linux,
+.lesson-calls {
+  padding-inline: var(--linux-padding);
+}
+
+/* ---- the header and footer on home: the same two sides ---- */
+
+body[data-route="home"] .site-header {
+  display: grid;
+  grid-template-columns: var(--sides);
+  column-gap: var(--boundary);
+  padding: 0;
+  border: 0;
+  background: var(--line);
+}
+
+body[data-route="home"] .site-header::before {
+  content: "";
+  grid-area: 1 / 1;
+  background: var(--ground);
+}
+
+body[data-route="home"] .brand {
+  grid-area: 1 / 1;
+  justify-self: start;
+  margin-inline-start: max(var(--gutter), 100% - 46rem - var(--to-boundary));
+}
+
+/* The navigation is on Linux's side, aligned with the calls below it. */
+body[data-route="home"] .site-nav {
+  --ink: var(--kernel-ink);
+  --focus: var(--kernel-ink);
+  grid-area: 1 / 2;
+  align-content: start;
+  margin: 0;
+  padding-inline: max(0px, var(--to-boundary) - 0.875rem) var(--gutter);
+  background: var(--kernel);
+}
+
+body[data-route="home"] .site-nav a:last-child {
+  margin-inline-end: 0;
+}
+
+body[data-route="home"] .site-footer {
+  display: grid;
+  grid-template-columns: var(--sides);
+  column-gap: var(--boundary);
+  padding: 0;
+  border: 0;
+  background: var(--line);
+}
+
+body[data-route="home"] .site-footer p {
+  padding-block: 1.5rem;
+  padding-inline: var(--you-padding);
+  border-block-start: 1px solid var(--rule);
+  background: var(--ground);
+}
+
+body[data-route="home"] .site-footer::after {
+  content: "";
+  background: var(--kernel);
+}
+
+/* ---- hero ---- */
+
+.home-hero > * {
+  padding-block: clamp(1.75rem, 5vw, 3.5rem) clamp(1.5rem, 4vw, 3rem);
+}
+
+/* The title's size follows its column, not the window. */
+.hero-you {
+  container-type: inline-size;
 }
 
 .hero-title {
-  font-size: clamp(1.9rem, 4vw, 2.6rem);
-  letter-spacing: -0.01em;
+  max-inline-size: 11.5em;
+  margin-block-end: 1.25rem;
+  font-size: clamp(1.75rem, 0.6rem + 7cqi, 3.375rem);
+  line-height: 1.06;
 }
 
 .hero-lead {
-  font-size: 1.15rem;
+  max-inline-size: 34em;
+  margin-block-end: 1.75rem;
   color: var(--muted);
-  max-inline-size: 40rem;
+  font-size: 1.1875rem;
+  line-height: 1.55;
 }
 
-.hero-progress {
+.hero-action {
   display: flex;
-  align-items: center;
   flex-wrap: wrap;
-  gap: 0.4rem 1rem;
-  margin-block: 1.2rem;
-}
-
-.hero-progress-label {
-  font-weight: 600;
-}
-
-.hero-progress .progress {
-  flex: 1;
-  min-inline-size: 14rem;
-  max-inline-size: 26rem;
-}
-
-.hero-done {
-  font-weight: 600;
-  color: var(--ok);
-}
-
-/* ---- progress bars ---- */
-
-.progress {
-  display: flex;
   align-items: center;
-  gap: 0.6rem;
+  gap: 0.75rem 1.5rem;
 }
 
-.progress-track {
-  flex: 1;
-  block-size: 0.55rem;
-  min-inline-size: 5rem;
-  background: var(--ground-2);
-  border: 1px solid var(--rule);
-  border-radius: 999px;
-  overflow: hidden;
+.hero-action p {
+  margin: 0;
 }
 
-.progress-fill {
-  block-size: 100%;
-  background: var(--ok);
-  border-radius: 999px;
-  transition: inline-size 0.4s ease;
-}
-
-.progress-text {
-  font-size: 0.88rem;
+.hero-count {
   color: var(--muted);
-  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
-/* ---- home: the ladder ---- */
-
-.ladder-units {
-  display: grid;
-  gap: 2.5rem;
-}
-
-.unit {
-  max-inline-size: 48rem;
-}
-
-.unit-header {
-  display: grid;
-  grid-template-columns: auto 1fr minmax(10rem, 16rem);
-  align-items: center;
-  gap: 0.4rem 1rem;
-  margin-block-end: 0.9rem;
-}
-
-.unit-number {
-  display: grid;
-  place-items: center;
-  inline-size: 2.6rem;
-  block-size: 2.6rem;
-  border-radius: 10px;
-  border: 2px solid var(--line);
-  background: var(--line);
-  color: var(--on-line);
+.hero-status {
+  font-size: 1.1875rem;
   font-weight: 700;
-  font-size: 1.2rem;
 }
 
-.unit-done .unit-number {
-  border-color: var(--ok);
-  background: transparent;
-  color: var(--ok);
+.hero-note {
+  margin-block: 1.5rem 0;
+  color: var(--muted);
+}
+
+/* A short session from a real lesson, as the terminal shows it. */
+.hero-session {
+  margin: 0;
+}
+
+.hero-session figcaption {
+  margin-block: 0.4rem 1.125rem;
+  color: var(--muted);
+}
+
+.hero-session pre {
+  margin: 0;
+  padding: 0;
+  background: none;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A command too long for the column wraps under itself, not under "$". */
+.session-line {
+  display: block;
+  padding-inline-start: 2ch;
+  text-indent: -2ch;
+}
+
+.session-output {
+  padding-inline-start: 0;
+  text-indent: 0;
+}
+
+.session-prompt {
+  color: var(--line);
+}
+
+.session-cursor {
+  display: inline-block;
+  inline-size: 0.6em;
+  block-size: 1.15em;
+  vertical-align: -0.2em;
+  background: var(--line);
+}
+
+/* ---- units ---- */
+
+.unit-head > * {
+  margin: 0;
+  padding-block: clamp(2.25rem, 5vw, 3.25rem) 0.75rem;
 }
 
 .unit-title {
   margin: 0;
-  font-size: 1.3rem;
+  font-size: 1.4375rem;
+  line-height: 1.25;
 }
 
 .unit-summary {
-  margin: 0;
+  max-inline-size: 38em;
+  margin: 0.25rem 0 0;
   color: var(--muted);
-  font-size: 0.92rem;
 }
 
-/* Two rails on the sides; each exercise is a rung between them. */
-.ladder {
-  list-style: none;
+/* Level with the unit's title. */
+.unit-count {
+  color: var(--muted);
+  line-height: 1.8rem;
+}
+
+/* ---- lessons: one link across both sides ---- */
+
+.lessons {
   margin: 0;
-  margin-inline-start: 1.3rem;
-  padding: 0.55rem 0.55rem;
-  display: grid;
-  gap: 0.55rem;
-  border-inline: 5px solid var(--line);
-  border-radius: 3px;
-  max-inline-size: 46rem;
+  padding: 0;
+  list-style: none;
 }
 
-/* A rung runs from rail to rail behind each exercise card. */
-.rung {
+.lesson {
+  min-block-size: 2.875rem;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.lesson-you {
   position: relative;
+  display: grid;
+  grid-template-columns: 2.25rem minmax(0, 1fr) auto;
+  align-items: baseline;
+  align-content: center;
+  column-gap: 0.75rem;
+  padding-block: 0.5rem;
 }
 
-.rung::before {
+.lesson-number {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.lesson-title {
+  font-weight: 500;
+}
+
+.lesson-state {
+  color: var(--muted);
+  font-size: 0.9375rem;
+  white-space: nowrap;
+}
+
+.lesson-calls {
+  display: flex;
+  align-items: center;
+  padding-block: 0.5rem;
+}
+
+/* The calls are drawn by home.js, as many as fit whole; these two
+   properties tell it how many lines and calls a row may use. */
+.calls {
+  --calls-lines: 1;
+  --calls-max: 99;
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 1.5ch;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-code);
+}
+
+.calls code {
+  font-size: 1em;
+  white-space: nowrap;
+}
+
+.calls-more {
+  font-family: var(--font-sans);
+  white-space: nowrap;
+}
+
+.calls-probe {
+  position: absolute;
+  visibility: hidden;
+  white-space: nowrap;
+}
+
+/* Calls you have used are lit. */
+.lesson-passed .calls,
+.lesson[aria-current] .calls {
+  color: var(--ink);
+}
+
+/* A done lesson's stroke crosses the boundary. */
+.lesson-passed .lesson-you::after {
   content: "";
   position: absolute;
-  inset-inline: -0.55rem;
-  inset-block-start: calc(50% - 2px);
-  block-size: 4px;
+  inset-inline-end: calc(-1 * (var(--boundary) + var(--to-boundary) / 2));
+  inset-block-start: calc(50% - var(--boundary) / 2);
+  inline-size: calc(var(--boundary) + var(--to-boundary));
+  block-size: var(--boundary);
   background: var(--line);
 }
 
-.rung-link {
-  position: relative;
-}
-
-.rung-link {
-  display: grid;
-  grid-template-columns: 2.3rem minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 0.85rem;
-  padding: 0.6rem 0.85rem;
-  min-block-size: 3.05rem;
-  background: var(--ground);
-  border: 1px solid var(--rule);
-  color: var(--ink);
-  text-decoration: none;
-  box-shadow: var(--shadow);
-  transition: transform 0.15s ease, border-color 0.15s ease;
-}
-
-.rung-link:hover {
-  border-color: var(--line);
-  transform: translateX(3px);
-}
-
-.rung-marker {
-  display: grid;
-  place-items: center;
-  inline-size: 2.1rem;
-  block-size: 2.1rem;
-  border-radius: 50%;
-  border: 2px solid var(--line);
-  color: var(--ink);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  font-size: 0.95rem;
-}
-
-.rung-started .rung-marker {
-  border-color: var(--link);
-  color: var(--link);
-  border-style: dashed;
-}
-
-.rung-passed .rung-marker {
-  background: var(--ok);
-  border-color: var(--ok);
-  color: var(--ground);
-  font-size: 1.2rem;
-}
-
-.rung-body {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 0.6rem;
-  min-inline-size: 0;
-}
-
-.rung-title {
-  font-weight: 600;
-}
-
-.rung-syscalls {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 0.3rem;
-}
-
-.rung-syscalls code {
-  font-size: 0.78rem;
-  color: var(--muted);
-}
-
-.rung-meta {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-}
-
-.difficulty {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  font-size: 0.82rem;
-  color: var(--muted);
-}
-
-.difficulty-dots {
-  display: inline-flex;
-  gap: 2px;
-}
-
-.difficulty .dot {
-  inline-size: 0.45rem;
-  block-size: 0.45rem;
-  border-radius: 50%;
-  border: 1px solid var(--muted);
-}
-
-.difficulty .dot.on {
-  background: var(--muted);
-}
-
-.status-pill {
-  font-size: 0.8rem;
-  padding: 0.08rem 0.55rem;
-  border-radius: 999px;
-  white-space: nowrap;
-  border: 1px solid var(--rule);
-  color: var(--muted);
-}
-
-.status-passed {
-  border-color: var(--ok);
-  color: var(--ok);
-  font-weight: 600;
-}
-
-.status-started {
+.lesson:hover .lesson-you,
+.lesson:hover .lesson-calls {
   background: var(--ground-2);
-  border-color: transparent;
-  color: var(--link);
 }
 
-/* ---- home: progress tools ---- */
+.lesson:hover .lesson-title {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.18em;
+}
 
-.progress-tools {
-  margin-block-start: 3rem;
-  padding: 1.25rem;
-  background: var(--ground);
-  border: 1px solid var(--rule);
-  max-inline-size: 46rem;
+/* The current lesson, the one the main button opens, is yellow on your
+   side and raised on Linux's. */
+.lesson[aria-current] .lesson-you {
+  --focus: var(--on-line);
+  background: var(--line);
+  color: var(--on-line);
+  font-weight: 700;
+}
+
+.lesson[aria-current] .lesson-number,
+.lesson[aria-current] .lesson-state {
+  color: var(--on-line);
+}
+
+.lesson[aria-current] .lesson-calls {
+  background: var(--ground-2);
+}
+
+/* Each side draws the focus ring in its own color. */
+.lesson:focus-visible {
+  outline: none;
+}
+
+.lesson:focus-visible > * {
+  box-shadow: inset 0 0 0 3px var(--focus);
+}
+
+/* ---- progress tools ---- */
+
+.home-tools > * {
+  padding-block: clamp(2.5rem, 6vw, 4rem);
 }
 
 .tools-title {
-  font-size: 1.1rem;
+  font-size: 1.4375rem;
+}
+
+.home-tools .muted {
+  max-inline-size: 38em;
 }
 
 .tools-message {
   margin-block: 0.8rem 0;
-  min-block-size: 1.2em;
+  min-block-size: 1.5em;
 }
 
 .tools-message.ok {
@@ -298,45 +371,81 @@
   color: var(--bad);
 }
 
-.hero-note {
-  margin-block-start: 1rem;
-}
+/* ---- phones: a narrow Linux column, sized for the longest call ---- */
 
-@media (max-width: 720px) {
-  .unit-header {
-    grid-template-columns: auto 1fr;
+@media (max-width: 36rem) {
+  body[data-route="home"] {
+    --sides: minmax(0, 1fr) clamp(11.5rem, 40vw, 14rem);
+    --to-boundary: 0.75rem;
+    --linux-padding: 0.75rem;
   }
 
-  .unit-header .progress {
-    grid-column: 1 / -1;
+  body[data-route="home"] .site-nav {
+    flex-direction: column;
+    flex-basis: auto;
+    padding-block: 0.375rem;
+    padding-inline: 0;
   }
 
-  .ladder {
-    margin-inline-start: 0;
+  body[data-route="home"] .site-nav a {
+    min-block-size: 1.875rem;
+    padding-inline: 0.75rem;
   }
 
-  .rung-link {
-    grid-template-columns: 2.1rem minmax(0, 1fr);
+  .hero-lead {
+    font-size: var(--text);
   }
 
-  .rung-meta {
+  /* The session needs more room than a phone's Linux column. */
+  .hero-session > * {
+    display: none;
+  }
+
+  .unit-title {
+    font-size: 1.25rem;
+  }
+
+  .unit-summary {
+    font-size: 0.9375rem;
+  }
+
+  .lesson-you {
+    grid-template-columns: 1.75rem minmax(0, 1fr);
+    column-gap: 0.5rem;
+    line-height: 1.3;
+  }
+
+  .lesson-state {
     grid-column: 2;
+    font-size: var(--text-small);
   }
-}
 
-@media (prefers-reduced-motion: reduce) {
-  .rung-link:hover {
-    transform: none;
+  .calls {
+    --calls-lines: 2;
+    --calls-max: 2;
+    column-gap: 1ch;
+    font-size: var(--text-small);
+    line-height: 1.4;
   }
 }
 
 @media (forced-colors: active) {
-  .progress-fill {
-    background: Highlight;
+  /* Backgrounds are dropped: Linux's side draws the boundary as a border,
+     over the gap. */
+  .home-linux,
+  .lesson-calls,
+  body[data-route="home"] .site-nav,
+  body[data-route="home"] .site-footer::after {
+    margin-inline-start: calc(-1 * var(--boundary));
+    border-inline-start: var(--boundary) solid CanvasText;
   }
 
-  .rung-passed .rung-marker {
-    background: Highlight;
-    color: HighlightText;
+  .lesson:focus-visible {
+    outline: 3px solid CanvasText;
+    outline-offset: -3px;
+  }
+
+  .lesson[aria-current] .lesson-title {
+    text-decoration: underline;
   }
 }

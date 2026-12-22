@@ -1,62 +1,54 @@
-// The ladder: units in order, each exercise a rung, with progress.
+// Home: the lessons in order, each one row across both sides: on your
+// side its number, title and state; on Linux's side the calls it uses.
 import { loadIndex, orderedExercises } from './data.js';
 import { h, icon } from './dom.js';
+import { SAMPLE_LESSON, SAMPLE_SESSION, doneText, fitCalls, lessonState, mainAction } from './lessons.js';
 
-const STATUS_LABEL = {
-  passed: 'Done',
-  started: 'In progress',
-  'not-started': 'Not started',
-};
+const MORE = 'and more';
 
-const DIFFICULTY_LABEL = { 1: 'Easy', 2: 'Medium', 3: 'Hard' };
-
-export function difficultyBadge(level) {
-  const n = Math.min(3, Math.max(1, Number(level) || 1));
-  return h(
-    'span',
-    { class: 'difficulty', title: `Difficulty: ${DIFFICULTY_LABEL[n]}` },
-    h('span', { class: 'difficulty-dots', 'aria-hidden': 'true' },
-      [1, 2, 3].map((i) => h('span', { class: ['dot', i <= n && 'on'] }))),
-    h('span', { class: 'difficulty-text' }, DIFFICULTY_LABEL[n]),
-  );
+function lessonRow(meta, number, status, current) {
+  const calls = meta.syscalls ?? [];
+  return h('li', null, h(
+    'a',
+    {
+      class: ['sides', 'lesson', `lesson-${status}`],
+      href: `#/ex/${meta.slug}`,
+      'aria-current': current ? 'step' : null,
+      dataset: { focusKey: `lesson:${meta.slug}` },
+    },
+    // Read as "3. Copy a File, In progress. Calls: open, read, write, close."
+    h('span', { class: 'lesson-you' },
+      h('span', { class: 'lesson-number' }, String(number)),
+      h('span', { class: 'visually-hidden' }, '. '),
+      h('span', { class: 'lesson-title' }, meta.title),
+      h('span', { class: 'visually-hidden' }, ', '),
+      h('span', { class: 'lesson-state' }, lessonState(status, meta.difficulty))),
+    h('span', { class: 'kernel lesson-calls' },
+      calls.length ? h('span', { class: 'visually-hidden' }, `. Calls: ${calls.join(', ')}.`) : null,
+      // Filled by fitAllCalls with the calls that fit.
+      h('span', { class: 'calls', 'aria-hidden': 'true', dataset: { calls: calls.join(' ') } })),
+  ));
 }
 
-function progressBar(passed, total, label) {
-  const pct = total ? Math.round((passed / total) * 100) : 0;
+function sampleSession(index) {
+  const number = orderedExercises(index).findIndex((e) => e.slug === SAMPLE_LESSON) + 1;
+  const lesson = index.bySlug[SAMPLE_LESSON];
   return h(
-    'div',
-    { class: 'progress' },
-    h('div', {
-      class: 'progress-track',
-      role: 'progressbar',
-      'aria-valuemin': '0',
-      'aria-valuemax': String(total),
-      'aria-valuenow': String(passed),
-      'aria-valuetext': `${passed} of ${total} done`,
-      'aria-label': label,
-    }, h('div', { class: 'progress-fill', style: { 'inline-size': `${pct}%` } })),
-    h('span', { class: 'progress-text' }, `${passed} / ${total}`),
-  );
-}
-
-function rung(meta, number, status) {
-  return h(
-    'li',
-    { class: ['rung', `rung-${status}`] },
-    h(
-      'a',
-      { class: 'rung-link', href: `#/ex/${meta.slug}` },
-      h('span', { class: 'rung-marker' },
-        status === 'passed' ? icon('passed') : h('span', { class: 'rung-number' }, String(number))),
-      h('span', { class: 'rung-body' },
-        h('span', { class: 'rung-title' }, meta.title),
-        meta.syscalls?.length
-          ? h('span', { class: 'rung-syscalls' }, meta.syscalls.slice(0, 5).map((s) => h('code', null, s)))
-          : null),
-      h('span', { class: 'rung-meta' },
-        difficultyBadge(meta.difficulty),
-        h('span', { class: ['status-pill', `status-${status}`] }, STATUS_LABEL[status])),
-    ),
+    'figure',
+    { class: 'kernel home-linux hero-session' },
+    h('figcaption', null,
+      'Linux runs in this tab.',
+      lesson ? ` From lesson ${number}, ${lesson.title}:` : null),
+    h('pre', null, SAMPLE_SESSION.map((line) => ('command' in line
+      ? h('span', { class: 'session-line' },
+        h('span', { class: 'session-prompt', 'aria-hidden': 'true' }, '$ '),
+        h('span', { class: 'visually-hidden' }, 'Command: '),
+        line.command)
+      : h('span', { class: 'session-line session-output' },
+        h('span', { class: 'visually-hidden' }, 'Output: '),
+        line.output))),
+    h('span', { class: 'session-line', 'aria-hidden': 'true' },
+      h('span', { class: 'session-prompt' }, '$ '), h('span', { class: 'session-cursor' }))),
   );
 }
 
@@ -90,27 +82,64 @@ function progressTools(ctx) {
   });
   return h(
     'section',
-    { class: 'progress-tools', 'aria-labelledby': 'tools-title' },
-    h('h2', { id: 'tools-title', class: 'tools-title' }, 'Your progress'),
-    h('p', { class: 'muted' },
-      progress.persistent
-        ? 'Your progress and code are saved in this browser only. To move to another computer, export a file and import it there.'
-        : 'This browser blocks local storage, so your progress lasts only until you close the tab. Export a file to keep it.'),
-    h('div', { class: 'button-row' },
-      h('button', {
-        type: 'button',
-        class: 'button',
-        onclick: () => {
-          const name = progress.download();
-          message.textContent = `Progress saved to ${name}.`;
-          message.className = 'tools-message ok';
-        },
-      }, icon('download'), 'Export to a file'),
-      h('button', { type: 'button', class: 'button', onclick: () => fileInput.click() },
-        icon('upload'), 'Import from a file'),
-      fileInput),
-    message,
+    { class: 'sides home-tools', 'aria-labelledby': 'tools-title' },
+    h('div', { class: 'home-you' },
+      h('h2', { id: 'tools-title', class: 'tools-title' }, 'Your progress'),
+      h('p', { class: 'muted' },
+        progress.persistent
+          ? 'Your progress and code are saved in this browser only. To move to another computer, export a file and import it there.'
+          : 'This browser blocks local storage, so your progress lasts only until you close the tab. Export a file to keep it.'),
+      h('div', { class: 'button-row' },
+        h('button', {
+          type: 'button',
+          class: 'button',
+          onclick: () => {
+            const name = progress.download();
+            message.textContent = `Progress saved to ${name}.`;
+            message.className = 'tools-message ok';
+          },
+        }, icon('download'), 'Export to a file'),
+        h('button', { type: 'button', class: 'button', onclick: () => fileInput.click() },
+          icon('upload'), 'Import from a file'),
+        fileInput),
+      message),
+    h('div', { class: 'kernel home-linux' }),
   );
+}
+
+/**
+ * Show in each row the calls that fit its Linux cell, whole, and "and
+ * more" for the rest. The cells all have one width; the stylesheet says
+ * how many lines (--calls-lines) and calls (--calls-max) a row may use.
+ */
+function callsFitter(content) {
+  let shown = '';
+  return function fitAllCalls({ force = false } = {}) {
+    const cell = content.querySelector('.lesson-calls');
+    if (!cell) return;
+    const probe = h('span', { class: 'calls calls-probe', 'aria-hidden': 'true' },
+      h('code', null, '0'.repeat(20)), h('span', { class: 'calls-more' }, MORE));
+    cell.append(probe);
+    const style = getComputedStyle(probe);
+    const char = probe.firstChild.getBoundingClientRect().width / 20;
+    const more = probe.lastChild.getBoundingClientRect().width;
+    const gap = parseFloat(style.columnGap) || 0;
+    const lines = parseInt(style.getPropertyValue('--calls-lines'), 10) || 1;
+    const maxCalls = parseInt(style.getPropertyValue('--calls-max'), 10) || Infinity;
+    probe.remove();
+    const cellStyle = getComputedStyle(cell);
+    const width = cell.clientWidth - parseFloat(cellStyle.paddingInlineStart) - parseFloat(cellStyle.paddingInlineEnd);
+    const key = [width, char, more, gap, lines, maxCalls].join();
+    if ((key === shown && !force) || !(char > 0)) return;
+    shown = key;
+    for (const calls of content.querySelectorAll('.lesson-calls .calls')) {
+      const names = calls.dataset.calls ? calls.dataset.calls.split(' ') : [];
+      const fit = fitCalls(names.map((n) => n.length * char), { width, gap, more, lines, maxCalls });
+      const shownCalls = names.slice(0, fit.count).map((n) => h('code', null, n));
+      if (fit.more) shownCalls.push(h('span', { class: 'calls-more' }, MORE));
+      calls.replaceChildren(...shownCalls);
+    }
+  };
 }
 
 export async function renderHome(root, ctx) {
@@ -118,67 +147,84 @@ export async function renderHome(root, ctx) {
   const { progress } = ctx;
   document.title = 'CodeLadder: the Linux system-call API in C';
 
+  const content = h('div', { class: 'home-content' });
+  const fitAllCalls = callsFitter(content);
+
   const render = () => {
     const all = orderedExercises(index);
+    const statusOf = (slug) => progress.status(slug);
     const total = progress.summary(all.map((e) => e.slug));
-    const next = all.find((e) => progress.status(e.slug) !== 'passed');
-    const started = all.some((e) => progress.status(e.slug) !== 'not-started');
+    const action = mainAction(all, statusOf);
 
     let counter = 0;
     const units = index.units
       .filter((u) => u.exercises.length > 0)
-      .map((unit, unitIndex) => {
-        const slugs = unit.exercises.map((e) => e.slug);
-        const sum = progress.summary(slugs);
+      .map((unit) => {
+        const sum = progress.summary(unit.exercises.map((e) => e.slug));
         const titleId = `unit-${unit.id}`;
         return h(
           'section',
-          { class: ['unit', sum.passed === sum.total && 'unit-done'], 'aria-labelledby': titleId },
-          h('header', { class: 'unit-header' },
-            h('span', { class: 'unit-number', 'aria-hidden': 'true' }, String(unitIndex + 1)),
-            h('div', { class: 'unit-heading' },
+          { class: 'unit', 'aria-labelledby': titleId },
+          h('div', { class: 'sides unit-head' },
+            h('div', { class: 'home-you' },
               h('h2', { id: titleId, class: 'unit-title' }, unit.title),
               unit.summary ? h('p', { class: 'unit-summary' }, unit.summary) : null),
-            progressBar(sum.passed, sum.total, `Progress in ${unit.title}`)),
-          h('ol', { class: 'ladder', start: String(counter + 1) },
+            h('p', { class: 'kernel home-linux unit-count' }, doneText(sum.passed, sum.total))),
+          h('ol', { class: 'lessons', start: String(counter + 1) },
             unit.exercises.map((meta) => {
               counter += 1;
-              return rung(meta, counter, progress.status(meta.slug));
+              return lessonRow(meta, counter, statusOf(meta.slug), meta.slug === action.slug);
             })),
         );
       });
 
     const hero = h(
       'section',
-      { class: 'hero' },
-      h('h1', { class: 'hero-title' }, 'Learn the Linux system-call API, one rung at a time'),
-      h('p', { class: 'hero-lead' },
-        'Short exercises in C about files, processes, pipes, signals, threads and sockets. ',
-        'Your code is compiled and tested against a real Linux kernel running inside this browser tab: ',
-        'no install, no account.'),
-      all.length
-        ? h('div', { class: 'hero-progress' },
-          h('span', { class: 'hero-progress-label' }, 'Overall progress'),
-          progressBar(total.passed, total.total, 'Overall progress'))
-        : null,
-      next
-        ? h('a', { class: 'button button-primary hero-cta', href: `#/ex/${next.slug}` },
-          started ? 'Continue: ' : 'Start: ', next.title, h('span', { 'aria-hidden': 'true' }, ' →'))
-        : all.length
-          ? h('p', { class: 'hero-done' }, 'You finished every exercise. Well done!')
-          : h('p', { class: 'muted' }, 'No exercises yet.'),
-      h('p', { class: 'hero-note muted small' },
-        'Prefer your own editor and compiler? Every exercise downloads with one command: ',
-        h('a', { href: '#/local' }, 'work locally'), '.'),
+      { class: 'sides home-hero', 'aria-labelledby': 'home-title' },
+      h('div', { class: 'home-you hero-you' },
+        h('h1', { id: 'home-title', class: 'hero-title', tabindex: '-1', dataset: { focusKey: 'title' } }, 'You write the C. A real Linux kernel answers.'),
+        h('p', { class: 'hero-lead' },
+          'Short lessons in C on the calls every Linux program makes, from files and processes ',
+          'to pipes, signals, threads and sockets, with nothing to install and no account.'),
+        h('div', { class: 'hero-action' },
+          action.slug
+            ? h('a', { class: 'button button-primary', href: `#/ex/${action.slug}`, dataset: { focusKey: 'main' } }, action.text)
+            : h('p', { class: ['hero-status', action.kind === 'done' && 'hero-done'] }, action.text),
+          action.kind === 'start' || action.kind === 'continue'
+            ? h('p', { class: 'hero-count' }, doneText(total.passed, total.total))
+            : null),
+        h('p', { class: 'hero-note' },
+          'Prefer your own editor and compiler? Every lesson downloads with one command: ',
+          h('a', { href: '#/local' }, 'work locally'), '.')),
+      sampleSession(index),
     );
 
-    content.replaceChildren(hero, h('div', { class: 'ladder-units' }, units));
+    // A re-render keeps keyboard focus on the same row or button.
+    const focused = content.contains(document.activeElement) ? document.activeElement.dataset.focusKey : undefined;
+    content.replaceChildren(hero, h('div', { class: 'units' }, units));
+    if (focused) {
+      // The main button is gone once every lesson is done: the heading then.
+      const again = content.querySelector(`[data-focus-key="${CSS.escape(focused)}"]`) ?? content.querySelector('h1');
+      again.focus({ preventScroll: true });
+    }
+    fitAllCalls({ force: true });
   };
   // The tools section stays in place across re-renders so its status
   // message survives an import.
-  const content = h('div', { class: 'home-content' });
-  root.replaceChildren(content, progressTools(ctx));
+  root.replaceChildren(h('div', { class: 'home' }, content, progressTools(ctx)));
   render();
+
+  // Rows show the calls that fit: again when the column's width or the
+  // font changes.
+  let frame = 0;
+  const refit = () => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => fitAllCalls());
+  };
+  const resize = new ResizeObserver(refit);
+  resize.observe(content);
+  document.fonts?.ready.then(refit);
+
   // Progress can change in another tab (progress.sync() on 'storage').
   // Re-render only when a status changed, so keyboard focus is not lost to
   // a mere autosave elsewhere.
@@ -190,5 +236,9 @@ export async function renderHome(root, ctx) {
     shown = now;
     render();
   });
-  return unsubscribe;
+  return () => {
+    unsubscribe();
+    resize.disconnect();
+    cancelAnimationFrame(frame);
+  };
 }
