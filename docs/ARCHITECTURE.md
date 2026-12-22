@@ -383,7 +383,8 @@ programming:
   code and the terminal, self-hosted (the CSP allows only same-origin
   fonts) and preloaded: lessons 18px, the workbench 16px, code 15px, the
   terminal 14px, nothing smaller. Square corners but 4px on buttons and
-  inputs; a shadow only on the dialog and tooltips.
+  inputs; a shadow only on the dialog and tooltips. In print, where
+  browsers leave out backgrounds, `.kernel` takes your side's colors.
 - Header: one 52px bar. Home, Work locally and About show the mark and
   "CodeLadder", then Lessons, Work locally and About; on home that part is
   petrol, over Linux's column. An exercise page fills the header's slot
@@ -411,7 +412,7 @@ programming:
   and "All lessons"; the title and hook head the lesson column of every
   step. Words and small rules (the lesson's name, section ids and "On
   this page", the C assistant's short status, the link after a pass,
-  when a run scrolls) are in `src/ui/exercise-text.js`, tested without a
+  when and how far a run scrolls) are in `src/ui/exercise-text.js`, tested without a
   DOM. From 1100 px, Learn and Example are two sides like home: Learn's
   prose on your side, "On this page" and each call diagram on Linux's
   side (a call floats out of the prose, level with the last line of the
@@ -420,7 +421,8 @@ programming:
   column, sticky. Flow diagrams, code and console blocks stay in the
   prose; calls and console blocks are petrol wherever they stand (the
   page gives them the `.kernel` class). Narrower, the steps are one
-  column and a call stands in the text where the README has it. Exercise, from 1100 x 600, fills the window: the task
+  column, their text no wider than on two sides, and a call stands in the
+  text where the README has it. Exercise, from 1100 x 600, fills the window: the task
   column (the rest of the lesson, "Work locally" and a "Keyboard and
   terminal" note), the file tabs with Vim keys, the C assistant and
   Reset, the editor, the yellow boundary with Run tests (Ctrl/Cmd+Enter)
@@ -436,8 +438,11 @@ programming:
   heads, the keys note and what rows of the terminal fit. The share is
   kept in `localStorage` key `codeladder:boundary` (a bad value or
   blocked storage gives the default). Smaller, the parts stack in that
-  order and the page scrolls; a run whose outcome is off screen scrolls
-  it into view. Learn never waits for Linux: Linux boots and the folder
+  order and the page scrolls; "Go to the editor" after the task, and "Go
+  to the terminal" after the demo's first commands, scroll there and move
+  focus. A run whose outcome is off screen scrolls it into view, and in
+  the workbench the results scroll as far as the first failure's reason
+  or compiler error needs. Learn never waits for Linux: Linux boots and the folder
   is written while it is read. One terminal panel per visit moves
   between Example and Exercise (same shell). On Example and Exercise
   every `$ ` line of a console block has a Run button that types the
@@ -448,7 +453,7 @@ programming:
   foreground (their title says so): the command's keys would go to that
   program, vi's buffer for one. The results' head shows the Linux VM
   state ("Linux: booting... 2.1 s", "Linux: ready"). Results: the
-  outcome first, then compile diagnostics with hints (click jumps to the
+  outcome first (in the head, in place of the title "Results"), then compile diagnostics with hints (click jumps to the
   line), per-test status (failing first) with failure details
   (expected/actual, errno names), fd-leak/zombie warnings with
   explanations, crash signals and timeouts explained, and mentor lint
