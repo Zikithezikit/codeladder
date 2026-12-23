@@ -411,8 +411,8 @@ programming:
   hash at all; leaving home or an exercise while a program runs in the
   terminal's foreground asks "vi is still running in the terminal; leave
   anyway?", and a cancel puts the previous address back. A link opens a
-  page or step at its top; Back returns to where the reader was on the
-  page the link left (`leftAt` in `src/main.js`).
+  page or step at its top; Back and Forward return to where the reader
+  was, the focus on the link they left by (`places` in `src/main.js`).
 - Home (`src/ui/home.js`): a hero with the main button and, on Linux's
   side, a real shell, then each lesson as one link across both sides, the
   calls it uses on Linux's side. Which lesson is current (the first not

@@ -39,8 +39,30 @@ function markEntry(index) {
 }
 let shownIndex = entryIndex() ?? 0;
 markEntry(shownIndex);
-// How far down each entry's page was when a link left it: Back returns there.
-const leftAt = new Map();
+// Where the reader was on each entry's page when they left it, for Back and
+// Forward: how far down the window and an exercise's own column were, and
+// the link they left by.
+const places = new Map();
+// The browser scrolls for Back and Forward between popstate and hashchange.
+let scrolled = 0;
+window.addEventListener('popstate', () => { scrolled = window.scrollY; });
+
+const lessonColumn = () => main.querySelector('.ex-lesson');
+const links = () => [...document.querySelectorAll('a[href]')];
+
+function placeNow() {
+  const all = links();
+  const link = all.indexOf(document.activeElement);
+  return { top: scrolled, column: lessonColumn()?.scrollTop ?? 0, link, href: all[link]?.href };
+}
+
+/** The page is shown from its top; take the reader back to their place. */
+function returnTo({ top, column, link, href }) {
+  window.scrollTo(0, top);
+  lessonColumn()?.scrollTo(0, column);
+  const left = links()[link];
+  if (left?.href === href) left?.focus({ preventScroll: true });
+}
 
 function setActiveNav(name) {
   for (const a of document.querySelectorAll('.site-nav a')) {
@@ -57,7 +79,7 @@ function nameStep(r) {
   if (r.name === 'exercise') history.replaceState(history.state, '', `#/ex/${r.slug}/${r.step}`);
 }
 
-async function route(top = 0) {
+async function route(place) {
   const token = ++renderToken;
   shownPage = null;
   if (cleanup) {
@@ -108,17 +130,18 @@ async function route(top = 0) {
   }
   // Move focus to the new content for keyboard and screen reader users,
   // except on the first load.
-  if (route.loaded) focusTitle(top);
+  if (route.loaded) focusTitle();
+  if (place) returnTo(place);
   route.loaded = true;
 }
 
-function focusTitle(top = 0) {
+function focusTitle() {
   const heading = main.querySelector('h1');
   if (heading) {
     heading.setAttribute('tabindex', '-1');
     heading.focus({ preventScroll: true });
   }
-  window.scrollTo(0, top);
+  window.scrollTo(0, 0);
 }
 
 /** Move focus to an element on the current page (skip link, README anchors). */
@@ -168,22 +191,19 @@ window.addEventListener('hashchange', () => {
     history.go(decision.delta);
     return;
   }
-  if (index === undefined) {
-    leftAt.set(shownIndex, window.scrollY);
-    leftAt.delete(shownIndex + 1);
-  }
-  const top = leftAt.get(index) ?? 0; // a new entry opens at its top
+  places.set(shownIndex, placeNow());
+  const place = places.get(index); // none for a new entry: it opens at its top
   shownIndex = nextIndex(index, shownIndex);
   if (index === undefined) markEntry(shownIndex);
   if (decision.action === 'step') {
     nameStep(r);
     if (r.name === 'exercise') shownPage.showStep(r.step);
     else focusTitle(); // home again: its terminal runs on
-    window.scrollTo(0, top);
+    if (place) returnTo(place);
     shownHash = location.hash;
     return;
   }
-  route(top);
+  route(place);
 });
 
 // ---- progress shared with other tabs, and storage problems ----
