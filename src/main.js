@@ -39,6 +39,8 @@ function markEntry(index) {
 }
 let shownIndex = entryIndex() ?? 0;
 markEntry(shownIndex);
+// How far down each entry's page was when a link left it: Back returns there.
+const leftAt = new Map();
 
 function setActiveNav(name) {
   for (const a of document.querySelectorAll('.site-nav a')) {
@@ -55,7 +57,7 @@ function nameStep(r) {
   if (r.name === 'exercise') history.replaceState(history.state, '', `#/ex/${r.slug}/${r.step}`);
 }
 
-async function route() {
+async function route(top = 0) {
   const token = ++renderToken;
   shownPage = null;
   if (cleanup) {
@@ -106,17 +108,17 @@ async function route() {
   }
   // Move focus to the new content for keyboard and screen reader users,
   // except on the first load.
-  if (route.loaded) focusTitle();
+  if (route.loaded) focusTitle(top);
   route.loaded = true;
 }
 
-function focusTitle() {
+function focusTitle(top = 0) {
   const heading = main.querySelector('h1');
   if (heading) {
     heading.setAttribute('tabindex', '-1');
     heading.focus({ preventScroll: true });
   }
-  window.scrollTo(0, 0);
+  window.scrollTo(0, top);
 }
 
 /** Move focus to an element on the current page (skip link, README anchors). */
@@ -166,16 +168,22 @@ window.addEventListener('hashchange', () => {
     history.go(decision.delta);
     return;
   }
+  if (index === undefined) {
+    leftAt.set(shownIndex, window.scrollY);
+    leftAt.delete(shownIndex + 1);
+  }
+  const top = leftAt.get(index) ?? 0; // a new entry opens at its top
   shownIndex = nextIndex(index, shownIndex);
   if (index === undefined) markEntry(shownIndex);
   if (decision.action === 'step') {
     nameStep(r);
     if (r.name === 'exercise') shownPage.showStep(r.step);
     else focusTitle(); // home again: its terminal runs on
+    window.scrollTo(0, top);
     shownHash = location.hash;
     return;
   }
-  route();
+  route(top);
 });
 
 // ---- progress shared with other tabs, and storage problems ----
