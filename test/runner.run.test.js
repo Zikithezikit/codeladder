@@ -442,6 +442,16 @@ describe('parseJobOutput edge cases', () => {
     assert.equal(r.tests.length, 9);
   });
 
+  test("a compiler that didn't download is not the learner's mistake", async () => {
+    const compiled = (output) => runExercise(fakeVM({ status: 0, output: `@@COMPILE\n${output}\n@@COMPILED 1\n` }), exercise, 'x');
+    const r = await compiled('./run.sh: line 3: tcc: I/O error');
+    assert.equal(r.status, 'crashed');
+    assert.match(r.error, /compiler didn't download/);
+    assert.equal(r.compile.output, '');
+    const own = await compiled('greet.c:3: error: undefined symbol \'I/O error\'');
+    assert.equal(own.status, 'compile-error');
+  });
+
   test('runJob reporting crashed:true', async () => {
     const vm = { runJob: async () => ({ status: -1, output: '', crashed: true, timedOut: false, durationMs: 5 }) };
     const r = await runExercise(vm, exercise, 'x');

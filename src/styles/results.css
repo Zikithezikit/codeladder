@@ -212,6 +212,11 @@
   word-break: break-all;
 }
 
+/* Calls longer than a phone's screen is wide. */
+.failure-text code {
+  overflow-wrap: anywhere;
+}
+
 .test-warning {
   display: flex;
   align-items: baseline;

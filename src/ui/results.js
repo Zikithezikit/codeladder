@@ -243,7 +243,7 @@ export function renderResults(result, findings, context) {
       h('pre', null, result.raw.replace(/\x1f/g, ' | '))));
   }
 
-  if (!parts.length) {
+  if (!parts.length && !result) {
     parts.push(h('p', { class: 'muted' }, 'Nothing here yet. Press Run tests to see what Linux makes of your code.'));
   }
   return parts;

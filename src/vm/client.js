@@ -243,7 +243,8 @@ export class LinuxVM {
     worker.onerror = (e) => {
       if (generation !== this._generation) return;
       e?.preventDefault?.();
-      this._fail(generation, `the VM worker failed: ${e?.message ?? e}`);
+      // No message: its script did not load.
+      this._fail(generation, `the VM worker failed: ${e?.message || 'load failed'}`);
     };
 
     const bootTimeout = (this.options.bootTimeoutSeconds ?? DEFAULT_BOOT_TIMEOUT) * 1000;

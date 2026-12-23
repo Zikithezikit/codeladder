@@ -338,6 +338,14 @@ test('a fatal emulator error crashes the job and the next job reboots', async ()
   vm.terminate();
 });
 
+test('a worker whose script does not load (an error with no message) is a failed download', async () => {
+  const vm = makeVM(echoJob);
+  const booted = vm.boot();
+  FakeWorker.instances[0].onerror(new Event('error'));
+  await assert.rejects(booted, /^Error: the VM worker failed: load failed$/);
+  assert.equal(vm.status, 'crashed');
+});
+
 test('reboot gives a fresh machine; ping and the raw terminal work', async () => {
   const vm = makeVM(echoJob);
   const seen = [];
