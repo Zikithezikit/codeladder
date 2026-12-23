@@ -150,7 +150,7 @@ describe('Linux errors', () => {
       ['cannot start the VM worker: SecurityError', /background worker/],
       ['the VM worker failed: oops', /^The Linux emulator stopped unexpectedly \(oops\)\. It isn't your code/],
       ['the VM worker failed: load failed', /couldn't be downloaded/],
-      ["the compiler didn't download: check your connection", /^The compiler didn't download: check your connection\. Run the tests again\.$/],
+      ["part of the compiler didn't download: check your connection", /^Part of the compiler didn't download: check your connection\. Run the tests again\.$/],
       ['the emulator stopped: abort(42)', /^The Linux emulator stopped unexpectedly \(abort\(42\)\)/],
       ['Linux stopped or was restarted before the tests ended.', /^Linux stopped or was restarted before the tests ended\. Run the tests again\.$/],
       ['the guest went away', /^The guest went away\. Run the tests again\.$/],

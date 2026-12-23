@@ -443,13 +443,17 @@ describe('parseJobOutput edge cases', () => {
   });
 
   test("a compiler that didn't download is not the learner's mistake", async () => {
-    const compiled = (output) => runExercise(fakeVM({ status: 0, output: `@@COMPILE\n${output}\n@@COMPILED 1\n` }), exercise, 'x');
-    const r = await compiled('./run.sh: line 3: tcc: I/O error');
-    assert.equal(r.status, 'crashed');
-    assert.match(r.error, /compiler didn't download/);
-    assert.equal(r.compile.output, '');
-    const own = await compiled('greet.c:3: error: undefined symbol \'I/O error\'');
-    assert.equal(own.status, 'compile-error');
+    const compiled = (output, filesMissing) =>
+      runExercise(fakeVM({ status: 0, output: `@@COMPILE\n${output}\n@@COMPILED 1\n`, filesMissing }), exercise, 'x');
+    for (const output of ['./run.sh: line 3: tcc: I/O error', "ladder.h:92: error: include file 'dirent.h' not found"]) {
+      const r = await compiled(output, true);
+      assert.equal(r.status, 'crashed');
+      assert.match(r.error, /compiler didn't download/);
+      assert.equal(r.compile.output, '');
+      assert.equal((await compiled(output, false)).status, 'compile-error');
+    }
+    const tests = await runExercise(fakeVM({ ...fixture('warning-pass'), filesMissing: true }), exercise, 'x');
+    assert.equal(tests.status, 'passed', 'tests that ran count');
   });
 
   test('runJob reporting crashed:true', async () => {

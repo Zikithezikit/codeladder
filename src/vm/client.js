@@ -221,7 +221,11 @@ export class LinuxVM {
         }
         case 'progress':
           this._loadedBytes = msg.loadedBytes;
+          this._job?.unread.delete(msg.url); // it came after all
           this._progress();
+          break;
+        case 'unread':
+          this._job?.unread.add(msg.url);
           break;
         case 'phase':
           this._phase = msg.phase;
@@ -296,12 +300,14 @@ export class LinuxVM {
    *
    * @param {{files: Object<string, Uint8Array|string>, timeoutSeconds?: number}} job
    * @returns {Promise<{status: number, output: string, timedOut: boolean,
-   *                    crashed: boolean, truncated: boolean, durationMs: number}>}
+   *                    crashed: boolean, truncated: boolean,
+   *                    filesMissing: boolean, durationMs: number}>}
    *   status is run.sh's exit status (137: killed by the time limit,
    *   254: the archive could not be unpacked); crashed jobs (the guest
    *   stopped answering and was rebooted, or the emulator failed) have
-   *   status -1 and whatever output arrived. Rejects only if the machine
-   *   cannot boot at all.
+   *   status -1 and whatever output arrived. filesMissing: a file of
+   *   Linux did not download while the job ran. Rejects only if the
+   *   machine cannot boot at all.
    *
    *   After a result that can mean the guest itself is broken (see
    *   suspect()), a tiny probe job checks it; if the probe fails, the
@@ -572,7 +578,7 @@ export class LinuxVM {
     this._setStatus('busy');
 
     return new Promise((resolve) => {
-      const job = { id: String(id), generation, resolve, started, output: '' };
+      const job = { id: String(id), generation, resolve, started, output: '', unread: new Set() };
       this._job = job;
 
       const grace = this.options.watchdogGraceSeconds ?? WATCHDOG_GRACE;
@@ -620,6 +626,7 @@ export class LinuxVM {
         timedOut: status === 137,
         crashed,
         truncated,
+        filesMissing: job.unread.size > 0,
         durationMs: Math.round(now() - job.started),
       },
       lost,

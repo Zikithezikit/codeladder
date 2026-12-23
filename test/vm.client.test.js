@@ -120,6 +120,23 @@ test('runJob imports a tar, sends RUN and returns the framed output', async () =
   vm.terminate();
 });
 
+test('a job says when a file it asked for did not download', async () => {
+  const url = (n) => `http://example.test/linux/rootfs/files/${n}`;
+  const downloads = [
+    [{ type: 'unread', url: url(1) }, { type: 'progress', loadedBytes: 2000, url: url(1) }], // the second try
+    [{ type: 'unread', url: url(2) }, { type: 'progress', loadedBytes: 3000, url: url(3) }],
+    [],
+  ];
+  const vm = makeVM((w, line) => {
+    for (const msg of downloads.shift()) w.emit(msg);
+    echoJob(w, line);
+  });
+  const missing = [];
+  for (let i = 0; i < 3; i++) missing.push((await vm.runJob({ files: { a: 'x' } })).filesMissing);
+  assert.deepEqual(missing, [false, true, false]);
+  vm.terminate();
+});
+
 test('jobs queue and run one at a time, in order', async () => {
   const order = [];
   const vm = makeVM((w, line) => {

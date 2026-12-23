@@ -434,9 +434,9 @@ export async function runExercise(vm, exercise, source, options = {}) {
 
   const status = out.crashed ? -1 : Number(out.status);
   const result = parseJobOutput(out.output ?? '', status, exercise, source);
-  // The shell could not read tcc: that file of Linux did not download.
-  if (result.status === 'compile-error' && /^\.\/run\.sh: .*: I\/O error$/m.test(result.compile.output)) {
-    return empty('crashed', "the compiler didn't download: check your connection");
+  // tcc, or a file it reads, may not have downloaded: do not blame the code.
+  if (out.filesMissing && result.status === 'compile-error') {
+    return empty('crashed', "part of the compiler didn't download: check your connection");
   }
   result.timeLimitSeconds = timeLimitSeconds;
   if (out.truncated) result.truncated = true;

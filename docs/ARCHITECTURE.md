@@ -240,10 +240,12 @@ vm.onProgress = (p) => {};     // {loadedBytes, phase} while downloading/booting
 await vm.boot();               // resolves at CLREADY (after CLVERSION 2)
 const out = await vm.runJob({ files: {'name': Uint8Array|string, ...}, timeoutSeconds });
 // out = { status: <number>, output: '<text between CLBEGIN and CLEND, \r stripped>',
-//         timedOut: status === 137, crashed: <bool>, truncated: <bool>, durationMs }
+//         timedOut: status === 137, crashed: <bool>, truncated: <bool>,
+//         filesMissing: <bool>, durationMs }
 // crashed jobs have status -1 and the output that arrived; output is cut
-// after 4 Mi characters (truncated: true). runJob rejects only if Linux
-// cannot boot at all.
+// after 4 Mi characters (truncated: true). filesMissing: a file of Linux
+// did not download, so a compile error may not be the code's. runJob
+// rejects only if Linux cannot boot at all.
 await vm.reboot();             // fresh machine (after a crash or a hung guest)
 vm.terminal(onData)            // raw console text, for a debugging view
 vm.generation                  // bumped by every boot and reboot (read-only)
@@ -324,6 +326,7 @@ result = {
             output: '<what the test printed>', failure: null | Failure,
             signal: null | {number, name}, warnings: [Warning] }],
   summary: { passed, failed, total },
+  error?,             // why there are no results: Linux, or the compiler's download, failed
   durationMs,
   timeLimitSeconds,   // the job's limit (timeout_seconds + compile allowance)
   outputFlood?,       // true: the job printed without end and Linux was restarted

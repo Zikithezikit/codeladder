@@ -9,7 +9,7 @@ const WORKER = new URL('../src/vm/worker.js', import.meta.url).href;
 
 // The stand-in module: reports the options it was given and the arguments
 // of vm_start, then has TinyEMU download a guest file through the
-// worker's fetch hook.
+// worker's hooks (status 0: it did not come).
 const FAKE_EMULATOR = `
 export default async function createTinyEMU(opts) {
   const report = (what) => opts.print(JSON.stringify(what));
@@ -20,7 +20,10 @@ export default async function createTinyEMU(opts) {
     _vm_start(cfg, memoryMB, cmdline) {
       const file = opts.resolveURL(new URL('rootfs/files/0000000000000034', cfg).href);
       report({ cfg, memoryMB, cmdline, file, wasm: opts.locateFile('tinyemu.wasm') });
-      opts.fetch(file).then((r) => report({ fetched: r.status }));
+      opts.fetch(file).then(async (r) => {
+        if (r.ok) opts.onDownload((await r.arrayBuffer()).byteLength, file);
+        report({ fetched: r.status });
+      }, () => report({ fetched: 0 }));
     },
   };
   return M;
@@ -29,7 +32,8 @@ const MODULE_URL = `data:text/javascript,${encodeURIComponent(FAKE_EMULATOR)}`;
 
 // Runs worker.js as a Web Worker would, with __LINUX_VERSION__ defined as
 // tools/build.mjs does (or not at all) and a fetch() that answers like the
-// service worker (src/sw.js) for a request of another Linux build.
+// service worker (src/sw.js) for a request of another Linux build, or fails
+// as a lost connection does, before the answer or halfway through the file.
 const BOOTSTRAP = `
 const { parentPort, workerData } = require('node:worker_threads');
 globalThis.self = globalThis;
@@ -39,6 +43,13 @@ globalThis.fetch = async (url) => {
   if (workerData.stale) {
     return new Response('gone', { status: 409, headers: { 'X-CodeLadder-Stale-Linux': '1' } });
   }
+  if (workerData.lost === 'at once') throw new TypeError('Failed to fetch');
+  if (workerData.lost === 'halfway') {
+    return new Response(new ReadableStream({
+      start(c) { c.enqueue(new Uint8Array(2)); },
+      pull(c) { c.error(new TypeError('network error')); },
+    }));
+  }
   return new Response('file');
 };
 self.postMessage = (msg) => parentPort.postMessage(msg);
@@ -47,8 +58,8 @@ import(workerData.url).then(() => parentPort.postMessage({ type: 'loaded' }));
 `;
 
 /** Start the worker; resolves with the messages it sent once `until` matches one. */
-function runWorker({ version = null, stale = false }, until) {
-  const thread = new Worker(BOOTSTRAP, { eval: true, workerData: { url: WORKER, version, stale } });
+function runWorker({ version = null, stale = false, lost = null }, until) {
+  const thread = new Worker(BOOTSTRAP, { eval: true, workerData: { url: WORKER, version, stale, lost } });
   const messages = [];
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`timed out: ${JSON.stringify(messages)}`)), 5000);
@@ -102,6 +113,15 @@ test('a "different Linux build" answer stops the emulator with stale: true', asy
   const fatal = messages.at(-1);
   assert.equal(fatal.stale, true);
   assert.match(fatal.message, /site was updated/);
+});
+
+test('the page hears of each guest file that came and of each that did not', async () => {
+  const FILE = 'http://site.test/linux/rootfs/files/0000000000000034';
+  const heard = async (lost) => (await runWorker({ lost }, (m) => m.type === 'log' && m.text.includes('fetched')))
+    .filter((m) => m.type === 'unread' || m.type === 'progress');
+  assert.deepEqual(await heard(null), [{ type: 'progress', loadedBytes: 4, url: FILE }]);
+  assert.deepEqual(await heard('at once'), [{ type: 'unread', url: FILE }]);
+  assert.deepEqual(await heard('halfway'), [{ type: 'unread', url: FILE }]);
 });
 
 test('other fatal errors are not stale', async () => {

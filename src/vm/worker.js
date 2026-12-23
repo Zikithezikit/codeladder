@@ -7,7 +7,10 @@
 //   {type: 'input', data: string|Uint8Array}      console input
 //   {type: 'import', name, data: Uint8Array}      put a file in the guest's /tmp
 // Messages to the page:
-//   {type: 'progress', loadedBytes}  bytes downloaded so far
+//   {type: 'progress', loadedBytes, url?}  bytes downloaded so far; url: the
+//                                    guest's file that came
+//   {type: 'unread', url}            a try to download one failed (TinyEMU
+//                                    makes up to four)
 //   {type: 'phase', phase}           'loading' (emulator, kernel, file list)
 //                                    then 'booting' (the kernel runs)
 //   {type: 'downloading', active}    the guest waits on file downloads
@@ -164,11 +167,20 @@ function staleFatal() {
 }
 
 // fetch() for everything TinyEMU downloads: notices the service worker's
-// "different Linux build" answer.
+// "different Linux build" answer, and tells the page of a file that does not
+// come (the guest only sees an I/O error). It reads the whole file, so that
+// TinyEMU tries one that breaks off again, like one that never came.
 async function guestFetch(url, init) {
-  const resp = await fetch(url, init);
-  if (isStale(resp)) staleFatal();
-  return resp;
+  let file = null;
+  try {
+    const resp = await fetch(url, init);
+    if (isStale(resp)) staleFatal();
+    if (!resp.ok) return resp;
+    file = new Response(await resp.arrayBuffer());
+    return file;
+  } finally {
+    if (!file) post({ type: 'unread', url });
+  }
 }
 
 async function start({ base, moduleUrl, memoryMB = 192 }) {
@@ -181,9 +193,9 @@ async function start({ base, moduleUrl, memoryMB = 192 }) {
   };
   post({ type: 'phase', phase: 'loading' });
   const { default: createTinyEMU } = await import(moduleUrl ?? abs('tinyemu.js'));
-  const addBytes = (n) => {
+  const addBytes = (n, url) => {
     loadedBytes += n;
-    post({ type: 'progress', loadedBytes });
+    post({ type: 'progress', loadedBytes, url });
   };
   M = await createTinyEMU({
     locateFile: (path) => tagged(path),
@@ -201,7 +213,7 @@ async function start({ base, moduleUrl, memoryMB = 192 }) {
     resolveURL: tagged,
     fetch: guestFetch,
     onConsoleWrite: (bytes) => outChunks.push(bytes),
-    onDownload: (n) => addBytes(n),
+    onDownload: addBytes,
     onDownloading: (active) => post({ type: 'downloading', active }),
     onFatal: fatal,
     onAbort: (what) => fatal(new Error(`abort: ${what}`)),
