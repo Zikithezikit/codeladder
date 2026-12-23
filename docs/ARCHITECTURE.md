@@ -468,9 +468,10 @@ programming:
   command at the prompt, after Ctrl-E and Ctrl-U, which clear a
   half-typed line (`commandKeys` in `src/ui/shell-text.js`; queued until
   the shell runs). The buttons are disabled when Linux cannot run here,
-  and while a program other than the shell is in the terminal's
-  foreground (their title says so): the command's keys would go to that
-  program, vi's buffer for one. The results' head shows the Linux VM
+  and once a program other than the shell has been in the terminal's
+  foreground for a second (their title says so): the command's keys would
+  go to that program, vi's buffer for one. A click before that waits for
+  the prompt. The results' head shows the Linux VM
   state ("Linux: booting... 2.1 s", "Linux: ready"). Results: the
   outcome first (in the head, in place of the title "Results"; from the
   second run on it says how many more or fewer tests pass than last time),
@@ -502,14 +503,17 @@ programming:
   say it. The cursor shows from the start, an outline until the terminal
   has focus (xterm.js would draw none before that). After `exit` the
   panel offers a new shell on Enter; after any reboot it opens a new
-  one. If Linux cannot start, or does not answer the request for a shell
-  (`openShell` times out), the panel says so and tries again on Enter.
+  one. If Linux cannot start (the first time, or again after a reboot),
+  or does not answer the request for a shell (`openShell` times out), the
+  panel says so and tries again on Enter.
   What is typed before the shell's first prompt waits for it, and so
   does a command clicked while another runs; clicked commands are typed
   one per prompt, in order with what was typed, and not over a line
-  begun after the click: they wait for its Enter (`createPromptInput`).
+  begun after the click: they wait for its Enter (`createPromptInput`; a
+  key that types nothing, such as Page Down, begins no line).
   Sent sooner, the tty would echo them once by itself. Restart Linux
-  forgets the commands that waited for the old shell. Notes and
+  forgets the commands that waited for the old shell and puts the focus
+  in the terminal. Notes and
   transcripts (`src/ui/shell-text.js`, `src/ui/transcript.js`) go above
   the prompt only while no program owns the screen (the shell redraws
   its line on a size change, so the panel sends one), and before the

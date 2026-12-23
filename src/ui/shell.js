@@ -57,6 +57,7 @@ export function createShellPanel(vmCtrl, {
   // opening: TOPEN sent; open: the shell runs; ended: waits for Enter
   let shell = 'closed';
   let opening = null;
+  let asked = false; // open() was called: the page wants a shell here
   let fg = { busy: false, name: '' };
   let disposed = false;
   let used = false; // onUsed fired for this panel
@@ -316,6 +317,7 @@ export function createShellPanel(vmCtrl, {
   /** Start a shell once Linux is ready (one at a time; later calls join it). */
   function open() {
     if (disposed) return Promise.resolve();
+    asked = true;
     if (!opening) opening = start().finally(() => { opening = null; });
     return opening;
   }
@@ -354,6 +356,7 @@ export function createShellPanel(vmCtrl, {
     const machine = vm();
     if (!machine) return;
     if (shell === 'open') input.cancel(); // what waited for the shell that goes now
+    term.focus(); // what is typed next is for the new one
     try {
       await machine.reboot();
     } catch (err) {
@@ -367,16 +370,17 @@ export function createShellPanel(vmCtrl, {
     status.textContent = shellStatusText(state.status);
     el.dataset.state = state.status;
     restartButton.disabled = state.status === 'unavailable';
-    if (shell === 'open' && !READY.has(state.status)) {
-      // The machine went away under the shell. After a reboot onRebooted
-      // opens a new shell; the watchdog reboots right after it says
-      // 'crashed', so only a machine still stopped a moment later needs Enter.
-      shellGone('closed');
-      if (state.status === 'crashed') {
-        queueMicrotask(() => {
-          if (!disposed && shell === 'closed' && vmCtrl.state().status === 'crashed') ended();
-        });
-      }
+    // The machine goes away under the shell: after a reboot onRebooted opens a new one.
+    const lost = shell === 'open' && !READY.has(state.status);
+    if (lost) shellGone('closed');
+    if (state.status === 'crashed') {
+      // The watchdog reboots right after it says 'crashed', so only a
+      // machine still stopped a moment later needs Enter. (While a shell is
+      // being opened, start() says so.)
+      queueMicrotask(() => {
+        if (disposed || !asked || opening || shell !== 'closed' || vmCtrl.state().status !== 'crashed') return;
+        ended(lost ? SHELL_ENDED : LINUX_NOT_STARTED);
+      });
     }
   };
   const setPause = (paused) => {

@@ -55,6 +55,30 @@ export function runButtonState({ vmStatus, busy, name }) {
 }
 
 /**
+ * Says when something has been on for ms: call the returned function with
+ * whether it is on, and onHeld(true) comes once it stayed on that long,
+ * onHeld(false) as soon as it is off again. Shorter spells pass unseen.
+ */
+export function heldFor(ms, onHeld, timers = globalThis) {
+  let timer = null;
+  let held = false;
+  return (on) => {
+    if (on) {
+      timer ??= timers.setTimeout(() => {
+        held = true;
+        onHeld(true);
+      }, ms);
+      return;
+    }
+    timers.clearTimeout(timer);
+    timer = null;
+    if (!held) return;
+    held = false;
+    onHeld(false);
+  };
+}
+
+/**
  * The keys click-to-run types for a command: Ctrl-E (end of line) and
  * Ctrl-U (delete to the start of the line) clear whatever is half-typed at
  * the prompt, then the command and Enter.
@@ -62,6 +86,13 @@ export function runButtonState({ vmStatus, busy, name }) {
 export function commandKeys(cmd) {
   return `\x05\x15${cmd}\r`;
 }
+
+/**
+ * Whether these keys leave something on an empty command line. Space,
+ * Backspace, Page Down and the arrows, pressed to scroll the page, say, do
+ * not; Up brings a line back.
+ */
+const leavesText = (keys) => /[^\s\x7f]/.test(keys.replace(/\x1b(?:[[O][\d;]*[B-Z~])?/g, ''));
 
 /**
  * Keys on their way to the shell. Some wait for its prompt: what is typed
@@ -84,7 +115,8 @@ export function createPromptInput(send, { idle, after = 1000, timers = globalThi
   const pass = ({ text, cmd }) => {
     const keys = text ?? commandKeys(cmd);
     if (keys.includes('\r')) ready = false;
-    half = text !== undefined && !/[\r\x03\x15]$/.test(text);
+    const parts = keys.split(/[\r\x03\x15]/); // Enter, Ctrl-C and Ctrl-U end what was typed before them
+    half = leavesText(parts.at(-1)) || (half && parts.length === 1);
     send(keys, text !== undefined);
   };
   const atPrompt = () => {
@@ -92,6 +124,7 @@ export function createPromptInput(send, { idle, after = 1000, timers = globalThi
     started = true;
     ready = true;
     while (ready && waiting.length) pass(waiting.shift());
+    if (waiting.length) half = false; // clicked after it was typed: the command clears it
   };
   const watch = () => {
     timers.clearTimeout(timer);

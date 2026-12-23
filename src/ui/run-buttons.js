@@ -1,7 +1,9 @@
 // The Run buttons beside commands: a click types the command in the page's
 // terminal (the lessons' console blocks, the home page's commands to try).
 import { h, icon } from './dom.js';
-import { runButtonState } from './shell-text.js';
+import { heldFor, runButtonState } from './shell-text.js';
+
+const SHORT_MS = 1000; // a program that ends sooner does not disable the buttons
 
 /**
  * Run buttons for one terminal panel; create them after it, so that it
@@ -10,16 +12,27 @@ import { runButtonState } from './shell-text.js';
  */
 export function createRunButtons(vmCtrl, shell, typing) {
   const buttons = [];
-  // A foreground program such as vi would take the click's keystrokes as input.
+  // A foreground program such as vi would take the click's keystrokes as
+  // input. One that ends soon, such as gcc, only makes the click wait for
+  // the prompt (createPromptInput).
+  let busy = false;
   const render = () => {
-    const { disabled, title } = runButtonState({ vmStatus: vmCtrl.state().status, ...shell.foreground() });
+    const { disabled, title } = runButtonState({ vmStatus: vmCtrl.state().status, busy, name: shell.foreground().name });
     for (const button of buttons) {
       button.disabled = disabled;
       button.title = title;
     }
   };
-  const unsubscribers = [vmCtrl.subscribe(render),
-    ...['foreground', 'shellExit', 'rebooted'].map((event) => vmCtrl.on(event, render))];
+  const running = heldFor(SHORT_MS, (held) => {
+    busy = held;
+    render();
+  });
+  const update = () => {
+    running(shell.foreground().busy);
+    render();
+  };
+  const unsubscribers = [vmCtrl.subscribe(update), () => running(false),
+    ...['foreground', 'shellExit', 'rebooted'].map((event) => vmCtrl.on(event, update))];
   return {
     /** A button that runs cmd; before the shell runs, the panel queues the command. */
     button(cmd) {

@@ -299,6 +299,43 @@ describe('terminal panel helpers', () => {
       assert.deepEqual(sent.slice(2), ['ne\r', '[./upper hello]']);
     });
 
+    test('a click after a line and a half typed early: the line runs, then the command clears the half', () => {
+      // The shell asks for no cursor position after the first line: keys are waiting.
+      for (const early of ['echo one\recho tw', '\r\x1b[6~']) {
+        const { timers, sent, input } = setup();
+        input.type(early);
+        input.run('make test');
+        input.output();
+        input.atPrompt();
+        assert.deepEqual(sent, [early]);
+        input.output();
+        timers.advance(1000);
+        assert.deepEqual(sent, [early, '[make test]']);
+      }
+    });
+
+    test('a key that types nothing holds no waiting command back; what leaves text on the line does', () => {
+      const after = (...keys) => {
+        const { timers, sent, input } = setup();
+        input.output();
+        input.atPrompt();
+        input.run('gcc -o upper upper.c');
+        input.run('./upper hello');
+        for (const key of keys) input.type(key);
+        input.output();
+        timers.advance(1000);
+        return sent.at(-1) === '[./upper hello]';
+      };
+      // Space, Tab, Backspace, Page Down, Down, End (both forms), Esc.
+      for (const key of [' ', '\t', '\x7f', '\x1b[6~', '\x1b[B', '\x1b[F', '\x1bOF', '\x1b']) {
+        assert.equal(after(key), true, JSON.stringify(key));
+      }
+      assert.equal(after('\x1b[A'), false, 'Up brings a line back');
+      assert.equal(after('echo mi', '\x1b[D', ' '), false, 'a half line stays one');
+      for (const end of ['\r', '\x03', '\x15']) assert.equal(after('echo mi', end), true, JSON.stringify(end));
+      assert.equal(after('ls\recho mi'), false, 'pasted: a line and a half');
+    });
+
     test('a click after the shell is gone waits for the next one', () => {
       const { sent, input } = setup();
       input.output();

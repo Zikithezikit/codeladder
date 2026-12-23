@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { runButtonState } from '../src/ui/shell-text.js';
+import { heldFor, runButtonState } from '../src/ui/shell-text.js';
 import { transcriptFor } from '../src/ui/transcript.js';
 
 const exercise = { timeout_seconds: 10 };
@@ -131,6 +131,49 @@ describe('transcriptFor', () => {
     assert.match(timeout, /\n\nstopped after 25 seconds$/);
     const crashed = transcriptFor({ ...result('crashed', []), error: 'Linux is not available.' }, exercise);
     assert.equal(crashed, '$ make test\nLinux is not available.');
+  });
+});
+
+describe('heldFor', () => {
+  const setup = () => {
+    let now = 0;
+    let due = null;
+    const said = [];
+    const timers = { setTimeout: (fn, ms) => { due = { fn, at: now + ms }; return due; }, clearTimeout: (t) => { if (due === t) due = null; } };
+    const say = heldFor(1000, (held) => said.push(held), timers);
+    const wait = (ms) => {
+      now += ms;
+      if (due && due.at <= now) {
+        const { fn } = due;
+        due = null;
+        fn();
+      }
+    };
+    return { say, wait, said };
+  };
+  test('a program that ends within the second is not heard of', () => {
+    const { say, wait, said } = setup();
+    say(true);
+    wait(900);
+    say(false);
+    wait(5000);
+    assert.deepEqual(said, []);
+  });
+  test('one that stays is, once, until it ends', () => {
+    const { say, wait, said } = setup();
+    say(true);
+    wait(600);
+    say(true); // another program in its place (vi, from a script)
+    wait(400);
+    assert.deepEqual(said, [true]);
+    say(true);
+    wait(5000);
+    say(false);
+    say(false);
+    assert.deepEqual(said, [true, false]);
+    say(true);
+    wait(1000);
+    assert.deepEqual(said, [true, false, true]);
   });
 });
 
