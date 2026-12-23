@@ -471,7 +471,7 @@ programming:
   half-typed line (`commandKeys` in `src/ui/shell-text.js`; queued until
   the shell runs). The buttons are disabled when Linux cannot run here,
   and once a program other than the shell has been in the terminal's
-  foreground for a second (their title says so): the command's keys would
+  foreground for over a second (their title says so): the command's keys would
   go to that program, vi's buffer for one. A click before that waits for
   the prompt. The results' head shows the Linux VM
   state ("Linux: booting... 2.1 s", "Linux: ready"). Results: the

@@ -255,6 +255,8 @@ export function createShellPanel(vmCtrl, {
     shell = state;
     setForeground(null);
     input.shellGone();
+    // Whatever had the whole screen, such as vi, went too.
+    if (term.buffer.active.type === 'alternate') term.write('\x1b[?1049l');
   };
   const ended = (line = SHELL_ENDED) => {
     shellGone('ended');
@@ -356,6 +358,7 @@ export function createShellPanel(vmCtrl, {
     const machine = vm();
     if (!machine) return;
     if (shell === 'open') input.cancel(); // what waited for the shell that goes now
+    else if (shell === 'ended') shellGone('closed'); // the next one opens without Enter
     term.focus(); // what is typed next is for the new one
     try {
       await machine.reboot();

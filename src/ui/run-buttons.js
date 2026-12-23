@@ -3,7 +3,10 @@
 import { h, icon } from './dom.js';
 import { heldFor, runButtonState } from './shell-text.js';
 
-const SHORT_MS = 1000; // a program that ends sooner does not disable the buttons
+// A program that ends sooner does not disable the buttons. Linux reports the
+// foreground every 500 ms: between two reports, or the one that says it
+// ended would come just after this.
+const SHORT_MS = 1250;
 
 /**
  * Run buttons for one terminal panel; create them after it, so that it
