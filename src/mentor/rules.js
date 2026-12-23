@@ -322,7 +322,7 @@ export const RULES = {
     title: 'Buffered output before fork()',
     explanation: () =>
       'Text printed with stdio (`printf`, `puts`...) may still sit in the buffer when `fork()` copies the process. Then both parent and child hold a copy, and both print it: the text appears twice. ' +
-      'This happens whenever `stdout` is a pipe or file, as it is under the test harness.',
+      'That can happen whenever `stdout` is a pipe or file, as it is under the test harness.',
     fix: 'Call `fflush(stdout)` right before `fork()` (and end children with `_exit()`).',
   },
   'resource-leak': {

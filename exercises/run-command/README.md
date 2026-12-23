@@ -98,7 +98,7 @@ int main(int argc, char *argv[]) {
 ```
 
 1. `chdir` changes this process's current directory. The directory survives `exec`, so the command starts inside `DIR`.
-2. The program prints its PID before the `exec`. The `fflush` matters: when standard output is a pipe or a file, the line is still in the stdio buffer, and `exec` throws that buffer away with the rest of the program's memory.
+2. The program prints its PID before the `exec`. The `fflush` matters: when standard output is a pipe or a file, the line can still be in the stdio buffer, and `exec` throws that buffer away with the rest of the program's memory.
 3. The array that `main` got ends with a `NULL` pointer, so from `argv[2]` on it is already a complete vector: the command name, its arguments, then `NULL`. `argv + 2` points there, and the command name also becomes the new program's `argv[0]`.
 4. After `execvp` there's only the failure path. `perror` names the reason, and the program ends with `127` like a shell would. Returning from `main` is fine here: this program never calls `fork`, so no other process holds a copy of its buffers or runs its code. In a forked child you'd call `_exit(127)`.
 

@@ -299,4 +299,8 @@ Writing tests that catch real bugs:
   rather than `cat bigfile`.
 - `strerror` text differs between glibc and musl: compare with
   `strerror()` itself or with errno values, never with literal messages.
+- musl decides at its first write whether `stdout` is a terminal, so a
+  program's first line goes out at once even into a pipe or a file (glibc
+  holds it back). An experiment that a lesson suggests has to come out as
+  promised in the site's Linux and with glibc: try both.
 

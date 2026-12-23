@@ -66,7 +66,7 @@ The `stdout` buffer lives in your process's memory, and the kernel doesn't know 
 - to a file or a pipe, it is **fully buffered**: text waits until the buffer fills, until you call `fflush(stdout)`, or until the program exits;
 - `stderr` is **unbuffered**: each call writes at once.
 
-The C library picks the mode once, when the stream is first used, by looking at what descriptor 1 is then. It doesn't look again after you move descriptor 1, so a program that started on a terminal stays line buffered while its output goes to a file. Line buffered or fully buffered, text without a newline waits in the buffer.
+The C library picks the mode once, when the stream is first used, by looking at what descriptor 1 is then. It doesn't look again after you move descriptor 1, so a program that started on a terminal stays line buffered while its output goes to a file. Line buffered or fully buffered, text without a newline waits in the buffer. (musl, the C library of the Linux in this page, looks at its first write. So there a program's first line goes out at once, even into a file or a pipe, and only what comes after it waits.)
 
 ```call
 r = fflush(stream)
