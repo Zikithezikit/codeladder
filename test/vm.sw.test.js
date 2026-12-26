@@ -77,7 +77,8 @@ function loadSW({ files = {}, build = 'b1', linux = 'L1', fonts = [], fillDelay 
     if (ms > 1000) t.unref();
     return t;
   };
-  vm.runInNewContext(code, { self, caches, fetch, Response, Request, URL, setTimeout: timer, Promise });
+  const console = { warn() {} };
+  vm.runInNewContext(code, { self, caches, fetch, Response, Request, URL, setTimeout: timer, Promise, console });
   return { handlers, log, caches };
 }
 
@@ -123,6 +124,19 @@ test('guest files of this build are cached first, without the version query', as
   const second = await dispatchFetch(sw, '/linux/vm.cfg');
   assert.equal(await second.response.text(), 'cfg');
   assert.equal(sw.log.fetches.length, 1);
+});
+
+test('with the storage full, files still come from the network', async () => {
+  const sw = loadSW({ files: { '/linux/vm.cfg': 'cfg', '/exercises/index.json': '{}' }, fillDelay: 1e9 });
+  for (const name of ['codeladder-linux-L1', 'codeladder-app-b1']) {
+    const cache = await sw.caches.open(name);
+    cache.put = async () => { throw new Error('QuotaExceededError'); };
+  }
+  for (const [path, body] of [['/linux/vm.cfg?v=L1', 'cfg'], ['/exercises/index.json', '{}']]) {
+    const { response } = await dispatchFetch(sw, path);
+    assert.equal(response.status, 200, path);
+    assert.equal(await response.text(), body);
+  }
 });
 
 test('once Linux is in use, the boot files and the whole root filesystem are cached', async () => {

@@ -140,6 +140,15 @@ function guestUrl(rel) {
   return new URL(scoped(`/linux/${rel}`), self.location.origin).href;
 }
 
+/** Keep an answer. One the cache can't take (the disk is full, say) still goes to the page. */
+async function keep(cache, key, res) {
+  try {
+    await cache.put(key, res);
+  } catch (err) {
+    console.warn('not cached:', key, err);
+  }
+}
+
 async function cacheFirst(request, cacheName) {
   const cache = await caches.open(cacheName);
   const hit = await cache.match(request, { ignoreSearch: true });
@@ -150,7 +159,7 @@ async function cacheFirst(request, cacheName) {
   if (res.status === 200 && !res.redirected) {
     const url = new URL(request.url);
     url.search = '';
-    await cache.put(url.href, res.clone());
+    await keep(cache, url.href, res.clone());
   }
   return res;
 }
@@ -201,7 +210,7 @@ async function staleWhileRevalidate(event, request, cacheName, key = request) {
   const network = fetch(request)
     .then(async (res) => {
       const copy = forAppCache(res.clone(), request.mode === 'navigate');
-      if (copy) await cache.put(key, copy);
+      if (copy) await keep(cache, key, copy);
       return res;
     })
     .catch(() => null);
