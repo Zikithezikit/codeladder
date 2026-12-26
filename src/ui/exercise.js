@@ -222,8 +222,12 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
   const chip = vmChip(ctx.vm);
   // The terminal's folder, /home/learner/<slug>: the demos and the exercise's
   // files, written once per boot of Linux. Its solution follows the editor.
+  // With the page in two sides, Example's terminal has up to a tenth fewer
+  // columns than Exercise's: a run's lines must fit both.
+  const twoSides = window.matchMedia('(min-width: 1100px)');
   const shell = createShellPanel(ctx.vm, {
     dir: slug,
+    lineWidth: (cols) => (twoSides.matches ? Math.floor(cols * 0.9) : cols - 1),
     prepare: folderPreparer({
       getVm: () => ctx.vm.vm(),
       ex,

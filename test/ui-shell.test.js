@@ -1,5 +1,6 @@
 // Tests for the terminal panel's pure helpers (src/ui/shell-text.js).
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
 
 import {
@@ -14,10 +15,12 @@ import {
   createPromptInput,
   noteLines,
   formatPauseNote,
+  hasPrompt,
   isCursorReport,
   isTerminalReply,
   lastWithin,
   leaveQuestion,
+  shellPrompt,
   shellStatusText,
   showsShellOutput,
   wrapWords,
@@ -135,6 +138,22 @@ describe('terminal panel helpers', () => {
       assert.equal(wrapWords('see /home/learner/demo now', 10), 'see\n/home/learner/demo\nnow');
       assert.equal(wrapWords('', 10), '');
     });
+    test('an indented line keeps its indentation, before a longer word too', () => {
+      assert.equal(wrapWords('    expected one two', 12), '    expected\none two');
+      assert.equal(wrapWords('  /home/learner/demo', 10), '  /home/learner/demo');
+    });
+  });
+
+  test("the panel finds the shell's prompt, which the guest's profile sets", () => {
+    const profile = readFileSync(new URL('../image/guest/profile', import.meta.url), 'utf8');
+    assert.match(profile, /^ *PS1='\\u@\\h:\\w\\\$ '$/m);
+    assert.equal(shellPrompt('copy-file'), 'learner@codeladder:~/copy-file$ ');
+    for (const row of [shellPrompt('copy-file'), 'learner@codeladder:/tmp$ ls', 'no newline here learner@codeladder:~$ ', '> done']) {
+      assert.equal(hasPrompt(row), true, row);
+    }
+    for (const row of ['$ make test', '-rw-r--r-- 1 learner learner 5 a.c', 'a > b', '', undefined]) {
+      assert.equal(hasPrompt(row), false, row);
+    }
   });
 
   describe('keys sent too early would show twice, so they wait for the prompt', () => {

@@ -14,6 +14,8 @@
 // of Linux lost (its folder is written again), and calls vmCtrl.markUsed()
 // when the learner changes a file in the guest. note is the line under the
 // header (null: none) and restartConfirm what the restart dialog says.
+// lineWidth(cols) is the length of the lines the page writes, which keep
+// their breaks when the panel moves to a narrower place.
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
 
@@ -30,10 +32,12 @@ import {
   createFocusEscape,
   createPromptInput,
   formatPauseNote,
+  hasPrompt,
   isCursorReport,
   isTerminalReply,
   lastWithin,
   noteLines,
+  shellPrompt,
   shellStatusText,
   showsShellOutput,
   wrapWords,
@@ -52,6 +56,9 @@ let nextId = 1;
 
 export function createShellPanel(vmCtrl, {
   dir, onUsed = () => {}, prepare = async () => {}, note = HEADER_NOTE, restartConfirm = RESTART_CONFIRM,
+  // One column to spare: fitted again at the same width, some terminals
+  // come out one column narrower (xterm.js rounds the width of a cell).
+  lineWidth = (cols) => cols - 1,
 }) {
   // closed: no shell (not started yet, or Linux is restarting)
   // opening: TOPEN sent; open: the shell runs; ended: waits for Enter
@@ -105,6 +112,7 @@ export function createShellPanel(vmCtrl, {
     minimumContrastRatio: 4.5,
   });
   const fit = new FitAddon();
+  const promptLength = shellPrompt(dir).length;
   term.loadAddon(fit);
   // xterm.js keeps Tab (completion) and Shift+Tab: Esc then Tab leaves.
   // Esc reaches the shell only while a program (vi, less) runs.
@@ -148,7 +156,10 @@ export function createShellPanel(vmCtrl, {
       term.write('\x1b[?47l');
       term.textarea?.setAttribute('aria-describedby', keysNote.id);
     }
-    fit.fit();
+    // Never as wide as the prompt: the shell would take its cursor to be on
+    // the next row, and draw the prompt again a row too high.
+    const size = fit.proposeDimensions();
+    if (size?.cols) term.resize(size.cols === promptLength ? size.cols - 1 : size.cols, size.rows);
     flushDeferred();
   };
   const resizeObserver = new ResizeObserver(() => {
@@ -200,30 +211,45 @@ export function createShellPanel(vmCtrl, {
   };
 
   /**
-   * Lines above the shell's prompt: clear the prompt line, write them, and
-   * make the shell draw its prompt and half-typed line again (busybox line
-   * editing redraws on SIGWINCH, which only a real size change sends).
+   * How far below the row where the shell's prompt starts the cursor is: a
+   * phone may break the prompt, and any terminal a long half-typed command.
+   */
+  const rowsBelowPrompt = () => {
+    const { active } = term.buffer;
+    for (let up = 0; up <= active.cursorY; up += 1) {
+      if (hasPrompt(active.getLine(active.baseY + active.cursorY - up)?.translateToString())) return up;
+    }
+    return 0;
+  };
+
+  /**
+   * Lines above the shell's prompt: clear the prompt, write them, and make
+   * the shell draw its prompt and half-typed line again (busybox line
+   * editing redraws on SIGWINCH, which only a real size change sends). It
+   * draws them from as many rows up as they took.
    */
   const aboveThePrompt = (lines) => {
     if (shell !== 'open') {
       writeLines(lines);
       return;
     }
-    term.write(`\r\x1b[2K${lines}`, () => {
-      const machine = vm();
-      if (disposed || shell !== 'open' || !machine) return;
-      const { cols, rows } = term;
-      machine.resizeShell(cols, rows > 2 ? rows - 1 : rows + 1);
-      machine.resizeShell(cols, rows);
+    term.write('', () => {
+      if (disposed) return;
+      const up = rowsBelowPrompt();
+      term.write(`${up ? `\x1b[${up}A` : ''}\r\x1b[J${lines}${'\r\n'.repeat(up)}`, () => {
+        const machine = vm();
+        if (disposed || shell !== 'open' || !machine) return;
+        const { cols, rows } = term;
+        machine.resizeShell(cols, rows > 2 ? rows - 1 : rows + 1);
+        machine.resizeShell(cols, rows);
+      });
     });
   };
 
   // Until the terminal is on the page its width is not known, and a
   // program such as vi owns the screen while it runs.
   const noteMustWait = () => !term.element || (shell === 'open' && fg.busy);
-  // One column to spare: fitted again at the same width, some terminals
-  // come out one column narrower (xterm.js rounds the width of a cell).
-  const writeNote = (text) => aboveThePrompt(noteLines(wrapWords(text, term.cols - 1)));
+  const writeNote = (text) => aboveThePrompt(noteLines(wrapWords(text, lineWidth(term.cols))));
 
   function printNote(text) {
     if (!noteMustWait()) writeNote(text);

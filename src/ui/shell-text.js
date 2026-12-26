@@ -218,6 +218,17 @@ export function isCursorReport(data) {
   return /^\x1b\[\d+;\d+R$/.test(data);
 }
 
+/** The shell's prompt in the folder it opens in (PS1 in image/guest/profile). */
+export const shellPrompt = (dir) => `learner@codeladder:~/${dir}$ `;
+
+/**
+ * True for a terminal row that has the prompt, in whatever folder, or starts
+ * with "> ", which asks for the rest of a command.
+ */
+export function hasPrompt(row = '') {
+  return /learner@codeladder:|^> /.test(row);
+}
+
 /**
  * The page's notes as terminal lines, each ending in CR LF, in bright black:
  * the theme makes it the muted text color of Linux's side
@@ -231,13 +242,16 @@ export function noteLines(text) {
     .join('');
 }
 
-/** Text broken between words into lines of at most `cols` characters; a longer word stays whole. */
+/**
+ * Text broken between words into lines of at most `cols` characters. A longer
+ * word stays whole, and so does a line's indentation.
+ */
 export function wrapWords(text, cols) {
   return String(text).split('\n').flatMap((line) => {
     const lines = [];
     for (const word of line.split(' ')) {
       const last = lines.length - 1;
-      if (last >= 0 && lines[last].length + 1 + word.length <= cols) lines[last] += ` ${word}`;
+      if (last >= 0 && (!lines[last].trim() || lines[last].length + 1 + word.length <= cols)) lines[last] += ` ${word}`;
       else lines.push(word);
     }
     return lines;
