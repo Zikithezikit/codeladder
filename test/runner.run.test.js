@@ -442,18 +442,33 @@ describe('parseJobOutput edge cases', () => {
     assert.equal(r.tests.length, 9);
   });
 
-  test("a compiler that didn't download is not the learner's mistake", async () => {
+  test("a part of Linux that didn't download is not the learner's mistake", async () => {
     const compiled = (output, filesMissing) =>
       runExercise(fakeVM({ status: 0, output: `@@COMPILE\n${output}\n@@COMPILED 1\n`, filesMissing }), exercise, 'x');
     for (const output of ['./run.sh: line 3: tcc: I/O error', "ladder.h:92: error: include file 'dirent.h' not found"]) {
       const r = await compiled(output, true);
       assert.equal(r.status, 'crashed');
-      assert.match(r.error, /compiler didn't download/);
+      assert.match(r.error, /Linux didn't download/);
       assert.equal(r.compile.output, '');
       assert.equal((await compiled(output, false)).status, 'compile-error');
     }
+    const noScript = { status: 127, output: "sh: can't open '/etc/codeladder/run-job': I/O error\n" };
+    assert.match((await runExercise(fakeVM({ ...noScript, filesMissing: true }), exercise, 'x')).error, /Linux didn't download/);
+    assert.equal((await runExercise(fakeVM(noScript), exercise, 'x')).status, 'internal-error');
     const tests = await runExercise(fakeVM({ ...fixture('warning-pass'), filesMissing: true }), exercise, 'x');
     assert.equal(tests.status, 'passed', 'tests that ran count');
+    // Files come ahead of need: this compile didn't miss the one that failed.
+    const mistake = await compiled("copy_file.c:4: error: 'count' undeclared", true);
+    assert.equal(mistake.status, 'compile-error');
+    assert.equal(mistake.compile.diagnostics.length, 1);
+  });
+
+  test("a compile that didn't finish in time is not the learner's endless loop", async () => {
+    const killed = (output) => runExercise(fakeVM({ status: 137, output, timedOut: true }), exercise, 'x');
+    const r = await killed('@@COMPILE\nKilled\n');
+    assert.equal(r.status, 'crashed');
+    assert.match(r.error, /^the compiler didn't finish in time/);
+    assert.equal((await killed(`${ok}Killed\n`)).status, 'timeout');
   });
 
   test('runJob reporting crashed:true', async () => {

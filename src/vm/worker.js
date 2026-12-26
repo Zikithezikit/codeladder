@@ -9,8 +9,8 @@
 // Messages to the page:
 //   {type: 'progress', loadedBytes, url?}  bytes downloaded so far; url: the
 //                                    guest's file that came
-//   {type: 'unread', url}            a try to download one failed (TinyEMU
-//                                    makes up to four)
+//   {type: 'unread', url, last}      a try to download one failed; last:
+//                                    TinyEMU gives up on the file
 //   {type: 'phase', phase}           'loading' (emulator, kernel, file list)
 //                                    then 'booting' (the kernel runs)
 //   {type: 'downloading', active}    the guest waits on file downloads
@@ -166,20 +166,30 @@ function staleFatal() {
   fatal(new Error('the site was updated while Linux was running'));
 }
 
+// TinyEMU tries a file four times when the network or the server fails, and
+// once when the server says there is none (4xx).
+const TRIES = 4;
+const failedTries = new Map(); // url -> count
+
 // fetch() for everything TinyEMU downloads: notices the service worker's
 // "different Linux build" answer, and tells the page of a file that does not
 // come (the guest only sees an I/O error). It reads the whole file, so that
 // TinyEMU tries one that breaks off again, like one that never came.
 async function guestFetch(url, init) {
+  let resp = null;
   let file = null;
   try {
-    const resp = await fetch(url, init);
+    resp = await fetch(url, init);
     if (isStale(resp)) staleFatal();
     if (!resp.ok) return resp;
     file = new Response(await resp.arrayBuffer());
     return file;
   } finally {
-    if (!file) post({ type: 'unread', url });
+    if (!file) {
+      const tries = (failedTries.get(url) ?? 0) + 1;
+      failedTries.set(url, tries);
+      post({ type: 'unread', url, last: tries === TRIES || (resp?.status >= 400 && resp.status < 500) });
+    }
   }
 }
 

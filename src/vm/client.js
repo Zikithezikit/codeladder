@@ -7,7 +7,7 @@
 //   vm.onProgress = (p) => {};  // {loadedBytes, phase}
 //   await vm.boot();
 //   const out = await vm.runJob({ files: { 'run.sh': '...' }, timeoutSeconds: 10 });
-//   // out = { status, output, timedOut, crashed, truncated, durationMs }
+//   // out = { status, output, timedOut, crashed, truncated, filesMissing, durationMs }
 //
 // The terminal and the files (clmux, docs/ARCHITECTURE.md, "The console
 // protocol"):
@@ -226,6 +226,8 @@ export class LinuxVM {
           break;
         case 'unread':
           this._job?.unread.add(msg.url);
+          // Without a file of its boot, Linux hangs or comes up unable to run a test.
+          if (msg.last && this._bootReject) this._fail(generation, 'failed to fetch the files of Linux');
           break;
         case 'phase':
           this._phase = msg.phase;

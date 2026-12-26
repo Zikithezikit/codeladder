@@ -9,7 +9,7 @@ const WORKER = new URL('../src/vm/worker.js', import.meta.url).href;
 
 // The stand-in module: reports the options it was given and the arguments
 // of vm_start, then has TinyEMU download a guest file through the
-// worker's hooks (status 0: it did not come).
+// worker's hooks, trying up to four times (status 0: it did not come).
 const FAKE_EMULATOR = `
 export default async function createTinyEMU(opts) {
   const report = (what) => opts.print(JSON.stringify(what));
@@ -20,10 +20,11 @@ export default async function createTinyEMU(opts) {
     _vm_start(cfg, memoryMB, cmdline) {
       const file = opts.resolveURL(new URL('rootfs/files/0000000000000034', cfg).href);
       report({ cfg, memoryMB, cmdline, file, wasm: opts.locateFile('tinyemu.wasm') });
-      opts.fetch(file).then(async (r) => {
+      const ask = (tries) => opts.fetch(file).then(async (r) => {
         if (r.ok) opts.onDownload((await r.arrayBuffer()).byteLength, file);
         report({ fetched: r.status });
-      }, () => report({ fetched: 0 }));
+      }, () => (tries < 4 ? ask(tries + 1) : report({ fetched: 0 })));
+      ask(1);
     },
   };
   return M;
@@ -43,6 +44,7 @@ globalThis.fetch = async (url) => {
   if (workerData.stale) {
     return new Response('gone', { status: 409, headers: { 'X-CodeLadder-Stale-Linux': '1' } });
   }
+  if (workerData.lost === 'for good') return new Response('no such file', { status: 404 });
   if (workerData.lost === 'at once') throw new TypeError('Failed to fetch');
   if (workerData.lost === 'halfway') {
     return new Response(new ReadableStream({
@@ -120,8 +122,10 @@ test('the page hears of each guest file that came and of each that did not', asy
   const heard = async (lost) => (await runWorker({ lost }, (m) => m.type === 'log' && m.text.includes('fetched')))
     .filter((m) => m.type === 'unread' || m.type === 'progress');
   assert.deepEqual(await heard(null), [{ type: 'progress', loadedBytes: 4, url: FILE }]);
-  assert.deepEqual(await heard('at once'), [{ type: 'unread', url: FILE }]);
-  assert.deepEqual(await heard('halfway'), [{ type: 'unread', url: FILE }]);
+  const unread = (...lasts) => lasts.map((last) => ({ type: 'unread', url: FILE, last }));
+  assert.deepEqual(await heard('at once'), unread(false, false, false, true));
+  assert.deepEqual(await heard('halfway'), unread(false, false, false, true));
+  assert.deepEqual(await heard('for good'), unread(true));
 });
 
 test('other fatal errors are not stale', async () => {

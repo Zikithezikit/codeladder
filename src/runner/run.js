@@ -391,6 +391,9 @@ function markOutputFlood(result) {
 
 // ------------------------------------------------------------------------ run
 
+// What the shell, the dynamic linker and tcc print for a file they can't read.
+const UNREADABLE_RE = /: I\/O error\b|\b(?:file|library) '[^']*' not found$/m;
+
 const nowMs = () => (globalThis.performance?.now ? performance.now() : Date.now());
 
 /**
@@ -434,9 +437,17 @@ export async function runExercise(vm, exercise, source, options = {}) {
 
   const status = out.crashed ? -1 : Number(out.status);
   const result = parseJobOutput(out.output ?? '', status, exercise, source);
-  // tcc, or a file it reads, may not have downloaded: do not blame the code.
-  if (out.filesMissing && result.status === 'compile-error') {
-    return empty('crashed', "part of the compiler didn't download: check your connection");
+  // The job's script, tcc or a file tcc reads may not have downloaded: do not
+  // blame the code. Many files come ahead of need, so a real mistake in the
+  // code still counts while one of those is missing.
+  if (out.filesMissing && (result.status === 'internal-error' ||
+      (result.status === 'compile-error' && UNREADABLE_RE.test(result.compile.output)))) {
+    return empty('crashed', "part of Linux didn't download: check your connection");
+  }
+  // Compiling takes a second once tcc is here: the first time, it waits for
+  // its files.
+  if (result.status === 'timeout' && !/^@@COMPILED /m.test(out.output)) {
+    return empty('crashed', "the compiler didn't finish in time: on a slow connection it may still be downloading");
   }
   result.timeLimitSeconds = timeLimitSeconds;
   if (out.truncated) result.truncated = true;
