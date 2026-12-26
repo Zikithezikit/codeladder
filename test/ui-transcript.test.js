@@ -129,8 +129,9 @@ describe('transcriptFor', () => {
   test('a run that did not finish says why instead of a summary', () => {
     const timeout = transcriptFor(result('timeout', [t('a', 'loops', 'timeout')], { timeLimitSeconds: 25 }), exercise);
     assert.match(timeout, /\n\nstopped after 25 seconds$/);
-    const crashed = transcriptFor({ ...result('crashed', []), error: 'Linux is not available.' }, exercise);
-    assert.equal(crashed, '$ make test\nLinux is not available.');
+    const crashed = transcriptFor({ ...result('crashed', []), error: 'failed to fetch the files of Linux' }, exercise);
+    assert.equal(crashed, "$ make test\nLinux couldn't start because its files couldn't be downloaded. " +
+      'Check your internet connection and run the tests again.');
   });
 });
 

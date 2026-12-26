@@ -221,7 +221,9 @@ export function createShellPanel(vmCtrl, {
   // Until the terminal is on the page its width is not known, and a
   // program such as vi owns the screen while it runs.
   const noteMustWait = () => !term.element || (shell === 'open' && fg.busy);
-  const writeNote = (text) => aboveThePrompt(noteLines(wrapWords(text, term.cols)));
+  // One column to spare: fitted again at the same width, some terminals
+  // come out one column narrower (xterm.js rounds the width of a cell).
+  const writeNote = (text) => aboveThePrompt(noteLines(wrapWords(text, term.cols - 1)));
 
   function printNote(text) {
     if (!noteMustWait()) writeNote(text);
@@ -232,7 +234,7 @@ export function createShellPanel(vmCtrl, {
   /** Not while a program such as vi owns the screen. Before the shell opens, its prompt comes after the lines. */
   function printTranscript(text) {
     if (fg.busy) return false;
-    aboveThePrompt(noteLines(text));
+    writeNote(text);
     return true;
   }
 
@@ -253,10 +255,11 @@ export function createShellPanel(vmCtrl, {
   /** No shell: Linux starts or restarts ('closed'), or the shell ended. */
   const shellGone = (state) => {
     shell = state;
+    // Whatever had the whole screen, such as vi, went too. Its screen goes
+    // first: the notes that waited for it are written next.
+    if (term.buffer.active.type === 'alternate') term.write('\x1b[?1049l');
     setForeground(null);
     input.shellGone();
-    // Whatever had the whole screen, such as vi, went too.
-    if (term.buffer.active.type === 'alternate') term.write('\x1b[?1049l');
   };
   const ended = (line = SHELL_ENDED) => {
     shellGone('ended');
@@ -374,7 +377,9 @@ export function createShellPanel(vmCtrl, {
     el.dataset.state = state.status;
     restartButton.disabled = state.status === 'unavailable';
     // The machine goes away under the shell: after a reboot onRebooted opens a new one.
-    const lost = shell === 'open' && !READY.has(state.status);
+    const up = READY.has(state.status);
+    if (!up) setPause(false); // the tests that paused the terminal are gone with it
+    const lost = shell === 'open' && !up;
     if (lost) shellGone('closed');
     if (state.status === 'crashed') {
       // The watchdog reboots right after it says 'crashed', so only a
@@ -405,7 +410,6 @@ export function createShellPanel(vmCtrl, {
     vmCtrl.on('pause', setPause),
     vmCtrl.on('rebooted', () => {
       shellGone('closed');
-      setPause(false);
       open(); // prepare() says what the restart lost
     }),
   ];

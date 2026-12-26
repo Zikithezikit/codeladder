@@ -2,6 +2,8 @@
 // printed for the same run, in the harness's human format (harness/ladder.h:
 // ladder_human_result, which also prints a RUN line before each test, the failure reports and ladder_done).
 
+import { summaryText } from './format.js';
+
 const TAG_WIDTH = 8;
 const STATUS_TAG = { pass: 'OK', fail: 'FAILED', crash: 'CRASHED', timeout: 'TIMEOUT' };
 
@@ -104,7 +106,7 @@ export function transcriptFor(result, exercise) {
   } else if (result.status === 'compile-error') {
     lines.push('the program did not compile');
   } else if (result.status === 'crashed' || result.status === 'internal-error') {
-    lines.push(result.error || 'the tests stopped before they finished');
+    lines.push(summaryText(result).text);
   } else {
     const { passed, failed } = result.summary;
     lines.push('', `${passed} passed, ${failed} failed`);
