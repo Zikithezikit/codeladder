@@ -37,15 +37,28 @@ function markEntry(index) {
   const state = history.state && typeof history.state === 'object' ? history.state : {};
   history.replaceState({ ...state, [INDEX_KEY]: index }, '');
 }
-let shownIndex = entryIndex() ?? 0;
 
 // Where the reader was on each entry's page when they left it, for Back and
 // Forward: how far down the window and an exercise's own column were, and
 // the link they left by. The tab keeps them through a reload, which a phone
 // does by itself to a tab left in the background for a while.
 const PLACES_KEY = 'codeladder:places';
-const places = entryIndex() === undefined ? new Map() : keptPlaces();
+const places = keptPlaces();
+let shownIndex = entryIndex() ?? openedIndex();
 markEntry(shownIndex);
+
+/**
+ * The index of the entry the page opened at, which has none. Chrome gives a
+ * tab it dropped in the background back like this: it's the entry shown
+ * last. A new visit's entries follow the ones the tab showed before.
+ */
+function openedIndex() {
+  const last = places.get('shown') ?? -1;
+  const type = performance.getEntriesByType('navigation')[0]?.type;
+  if (type === 'reload' || type === 'back_forward') return Math.max(last, 0);
+  places.delete(last + 1); // of an entry this one replaced
+  return last + 1;
+}
 
 function keptPlaces() {
   try {
@@ -57,6 +70,7 @@ function keptPlaces() {
 
 function keepPlaces() {
   notePlace(window.scrollY);
+  places.set('shown', shownIndex);
   try {
     sessionStorage.setItem(PLACES_KEY, JSON.stringify([...places]));
   } catch {
@@ -68,7 +82,8 @@ const lessonColumn = () => main.querySelector('.ex-lesson');
 const links = () => [...document.querySelectorAll('a[href]')];
 
 function notePlace(top) {
-  if (!main.querySelector('h1')) return; // still loading: an earlier place holds
+  // Still loading, or it didn't load: an earlier place holds.
+  if (!main.querySelector('h1:not([data-failed])')) return;
   const all = links();
   const link = all.indexOf(document.activeElement);
   places.set(shownIndex, { top, column: lessonColumn()?.scrollTop ?? 0, link, href: all[link]?.href });
@@ -142,7 +157,7 @@ async function route(place) {
     document.body.dataset.route = 'not-found'; // the bar with the site's name and links
     headerSlot.replaceChildren();
     view.replaceChildren(h('section', { class: 'page narrow' },
-      h('h1', null, "This page didn't load"),
+      h('h1', { dataset: { failed: '' } }, "This page didn't load"),
       h('p', null, 'Check your connection, then reload the page.'),
       h('pre', { class: 'error-detail' }, String(err?.message ?? err))));
   }
@@ -228,7 +243,10 @@ function navigated() {
   notePlace(top);
   const place = places.get(index); // none for a new entry: it opens at its top
   shownIndex = nextIndex(index, shownIndex);
-  if (index === undefined) markEntry(shownIndex);
+  if (index === undefined) {
+    markEntry(shownIndex);
+    places.delete(shownIndex); // of an entry the new one replaced
+  }
   if (decision.action === 'step') {
     nameStep(r);
     if (r.name === 'exercise') shownPage.showStep(r.step);

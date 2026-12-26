@@ -693,7 +693,7 @@ function renderNotFound(root, slug, loadFailed) {
   document.body.dataset.route = 'not-found'; // the bar with the site's name and links
   document.title = `${loadFailed ? "This lesson didn't load" : 'Lesson not found'} · CodeLadder`;
   root.replaceChildren(h('section', { class: 'page narrow' },
-    h('h1', null, loadFailed ? "This lesson didn't load" : 'Lesson not found'),
+    h('h1', loadFailed ? { dataset: { failed: '' } } : null, loadFailed ? "This lesson didn't load" : 'Lesson not found'),
     loadFailed
       ? h('p', null, 'Check your connection, then reload the page.')
       : h('p', null, "There's no lesson called ", h('code', null, slug), '. Maybe the link is old?'),
