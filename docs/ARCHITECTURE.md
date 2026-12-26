@@ -245,8 +245,8 @@ const out = await vm.runJob({ files: {'name': Uint8Array|string, ...}, timeoutSe
 //         timedOut: status === 137, crashed: <bool>, truncated: <bool>,
 //         filesMissing: <bool>, durationMs }
 // crashed jobs have status -1 and the output that arrived; output is cut
-// after 4 Mi characters (truncated: true). filesMissing: a file of Linux
-// did not download during the job, perhaps one it had no use for (the
+// after 4 Mi characters (truncated: true). filesMissing: TinyEMU gave up on
+// a file of Linux during the job, perhaps one it had no use for (the
 // guest reads ahead). runJob rejects only if Linux cannot boot at all.
 await vm.reboot();             // fresh machine (after a crash or a hung guest)
 vm.terminal(onData)            // raw console text, for a debugging view
@@ -417,7 +417,9 @@ programming:
   page or step at its top; Back, Forward and a reload return to where the
   reader was, the focus on the link they left by (`places` in
   `src/main.js`, kept for the tab in `sessionStorage` key
-  `codeladder:places`).
+  `codeladder:places`, with the number of the entry shown last: Chrome
+  gives a tab it dropped in the background back without its entry's
+  `history.state`).
 - Home (`src/ui/home.js`): a hero with the main button and, on Linux's
   side, a real shell, then each lesson as one link across both sides, the
   calls it uses on Linux's side. Which lesson is current (the first not
@@ -526,10 +528,12 @@ programming:
   in the terminal. Notes and
   transcripts (`src/ui/shell-text.js`, `src/ui/transcript.js`) go above
   the prompt only while no program owns the screen (the shell redraws
-  its line on a size change, so the panel sends one), and before the
+  its line on a size change, so the panel sends one; it finds the prompt's
+  row by its text, `hasPrompt()`), and before the
   shell opens they are written at once, its prompt after them. Both break
-  between words at the terminal's width, so a note also waits until it is
-  on the page. Both are in bright black, which the theme makes the
+  between words at the terminal's width (on a lesson in windows from
+  1100 px a tenth sooner, for Example's narrower terminal), so a note also
+  waits until it is on the page. Both are in bright black, which the theme makes the
   muted text of Linux's side (not SGR 2, dim, which would halve the
   contrast). While a test job pauses the learner's programs a line under
   the terminal says so. Tab goes to the shell; Esc and then Tab moves
@@ -733,7 +737,9 @@ offline after the first visit). Cloudflare Pages redirects `/x.html` to `/x`, wh
 do to every exercise's `README.html`; the worker stores such a redirected
 response as a plain copy under the name the page asks for (navigations
 are never answered from a redirected response). What the browser has no
-room to store is passed on all the same. A new deploy is picked
+room to store is passed on all the same, and a kept file that is empty or
+can't be read counts as not kept: Firefox stores those when the disk is
+full, and reports no error. A new deploy is picked
 up on the next page load after the new service worker installs.
 
 `public/404.html` makes Pages answer missing paths with a real 404.
