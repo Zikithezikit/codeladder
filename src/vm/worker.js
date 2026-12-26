@@ -9,8 +9,7 @@
 // Messages to the page:
 //   {type: 'progress', loadedBytes, url?}  bytes downloaded so far; url: the
 //                                    guest's file that came
-//   {type: 'unread', url, last}      a try to download one failed; last:
-//                                    TinyEMU gives up on the file
+//   {type: 'unread', url}            TinyEMU gave up on one
 //   {type: 'phase', phase}           'loading' (emulator, kernel, file list)
 //                                    then 'booting' (the kernel runs)
 //   {type: 'downloading', active}    the guest waits on file downloads
@@ -185,11 +184,10 @@ async function guestFetch(url, init) {
     file = new Response(await resp.arrayBuffer());
     return file;
   } finally {
-    if (!file) {
-      const tries = (failedTries.get(url) ?? 0) + 1;
-      failedTries.set(url, tries);
-      post({ type: 'unread', url, last: tries === TRIES || (resp?.status >= 400 && resp.status < 500) });
-    }
+    const tries = file ? 0 : (failedTries.get(url) ?? 0) + 1;
+    const gaveUp = tries === TRIES || (resp?.status >= 400 && resp.status < 500);
+    failedTries.set(url, gaveUp ? 0 : tries); // the guest's next open starts over
+    if (gaveUp) post({ type: 'unread', url });
   }
 }
 

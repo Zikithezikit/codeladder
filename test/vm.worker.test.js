@@ -23,8 +23,11 @@ export default async function createTinyEMU(opts) {
       const ask = (tries) => opts.fetch(file).then(async (r) => {
         if (r.ok) opts.onDownload((await r.arrayBuffer()).byteLength, file);
         report({ fetched: r.status });
-      }, () => (tries < 4 ? ask(tries + 1) : report({ fetched: 0 })));
-      ask(1);
+      }, () => {
+        report('failed try ' + tries);
+        return tries < 4 ? ask(tries + 1) : report({ fetched: 0 });
+      });
+      ask(1).then(() => ask(1)).then(() => report('opened twice'));
     },
   };
   return M;
@@ -117,15 +120,18 @@ test('a "different Linux build" answer stops the emulator with stale: true', asy
   assert.match(fatal.message, /site was updated/);
 });
 
-test('the page hears of each guest file that came and of each that did not', async () => {
+test('the page hears of each guest file that came and of each that TinyEMU gave up on', async () => {
   const FILE = 'http://site.test/linux/rootfs/files/0000000000000034';
-  const heard = async (lost) => (await runWorker({ lost }, (m) => m.type === 'log' && m.text.includes('fetched')))
-    .filter((m) => m.type === 'unread' || m.type === 'progress');
+  const heard = async (lost, end = 'fetched') => (await runWorker({ lost }, (m) => m.type === 'log' && m.text.includes(end)))
+    .filter((m) => m.type === 'unread' || m.type === 'progress' || /failed try/.test(m.text))
+    .map((m) => (m.type === 'log' ? JSON.parse(m.text) : m));
   assert.deepEqual(await heard(null), [{ type: 'progress', loadedBytes: 4, url: FILE }]);
-  const unread = (...lasts) => lasts.map((last) => ({ type: 'unread', url: FILE, last }));
-  assert.deepEqual(await heard('at once'), unread(false, false, false, true));
-  assert.deepEqual(await heard('halfway'), unread(false, false, false, true));
-  assert.deepEqual(await heard('for good'), unread(true));
+  const gaveUp = { type: 'unread', url: FILE };
+  assert.deepEqual(await heard('for good'), [gaveUp]);
+  const fourTries = ['failed try 1', 'failed try 2', 'failed try 3', gaveUp, 'failed try 4'];
+  assert.deepEqual(await heard('at once'), fourTries);
+  assert.deepEqual(await heard('halfway'), fourTries);
+  assert.deepEqual(await heard('at once', 'opened twice'), [...fourTries, ...fourTries], 'each open has four tries');
 });
 
 test('other fatal errors are not stale', async () => {

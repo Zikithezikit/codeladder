@@ -226,8 +226,8 @@ export class LinuxVM {
           break;
         case 'unread':
           this._job?.unread.add(msg.url);
-          // Without a file of its boot, Linux hangs or comes up unable to run a test.
-          if (msg.last && this._bootReject) this._fail(generation, 'failed to fetch the files of Linux');
+          // Without a file of its boot (all but the preload list), Linux stops, hangs or can't run a test.
+          if (this._bootReject) this._fail(generation, 'failed to fetch the files of Linux');
           break;
         case 'phase':
           this._phase = msg.phase;

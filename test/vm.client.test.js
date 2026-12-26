@@ -389,20 +389,20 @@ test('a boot that never finishes rejects', async () => {
 });
 
 test('a file that does not download ends the boot at once, but not a machine that is up', async () => {
-  const unread = (last) => ({ type: 'unread', url: 'http://example.test/linux/kernel-riscv64.bin', last });
+  const unread = { type: 'unread', url: 'http://example.test/linux/kernel-riscv64.bin' };
   let workers = 0;
   const vm = makeVM(echoJob, {
     bootTimeoutSeconds: 1,
     createWorker: () => {
       const w = new FakeWorker(echoJob);
-      if (++workers === 1) w.postMessage = () => [false, false, false, true].forEach((last) => w.emit(unread(last)));
+      if (++workers === 1) w.postMessage = () => w.emit(unread);
       return w;
     },
   });
   await assert.rejects(vm.boot(), /failed to fetch the files of Linux/);
   assert.equal(vm.status, 'crashed');
   await vm.boot();
-  FakeWorker.instances[1].emit(unread(true));
+  FakeWorker.instances[1].emit(unread);
   assert.equal((await vm.runJob({ files: { a: 'x' } })).status, 0);
   assert.equal(vm.status, 'ready');
   vm.terminate();
