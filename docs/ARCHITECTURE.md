@@ -740,7 +740,10 @@ are never answered from a redirected response). What the browser has no
 room to store is passed on all the same, and a kept file that is empty or
 can't be read counts as not kept: Firefox stores those when the disk is
 full, and reports no error. A new deploy is picked
-up on the next page load after the new service worker installs.
+up on the next page load after the new service worker installs. The worker
+claims the open pages without waiting for the answers: Firefox asks every
+worker of a page, the C assistant's idle threads don't answer, and until
+`activate` is over (or a minute has passed) it holds the page's requests.
 
 `public/404.html` makes Pages answer missing paths with a real 404.
 Without it Pages treats the site as a single-page app and answers every

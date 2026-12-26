@@ -131,7 +131,10 @@ self.addEventListener('activate', (event) => {
       for (const name of await caches.keys()) {
         if (name.startsWith(PREFIX) && !keep.has(name)) await caches.delete(name);
       }
-      await self.clients.claim();
+      // Not awaited: Firefox asks every worker of the page, and the C
+      // assistant's idle threads don't answer. It holds the page's requests
+      // until this event is over, and that took a minute.
+      self.clients.claim().catch(() => {});
     })(),
   );
 });

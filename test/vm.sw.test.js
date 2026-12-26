@@ -49,7 +49,7 @@ class FakeCaches {
  * Load the service worker. files: path -> body served by the "network".
  * Returns the handlers plus what happened.
  */
-function loadSW({ files = {}, build = 'b1', linux = 'L1', fonts = [], fillDelay = 0, cacheNames = [] } = {}) {
+function loadSW({ files = {}, build = 'b1', linux = 'L1', fonts = [], fillDelay = 0, cacheNames = [], claim = async () => {} } = {}) {
   const handlers = {};
   const log = { fetches: [], updates: 0, skipWaiting: 0, claims: 0 };
   const caches = new FakeCaches();
@@ -59,7 +59,7 @@ function loadSW({ files = {}, build = 'b1', linux = 'L1', fonts = [], fillDelay 
     location: new URL(`${ORIGIN}/sw.js`),
     addEventListener: (type, fn) => (handlers[type] = fn),
     skipWaiting: async () => void log.skipWaiting++,
-    clients: { claim: async () => void log.claims++ },
+    clients: { claim: () => (log.claims++, claim()) },
   };
   const fetch = async (req, init = {}) => {
     const url = new URL(typeof req === 'string' ? req : req.url, ORIGIN);
@@ -246,6 +246,20 @@ test('activate deletes other CodeLadder caches and claims the pages', async () =
   await dispatch(sw, 'activate');
   assert.deepEqual((await sw.caches.keys()).sort(), ['codeladder-app-b1', 'codeladder-linux-L1', 'other']);
   assert.equal(sw.log.claims, 1);
+});
+
+test('activate does not wait for the pages to answer the claim', async () => {
+  // Firefox asks every worker of a page, and an idle thread of the C
+  // assistant never answers. It holds the page's requests until this event
+  // is over, or for a minute.
+  const sw = loadSW({ cacheNames: ['codeladder-app-b0'], claim: () => new Promise(() => {}) });
+  const over = await Promise.race([
+    dispatch(sw, 'activate').then(() => true),
+    new Promise((resolve) => setTimeout(resolve, 200, false)),
+  ]);
+  assert.equal(over, true);
+  assert.equal(sw.log.claims, 1);
+  assert.deepEqual(await sw.caches.keys(), []);
 });
 
 test('downloads and other paths are left to the network', async () => {
