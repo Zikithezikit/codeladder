@@ -147,7 +147,8 @@ An exercise's `timeout_seconds` (default 10) sets three limits:
   `tools/check_exercises.py` use the same formula);
 - per job: the runner sends `RUN <id> <timeout_seconds + 15>`, the 15 s
   (`COMPILE_ALLOWANCE_SECONDS`) being for TinyCC, and run-job kills
-  run.sh after that many seconds (status 137);
+  run.sh after that many seconds (status 137; if TinyCC was not done by
+  then, the page says it may still be downloading on a slow connection);
 - watchdog: if the guest has not answered 20 s after the job's limit
   (more while it is still downloading files), the page reboots the VM
   and reports the job as `crashed`.
@@ -237,15 +238,16 @@ import { LinuxVM } from './vm/client.js';
 const vm = new LinuxVM({ base: '/linux/' });   // nothing loads until boot()
 vm.onStatus = (s) => {};       // 'idle' | 'loading' | 'booting' | 'ready' | 'busy' | 'crashed'
 vm.onProgress = (p) => {};     // {loadedBytes, phase} while downloading/booting
-await vm.boot();               // resolves at CLREADY (after CLVERSION 2)
+await vm.boot();               // resolves at CLREADY (after CLVERSION 2); rejects once
+                               // TinyEMU gives up on a file (network errors: four tries)
 const out = await vm.runJob({ files: {'name': Uint8Array|string, ...}, timeoutSeconds });
 // out = { status: <number>, output: '<text between CLBEGIN and CLEND, \r stripped>',
 //         timedOut: status === 137, crashed: <bool>, truncated: <bool>,
 //         filesMissing: <bool>, durationMs }
 // crashed jobs have status -1 and the output that arrived; output is cut
 // after 4 Mi characters (truncated: true). filesMissing: a file of Linux
-// did not download, so a compile error may not be the code's. runJob
-// rejects only if Linux cannot boot at all.
+// did not download during the job, perhaps one it had no use for (the
+// guest reads ahead). runJob rejects only if Linux cannot boot at all.
 await vm.reboot();             // fresh machine (after a crash or a hung guest)
 vm.terminal(onData)            // raw console text, for a debugging view
 vm.generation                  // bumped by every boot and reboot (read-only)
@@ -326,7 +328,8 @@ result = {
             output: '<what the test printed>', failure: null | Failure,
             signal: null | {number, name}, warnings: [Warning] }],
   summary: { passed, failed, total },
-  error?,             // why there are no results: Linux, or the compiler's download, failed
+  error?,             // why there are no results: Linux failed, a file the compiler needs
+                      // did not download, or the compiler was not done in time
   durationMs,
   timeLimitSeconds,   // the job's limit (timeout_seconds + compile allowance)
   outputFlood?,       // true: the job printed without end and Linux was restarted
@@ -411,8 +414,10 @@ programming:
   hash at all; leaving home or an exercise while a program runs in the
   terminal's foreground asks "vi is still running in the terminal; leave
   anyway?", and a cancel puts the previous address back. A link opens a
-  page or step at its top; Back and Forward return to where the reader
-  was, the focus on the link they left by (`places` in `src/main.js`).
+  page or step at its top; Back, Forward and a reload return to where the
+  reader was, the focus on the link they left by (`places` in
+  `src/main.js`, kept for the tab in `sessionStorage` key
+  `codeladder:places`).
 - Home (`src/ui/home.js`): a hero with the main button and, on Linux's
   side, a real shell, then each lesson as one link across both sides, the
   calls it uses on Linux's side. Which lesson is current (the first not
@@ -522,9 +527,9 @@ programming:
   transcripts (`src/ui/shell-text.js`, `src/ui/transcript.js`) go above
   the prompt only while no program owns the screen (the shell redraws
   its line on a size change, so the panel sends one), and before the
-  shell opens they are written at once, its prompt after them; notes
-  break between words at the terminal's width, so they also wait until
-  it is on the page. Both are in bright black, which the theme makes the
+  shell opens they are written at once, its prompt after them. Both break
+  between words at the terminal's width, so a note also waits until it is
+  on the page. Both are in bright black, which the theme makes the
   muted text of Linux's side (not SGR 2, dim, which would halve the
   contrast). While a test job pauses the learner's programs a line under
   the terminal says so. Tab goes to the shell; Esc and then Tab moves
@@ -538,7 +543,8 @@ programming:
   printed for the same run (compiler messages, each test's `RUN`/`OK`/
   `FAILED` lines with what it printed, the failure reports, the hints after
   an early exit and the fd-leak/zombie/child/memory warnings, the
-  summary), built from the job's result. Run tests itself runs a job (see
+  summary), built from the job's result, or the results panel's sentence
+  when Linux could not run them. Run tests itself runs a job (see
   "Running a job"), not `make test` in the terminal: the job's result is
   what the progress record and the results panel show, and the learner's
   programs are paused while it runs.
@@ -726,7 +732,8 @@ stale-while-revalidate for the app shell (fonts included) and
 offline after the first visit). Cloudflare Pages redirects `/x.html` to `/x`, which it would
 do to every exercise's `README.html`; the worker stores such a redirected
 response as a plain copy under the name the page asks for (navigations
-are never answered from a redirected response). A new deploy is picked
+are never answered from a redirected response). What the browser has no
+room to store is passed on all the same. A new deploy is picked
 up on the next page load after the new service worker installs.
 
 `public/404.html` makes Pages answer missing paths with a real 404.
