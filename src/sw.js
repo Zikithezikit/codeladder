@@ -149,9 +149,19 @@ async function keep(cache, key, res) {
   }
 }
 
+/**
+ * The kept answer, if it can be read and has anything in it: on a full disk
+ * Firefox keeps an empty file, and the put reports no error.
+ */
+async function kept(cache, key, options) {
+  const hit = await cache?.match(key, options).catch(() => null);
+  const size = await hit?.clone().arrayBuffer().then((b) => b.byteLength, () => 0);
+  return size ? hit : null;
+}
+
 async function cacheFirst(request, cacheName) {
-  const cache = await caches.open(cacheName);
-  const hit = await cache.match(request, { ignoreSearch: true });
+  const cache = await caches.open(cacheName).catch(() => null);
+  const hit = await kept(cache, request, { ignoreSearch: true });
   if (hit) return hit;
   // Revalidate with the server so a new cache never stores a stale file
   // from the HTTP cache (all of /linux/ must come from the same build).
@@ -176,7 +186,7 @@ async function fillLinuxCache() {
   const res = await fetch(headUrl, { cache: 'no-cache' });
   if (res.status !== 200 || res.redirected) return;
   const head = await res.clone().text();
-  const cached = await cache.match(headUrl);
+  const cached = await kept(cache, headUrl);
   // A different head: the site was deployed again since this worker
   // started, and the network no longer has this cache's files.
   if (cached && (await cached.text()) !== head) return;
@@ -188,7 +198,7 @@ async function fillLinuxCache() {
   }
   await eachLimited([...LINUX_BOOT, ...files], 2, async (rel) => {
     const url = guestUrl(rel);
-    if (await cache.match(url)) return;
+    if (await kept(cache, url)) return;
     const r = await fetch(url, { cache: 'no-cache' });
     if (r.status === 200 && !r.redirected) await cache.put(url, r);
   });
@@ -205,8 +215,8 @@ function staleLinux() {
 }
 
 async function staleWhileRevalidate(event, request, cacheName, key = request) {
-  const cache = await caches.open(cacheName);
-  const hit = await cache.match(key);
+  const cache = await caches.open(cacheName).catch(() => null);
+  const hit = await kept(cache, key);
   const network = fetch(request)
     .then(async (res) => {
       const copy = forAppCache(res.clone(), request.mode === 'navigate');
