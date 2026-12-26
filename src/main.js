@@ -38,22 +38,40 @@ function markEntry(index) {
   history.replaceState({ ...state, [INDEX_KEY]: index }, '');
 }
 let shownIndex = entryIndex() ?? 0;
-markEntry(shownIndex);
+
 // Where the reader was on each entry's page when they left it, for Back and
 // Forward: how far down the window and an exercise's own column were, and
-// the link they left by.
-const places = new Map();
-// The browser scrolls for Back and Forward between popstate and hashchange.
-let scrolled = 0;
-window.addEventListener('popstate', () => { scrolled = window.scrollY; });
+// the link they left by. The tab keeps them through a reload, which a phone
+// does by itself to a tab left in the background for a while.
+const PLACES_KEY = 'codeladder:places';
+const places = entryIndex() === undefined ? new Map() : keptPlaces();
+markEntry(shownIndex);
+
+function keptPlaces() {
+  try {
+    return new Map(JSON.parse(sessionStorage.getItem(PLACES_KEY)));
+  } catch {
+    return new Map(); // storage is blocked
+  }
+}
+
+function keepPlaces() {
+  notePlace(window.scrollY);
+  try {
+    sessionStorage.setItem(PLACES_KEY, JSON.stringify([...places]));
+  } catch {
+    // storage is full or blocked: after a reload, pages open at their top
+  }
+}
 
 const lessonColumn = () => main.querySelector('.ex-lesson');
 const links = () => [...document.querySelectorAll('a[href]')];
 
-function placeNow() {
+function notePlace(top) {
+  if (!main.querySelector('h1')) return; // still loading: an earlier place holds
   const all = links();
   const link = all.indexOf(document.activeElement);
-  return { top: scrolled, column: lessonColumn()?.scrollTop ?? 0, link, href: all[link]?.href };
+  places.set(shownIndex, { top, column: lessonColumn()?.scrollTop ?? 0, link, href: all[link]?.href });
 }
 
 /** The page is shown from its top; take the reader back to their place. */
@@ -130,9 +148,8 @@ async function route(place) {
   }
   // Move focus to the new content for keyboard and screen reader users,
   // except on the first load.
-  if (route.loaded) focusTitle();
+  if (token > 1) focusTitle();
   if (place) returnTo(place);
-  route.loaded = true;
 }
 
 function focusTitle() {
@@ -161,11 +178,28 @@ document.addEventListener('click', (event) => {
   if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   const link = event.target instanceof Element ? event.target.closest('a[href^="#"]') : null;
   if (!link) return;
-  const id = inPageAnchor(link.getAttribute('href'));
+  const id = inPageAnchor(link.dataset.section ?? link.getAttribute('href'));
   if (id !== null && focusAnchor(id)) event.preventDefault();
 });
 
-window.addEventListener('hashchange', () => {
+// For Back and Forward the browser scrolls between popstate and hashchange.
+// Several quick presses may all send popstate first: the reader's place is
+// the first one's.
+let scrolled = null;
+window.addEventListener('popstate', () => {
+  if (location.hash === shownHash) { // no hashchange will follow
+    // Firefox drops an entry's state when its own address is followed again.
+    if (entryIndex() === undefined) markEntry(shownIndex);
+    if (entryIndex() === shownIndex) return;
+    setTimeout(navigated); // another entry of the same address
+  }
+  scrolled ??= window.scrollY;
+});
+window.addEventListener('hashchange', navigated);
+
+function navigated() {
+  const top = scrolled ?? window.scrollY;
+  scrolled = null;
   // A hash like #main typed or restored from history: scroll, do not route.
   const id = inPageAnchor(location.hash);
   if (id !== null && focusAnchor(id)) return;
@@ -191,7 +225,7 @@ window.addEventListener('hashchange', () => {
     history.go(decision.delta);
     return;
   }
-  places.set(shownIndex, placeNow());
+  notePlace(top);
   const place = places.get(index); // none for a new entry: it opens at its top
   shownIndex = nextIndex(index, shownIndex);
   if (index === undefined) markEntry(shownIndex);
@@ -204,7 +238,7 @@ window.addEventListener('hashchange', () => {
     return;
   }
   route(place);
-});
+}
 
 // ---- progress shared with other tabs, and storage problems ----
 window.addEventListener('storage', (event) => {
@@ -242,11 +276,15 @@ function updateBanner({ quiet = false } = {}) {
 }
 ctx.progress.subscribe(() => updateBanner());
 updateBanner({ quiet: true });
-window.addEventListener('pagehide', () => ctx.progress.flush());
+function keepAll() {
+  ctx.progress.flush();
+  keepPlaces();
+}
+window.addEventListener('pagehide', keepAll);
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') ctx.progress.flush();
+  if (document.visibilityState === 'hidden') keepAll();
 });
-route();
+route(places.get(shownIndex)); // after a reload, where the reader was
 
 if ('serviceWorker' in navigator) {
   if (DEV) {

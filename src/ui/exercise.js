@@ -83,6 +83,7 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
     console.error(err);
     ex = undefined;
   }
+  if (!root.isConnected) return null; // the reader went on to another page
   if (!ex) {
     renderNotFound(root, slug, ex === undefined);
     return null;
@@ -131,7 +132,9 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
     .map((heading) => ({ id: heading.id, text: heading.textContent })));
   const tocNav = h('nav', { class: 'ex-toc kernel', 'aria-labelledby': 'toc-title', hidden: !toc.length },
     h('h2', { id: 'toc-title', class: 'toc-title' }, 'On this page'),
-    h('ol', null, toc.map((entry) => h('li', null, h('a', { href: entry.href }, entry.text)))));
+    // The address is the lesson's, for a new tab; a click goes to the section (src/main.js).
+    h('ol', null, toc.map((entry) => h('li', null,
+      h('a', { href: stepHref('learn'), dataset: { section: entry.href } }, entry.text)))));
   stepViews.get('learn').append(nextStepLink('example', 'See the example'));
   stepViews.get('example').append(nextStepLink('exercise', 'Start the exercise'));
 
@@ -325,9 +328,7 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
   const layout = h('div', { class: 'ex-layout' }, lessonColumn, exampleSide, workspace);
   const page = h('article', { class: 'ex-page', 'aria-labelledby': 'ex-title' }, layout);
   root.replaceChildren(page);
-  // A page whose load was overtaken by another navigation is not shown, and
-  // does not take the header.
-  if (root.isConnected) headerSlot?.replaceChildren(...headerParts);
+  headerSlot?.replaceChildren(...headerParts);
 
   // ---- editors ----
   let settings = getEditorSettings();
@@ -689,7 +690,6 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
 }
 
 function renderNotFound(root, slug, loadFailed) {
-  if (!root.isConnected) return; // overtaken by another navigation
   document.body.dataset.route = 'not-found'; // the bar with the site's name and links
   document.title = `${loadFailed ? "This lesson didn't load" : 'Lesson not found'} · CodeLadder`;
   root.replaceChildren(h('section', { class: 'page narrow' },

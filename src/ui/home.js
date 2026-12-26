@@ -126,6 +126,7 @@ function callsFitter(content) {
 /** Returns {name, leaveQuestion(), dispose()}, as the exercise page does. */
 export async function renderHome(root, ctx) {
   const index = await loadIndex();
+  if (!root.isConnected) return null; // the reader went on to another page
   const { progress } = ctx;
   document.title = 'CodeLadder: the Linux system-call API in C';
 
