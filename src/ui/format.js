@@ -217,6 +217,9 @@ export function summaryText(result, { timeoutSeconds, built, before } = {}) {
       if (result.outputFlood) {
         return { kind: 'fail', text: "Your program wouldn't stop printing, so Linux had to be restarted. Look for a loop that never ends, and take out any debug prints inside loops." };
       }
+      if (result.truncated && !result.error) {
+        return { kind: 'fail', text: 'Your program printed so much that the rest of the run was cut off, results included. Look for a loop that never stops printing.' };
+      }
       return result.error
         ? { kind: 'error', text: vmErrorText(result.error) }
         : { kind: 'fail', text: `The test program stopped before it got through all the tests (${passed} of ${total} passed).` };

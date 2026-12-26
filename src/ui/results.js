@@ -202,7 +202,8 @@ export function renderResults(result, findings, context) {
     if (result.status === 'internal-error' && result.error) {
       parts.push(h('p', { class: 'muted small' }, result.error));
     }
-    if (result.truncated) {
+    // The outcome of a run that ended this way says it.
+    if (result.truncated && result.status !== 'crashed') {
       parts.push(h('p', { class: 'muted small' },
         'The program printed so much that the rest was cut off. Is there a loop that never stops printing?'));
     }

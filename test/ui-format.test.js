@@ -104,6 +104,12 @@ describe('summaries', () => {
     assert.equal(summaryText({ status: 'internal-error' }).kind, 'error');
   });
 
+  test('tests whose results were cut off with the output are not said to have stopped', () => {
+    const crashed = { status: 'crashed', summary: { passed: 2, total: 12 } };
+    assert.match(summaryText(crashed).text, /stopped before it got through all the tests \(2 of 12 passed\)/);
+    assert.match(summaryText({ ...crashed, truncated: true }).text, /printed so much that the rest of the run was cut off/);
+  });
+
   test('a run that fails is compared with the one before', () => {
     const text = (passed, before) => summaryText({ status: 'failed', summary: { passed, total: 9 } }, { before }).text;
     assert.equal(text(0), 'None of the 9 tests pass yet.');
