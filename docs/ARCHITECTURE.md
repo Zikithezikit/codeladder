@@ -18,10 +18,13 @@ exercises/<slug>/           one exercise (see docs/EXERCISES.md)
 harness/ladder.h            the C test harness every test file uses
 image/                      how the Linux guest is built (Docker, pinned versions)
   assemble_rootfs.sh          riscv64 Alpine rootfs from packages (no emulation needed)
+  man_pages.sh                which manual pages the guest has; makes one for each busybox
+                              command (busybox_pages.awk, busybox_pages.txt) and man's index
   fetch_sources.sh            the packages' recipes, sources and exact .apk files
   guest/                      init (rc, inittab, profile), clmux (the console
-                              multiplexer, C), run-job (runs a test job) and
-                              the gcc wrapper for TinyCC
+                              multiplexer, C), run-job (runs a test job), the gcc
+                              wrapper for TinyCC, the script around mandoc's man,
+                              and the manual pages of gcc and ulimit
   licenses/                   license texts of the guest's components
   packages.lock               the Alpine package versions in the guest
   build.sh                    builds everything below into image/out/; its
@@ -59,7 +62,22 @@ dist/                       build output (git-ignored), deployed by Cloudflare P
   signalfd, timerfd, eventfd, Unix and INET sockets (loopback), tmpfs,
   /dev/shm, /proc.
 - Userland: Alpine edge riscv64: musl, busybox (`sh`, `vi`), TinyCC
-  (`tcc`), musl-dev headers, GNU make, strace.
+  (`tcc`), musl-dev headers, GNU make, strace, `man` (mandoc) and `less`.
+- The manual (`image/man_pages.sh`) has about 1,900 pages: sections 2 to
+  7 of the Linux man-pages project, and a page for every command here.
+  BusyBox describes all its commands in one page, so each gets its own,
+  cut from that one. The shell's built-ins have their POSIX pages, in
+  section 1p, after the others: `man kill` is about this `kill`. `gcc` and
+  the shell's `ulimit` have pages written for this guest (`image/guest/`).
+  What the packages say about commands the guest lacks is left out.
+- `/usr/local/bin/man` (`image/guest/man`) is a sh script around mandoc's
+  `man`. Into a pipe or a file it writes plain text: mandoc marks bold
+  letters there too (`N`, backspace, `N`), and `man 2 open | grep O_EXCL`
+  would find nothing. It opens several pages (`man -a kill`) one after the
+  other, since mandoc unpacks only the first, and it shows section 3 for
+  `man exit`, `man readdir` and `man syslog`, whose pages in section 2 are
+  about other functions. `man break` is the shell's `break`, for the same
+  reason.
 - `/usr/bin/gcc` (`image/guest/gcc`, also as `cc`) is a sh wrapper that
   runs `tcc` with gcc's usual flags, so lesson commands and the exercise
   Makefile work as written: it drops `-O*` and `-std=` values other than
@@ -78,6 +96,10 @@ dist/                       build output (git-ignored), deployed by Cloudflare P
   `/home/learner`). `/etc/profile` gives its login shell the prompt
   `learner@codeladder:<cwd>$ `, the same three `ulimit` values as jobs,
   and `TMPDIR=$HOME/.tmp` (learner cannot always write to the 9p `/tmp`).
+  `LESS` holds the options of `less`, with a bottom line that says how to
+  leave it and fits a phone. `LESSSECURE_DISALLOW` switches off its keys
+  that start other programs (`v`, `!`): the page would go on taking the
+  terminal for less's, where a click types `q`.
 - `/etc/codeladder/clmux` runs on the console as root, started by
   `/etc/inittab` (respawned if it dies): a static C program
   (`image/guest/clmux.c`, built by the `clmux` step of `image/build.sh`)
@@ -185,7 +207,7 @@ names (letters, digits, `.`, `_`, `-`; not starting with `.`) under
 | `CLTEXIT` | the shell ended by itself (`exit`, Ctrl-D) or could not start; the page offers a new one (`TOPEN`). It names no session: while a `TOPEN` is pending the page ignores it (it is the end of the session being replaced, which may arrive just before clmux reads the `TOPEN`), and a new shell that could not start is caught by the page's time limit on `CLTOPEN` |
 | `CLPUT <id> <status>` | `PUT <id>` is done: 0 = unpacked; 254 = no such archive or a bad name; else tar's status |
 | `CLFILE <dir> <name> p\|t <base64>` | the watched file as `WATCH` found it, or after it was written and closed or a file was moved onto it: its whole content (empty payload: an empty file); `-` instead of the content if it is over 200 000 bytes (always with `t`). The tag says where the content came from: `p` if it is exactly what the last successful `PUT` wrote to that file (same size and fingerprint, see `PUT`), `t` otherwise (changed in the guest, or a file no `PUT` wrote, or whose record was dropped). Sending `t` drops the file's record: the page has been told the file moved on from its write, and may have taken that change without writing. A text the guest writes that equals the last `PUT`'s is `p` while no change was reported since (the file is then the page's write), and `t` after one (vi's undo or `cp` putting back the page's write after the page took a change). Writes by `PUT` are reported too, always after their `CLPUT` (the watch waits while a `PUT` runs). |
-| `CLFG 1 <name>`, `CLFG 0` | a program other than the shell (its process group leader's name, e.g. `vi`) is or is no longer in the terminal's foreground; polled every 500 ms, sent on change |
+| `CLFG 1 <name>`, `CLFG 0` | a program other than the shell (the name of its process group's leader, e.g. `vi`, or, when that has ended, of one still running, e.g. `less` in `ls \| less`) is or is no longer in the terminal's foreground; polled every 500 ms, sent on change |
 
 Order and flow (clmux is one `poll` loop, commands are handled in order):
 
@@ -261,6 +283,10 @@ vm.onFileChanged = ({dir, name, data, fromPage}) => {};  // CLFILE; data null: o
 vm.onForeground = ({busy, name}) => {};    // CLFG (name '' when not busy)
 vm.onPause = (paused) => {};               // CLPAUSE around every job
 vm.onRebooted = () => {};                  // after the CLREADY of every boot but the first
+vm.onUnread = () => {};                    // a guest file didn't download, for a program in the
+                                           // terminal, which got an I/O error (a job's result
+                                           // says so itself)
+vm.onDownloading = (active) => {};         // Linux waits for guest files, or no longer does
 await vm.openShell(dir, {cols, rows});     // TSIZE + TOPEN; resolves on CLTOPEN, rejects
                                            // (err.timedOut) after 30 s without one, not
                                            // counting a job or PUT in flight
@@ -304,16 +330,27 @@ new shell, sending it on `CLTOPEN`. Both happen as the frames are parsed,
 so the new shell's first output, often in the same chunk as `CLTOPEN`, is
 kept.
 
-Deploys: the worker requests every guest file with `?v=<linux hash>`. If
-the service worker already serves a different Linux build, it answers 409
-with `X-CodeLadder-Stale-Linux`; `LinuxVM` then restarts the machine on
+Deploys: the worker requests every guest file with `?v=<linux hash>`, and
+the site names the Linux that a file is from in `X-CodeLadder-Linux`
+(`public/_headers`; `tools/build.mjs` fills in the hash). If the service
+worker already serves a different Linux build, or the site answers from
+one, it keeps nothing and answers 409 with `X-CodeLadder-Stale-Linux`.
+(`tinyemu.js` is asked for without `?v=`, since `import()` can't read a
+409: it comes from whatever build the site has, and the next file gets
+the 409.) Without a service worker the VM worker looks at the site's
+header itself. `LinuxVM` then restarts the machine on
 the current build and re-runs the job, so one machine never mixes files
 of two builds (the root filesystem's file names are sequential ids). A
-guest whose clmux sends no `CLVERSION 2` before `CLREADY` (an older
-Linux, from a service worker that has not taken the new build yet) is
-handled the same way: one restart, and if the guest is still the wrong
-one a minute later, the machine stops with "the site was updated while
-Linux was running: reload the page".
+page of the new build may still be answered by the old service worker,
+which stays while it is busy: it fills its cache (ten seconds and more),
+or passes on the C assistant over a slow line. Then that restart waits
+until the new one is in control, and asks the old one again every 30
+seconds. A guest whose clmux sends no `CLVERSION 2` before `CLREADY` (an
+older Linux, from a service worker that has not taken the new build yet)
+is handled the same way. If Linux is refused again within a minute, and
+there was no newer service worker to wait for the time before, the
+machine stops with "the site was updated while Linux was running: reload
+the page".
 
 `src/runner/` turns an exercise + the student's code into a job and the
 job's output into a result for the UI:
@@ -411,9 +448,10 @@ programming:
   address is rewritten to name it; a reload, Back and an address that names
   a step open that step. A step change keeps the page (editor,
   terminal and file sync), and so does `#/` from home's other address, no
-  hash at all; leaving home or an exercise while a program runs in the
-  terminal's foreground asks "vi is still running in the terminal; leave
-  anyway?", and a cancel puts the previous address back. A link opens a
+  hash at all; leaving home or an exercise while a program other than a
+  pager (`less`, `more`, `man`) runs in the terminal's foreground asks "vi
+  is still running in the terminal; leave anyway?", and a cancel puts the
+  previous address back. A link opens a
   page or step at its top; Back, Forward and a reload return to where the
   reader was, the focus on the link they left by (`places` in
   `src/main.js`, kept for the tab in `sessionStorage` key
@@ -432,9 +470,10 @@ programming:
 - Home's shell (`src/ui/home-shell.js`): the terminal panel below, in
   `/home/learner/demo`, which has the demo program of a real lesson
   (written once per boot of Linux), and three commands from that lesson's
-  README with Run buttons (`src/ui/run-buttons.js`, as in the lessons).
-  Those three do not count as using the terminal (see "Leaving"); typing
-  does. Under 48rem, where the prompt alone would fill a line, Linux's side
+  README and `man 2 read`, with Run buttons (`src/ui/run-buttons.js`, as in
+  the lessons). None of the four counts as using the terminal (see
+  "Leaving"); typing does. Under 48rem, where the prompt alone would fill a
+  line, Linux's side
   is empty and Linux is neither downloaded nor started: it starts when the
   terminal first has a size.
 - Exercise page (`src/ui/exercise.js`), in three steps, from the build's
@@ -480,10 +519,13 @@ programming:
   command at the prompt, after Ctrl-E and Ctrl-U, which clear a
   half-typed line (`commandKeys` in `src/ui/shell-text.js`; queued until
   the shell runs). The buttons are disabled when Linux cannot run here,
-  and once a program other than the shell has been in the terminal's
-  foreground for over a second (their title says so): the command's keys would
+  and once a program other than the shell or a pager has been in the
+  terminal's foreground for over a second (their title says so): the
+  command's keys would
   go to that program, vi's buffer for one. A click before that waits for
-  the prompt. The results' head shows the Linux VM
+  the prompt. Every `man 2 open` in the Exercise step is a button too: it
+  opens that page in the terminal, and where the parts stack it scrolls
+  there. The results' head shows the Linux VM
   state ("Linux: booting... 2.1 s", "Linux: ready"). Results: the
   outcome first (in the head, in place of the title "Results"; from the
   second run on it says how many more or fewer tests pass than last time),
@@ -522,10 +564,10 @@ programming:
   does a command clicked while another runs; clicked commands are typed
   one per prompt, in order with what was typed, and not over a line
   begun after the click: they wait for its Enter (`createPromptInput`; a
-  key that types nothing, such as Page Down, begins no line).
-  Sent sooner, the tty would echo them once by itself. Restart Linux
-  forgets the commands that waited for the old shell and puts the focus
-  in the terminal. Notes and
+  key that types nothing, such as Page Down, begins no line, and neither
+  does what is typed into an open page). Sent sooner, the tty would echo
+  them once by itself. Restart Linux forgets the commands that waited for
+  the old shell and puts the focus in the terminal. Notes and
   transcripts (`src/ui/shell-text.js`, `src/ui/transcript.js`) go above
   the prompt only while no program owns the screen (the shell redraws
   its line on a size change, so the panel sends one; it finds the prompt's
@@ -536,12 +578,29 @@ programming:
   waits until it is on the page. Both are in bright black, which the theme makes the
   muted text of Linux's side (not SGR 2, dim, which would halve the
   contrast). While a test job pauses the learner's programs a line under
-  the terminal says so. Tab goes to the shell; Esc and then Tab moves
+  the terminal says so, in the place of the keys note: the terminal keeps
+  its height, which a page that opens as the run ends might otherwise get
+  wrong. Tab goes to the shell; Esc and then Tab moves
   focus out (a note under the terminal says so), and so does a Tab right
   after the one that brought focus in: who tabs through the page passes
   the terminal. Esc itself reaches the shell only while a program (vi,
   less) runs: at busybox's prompt a lone ESC would make it throw away
   the next burst of input as an unknown key sequence.
+  A page open in `less` (`man`) is only for reading, so it holds nothing
+  up: a clicked command closes it first (`isPager`, `CLOSE_PAGER`),
+  leaving the lesson doesn't ask, and its keys don't count as using the
+  terminal. While a program has the whole screen, the wheel and a finger
+  send it arrow keys, one for each row they pass (xterm.js sends one per
+  turn of the wheel and knows no touch), until a key is pressed: the rest
+  of a trackpad's flick would otherwise go on at the prompt, after `q`, and
+  bring back old commands (`createWheelTurns`). A click with a finger leaves
+  the focus where it is, or the phone's keyboard would cover the page. With
+  text selected, Ctrl+C copies it, once: the next one is the program's
+  again (on a Mac ⌘C copies). While Linux waits over 0.7 s for its files,
+  as before the first `man` or `gcc`, the status says "Loading files…", and
+  so does the one above the results (`loadingFiles` in the state of
+  `src/ui/vm.js`); if one doesn't come, a note in the terminal says why the
+  program failed (`UNREAD_NOTE`).
 - Run tests in the exercise step prints a `make test`-style transcript in
   the terminal (`src/ui/transcript.js`): the lines `make test` would have
   printed for the same run (compiler messages, each test's `RUN`/`OK`/
@@ -733,7 +792,14 @@ in the background once Linux is in use; see "Deploys" above),
 cache-first for `/clangd/*` (one cache per hash of `vendor/clangd`),
 stale-while-revalidate for the app shell (fonts included) and
 `/exercises/*` (every exercise is precached at install, so the site works
-offline after the first visit). Cloudflare Pages redirects `/x.html` to `/x`, which it would
+offline after the first visit). Of the 1,900 manual pages the background
+fill takes only those the lessons name (`linuxFill` in `tools/build.mjs`
+lists the guest's files for it); any other is cached when it is read.
+With no network, opening one that isn't cached fails after two seconds
+with an I/O error, and the terminal says to check the connection. One
+that stalls is given up after ten: TinyEMU serves one file at a time, so
+everything in Linux waits with it, a test run as well.
+Cloudflare Pages redirects `/x.html` to `/x`, which it would
 do to every exercise's `README.html`; the worker stores such a redirected
 response as a plain copy under the name the page asks for (navigations
 are never answered from a redirected response). What the browser has no
@@ -788,11 +854,12 @@ fonts it preloads; `_headers` lets browsers keep them for a year. The guest's li
 - `node tools/vm_smoke.mjs [--all]`: exercises in the browser's wasm
   Linux, headless in Node. `--shell` checks the terminal instead: the
   exercise folder, a shell in it, the guest's clock and `/dev/stdout`,
-  click-to-run over a half-typed line, a demo compiled and run, `make
-  test` twice (no clock skew, no second compile), the file sent on
-  `WATCH`, an edit in `vi` reported as a file change, a change made while
-  another file was watched, test jobs while a program runs and while the
-  shell floods the console, and a reboot.
+  click-to-run over a half-typed line, the manual (every page the lessons
+  name), a demo compiled and run, `make test` twice (no clock skew, no
+  second compile), the file sent on `WATCH`, an edit in `vi` reported as a
+  file change, a change made while another file was watched, test jobs
+  while a program runs and while the shell floods the console, and a
+  reboot.
 - `.github/workflows/ci.yml` runs `npm test`, `npm run build` (strict),
   the host checks, `python3 tools/test_clmux.py`, and
   `node tools/vm_smoke.mjs --all` and `--shell`.

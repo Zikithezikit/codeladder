@@ -22,9 +22,10 @@ browser tab. It compiles your code there, and the tests run against its
 kernel. You also get a terminal in it (`sh`, `vi`, `gcc`, `make`,
 `strace`), on the home page and on the Example and Exercise steps: press
 Run beside a command, edit your solution in `vi` or in the editor (they
-share the exercise folder), and run `make test` yourself. Your code and
-progress stay in your browser. Files you make in the terminal last until
-you close or reload the tab.
+share the exercise folder), and run `make test` yourself. The manual is
+there too: `man 2 open` for a system call, `man ls` for a command. Your
+code and progress stay in your browser. Files you make in the terminal
+last until you close or reload the tab.
 
 When something goes wrong, the site explains it: compiler errors, errno
 and signal names in plain English, and common mistakes with Linux calls in
@@ -109,11 +110,12 @@ draft build that only warns).
   address (default `https://codeladder.pages.dev`): it is written into
   every downloaded exercise's README.
 - `vendor/linux/` contains GPL and LGPL software (the kernel, busybox,
-  TinyCC, strace, elfutils). Whenever a deploy serves a `vendor/linux/`
-  for the first time, keep its complete corresponding source available:
+  TinyCC, strace, elfutils, GNU make, some of the manual pages).
+  Whenever a deploy serves a `vendor/linux/` for the first time, keep its
+  complete corresponding source available:
   [vendor/linux/SOURCES.md](vendor/linux/SOURCES.md) links every upstream
   source, and `sh image/build.sh sources` packs all of it into
-  `image/out/codeladder-linux-sources.tar` (about 200 MB). Attach it,
+  `image/out/codeladder-linux-sources.tar` (about 220 MB). Attach it,
   with its `SHA256SUMS`, to a release of this repository named after the
   guest's hash (`linux-<hash>`, printed by `npm run build`); see
   [Releases](https://github.com/Zikithezikit/codeladder/releases).
