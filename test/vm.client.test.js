@@ -131,9 +131,30 @@ test('a job says when a file it asked for did not download', async () => {
     for (const msg of downloads.shift()) w.emit(msg);
     echoJob(w, line);
   });
+  let told = 0;
+  vm.onUnread = () => { told += 1; };
   const missing = [];
   for (let i = 0; i < 3; i++) missing.push((await vm.runJob({ files: { a: 'x' } })).filesMissing);
   assert.deepEqual(missing, [false, true, false]);
+  assert.equal(told, 0, "the job's result says it");
+  vm.terminate();
+});
+
+test('a file that the terminal waited for when a job started is told of, but none of the job', async () => {
+  const unread = (n) => ({ type: 'unread', url: `http://example.test/linux/rootfs/files/${n}` });
+  const downloading = (active) => ({ type: 'downloading', active });
+  const vm = makeVM((w, line) => {
+    for (const msg of [unread(1), downloading(false), downloading(true), unread(2)]) w.emit(msg);
+    echoJob(w, line);
+  });
+  let told = 0;
+  vm.onUnread = () => { told += 1; };
+  await vm.boot();
+  const waits = new Promise((ok) => { vm.onDownloading = ok; });
+  FakeWorker.instances[0].emit(downloading(true));
+  await waits;
+  await vm.runJob({ files: { a: 'x' } });
+  assert.equal(told, 1);
   vm.terminate();
 });
 
@@ -289,6 +310,119 @@ test('a site update during boot restarts Linux; the first boot promise resolves'
   vm.terminate();
 });
 
+/** A page of the new build whose files the old service worker still refuses. */
+function underOldServiceWorker(controller = 'old') {
+  const workers = { old: { state: 'activated' }, new: { state: 'installing' } };
+  const reg = { installing: null, waiting: null, active: workers.old, update: async () => { reg.installing = workers.new; } };
+  const container = Object.assign(new EventTarget(), {
+    controller: controller && workers[controller], getRegistration: async () => reg,
+  });
+  const scene = { starts: 0 };
+  scene.vm = new LinuxVM({
+    base: 'http://example.test/linux/',
+    serviceWorker: container,
+    createWorker: () => {
+      scene.starts++;
+      const w = new FakeWorker(echoJob);
+      if (reg.active === workers.old) {
+        w.postMessage = function (msg) {
+          if (msg.type === 'start') this.emit({ type: 'fatal', message: 'refused', stale: true });
+        };
+      }
+      return w;
+    },
+  });
+  scene.newOneTakesOver = () => {
+    workers.new.state = 'activated';
+    Object.assign(reg, { installing: null, active: workers.new });
+    container.controller = workers.new;
+    container.dispatchEvent(new Event('controllerchange'));
+  };
+  return scene;
+}
+const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+for (const [how, controller] of [['', 'old'], [', also after a forced reload', null]]) {
+  test(`a new page that the old service worker still answers waits for the new one${how}`, async () => {
+    const scene = underOldServiceWorker(controller);
+    const booted = scene.vm.boot();
+    await wait(30);
+    assert.equal(scene.starts, 1, 'no second try while the old one answers');
+    assert.equal(scene.vm.status, 'loading');
+    scene.newOneTakesOver();
+    await booted;
+    assert.equal(scene.starts, 2);
+    assert.equal(scene.vm.status, 'ready');
+    scene.vm.terminate();
+  });
+}
+
+test('the old service worker is asked again every 30 seconds, for as long as it stays', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const after = (ms) => {
+    t.mock.timers.tick(ms);
+    return new Promise((ok) => setImmediate(ok));
+  };
+  const scene = underOldServiceWorker();
+  const booted = scene.vm.boot();
+  for (const starts of [1, 2, 3]) {
+    await after(1); // it refuses
+    await after(29_999);
+    assert.equal(scene.starts, starts);
+    assert.equal(scene.vm.status, 'loading');
+    await after(1);
+  }
+  scene.newOneTakesOver();
+  while (scene.vm.status === 'loading' || scene.vm.status === 'booting') await after(1);
+  await booted;
+  assert.equal(scene.vm.status, 'ready');
+  scene.vm.terminate();
+});
+
+test('Linux restarted by hand during that wait waits as well', async () => {
+  const { vm, ...scene } = underOldServiceWorker();
+  const first = assert.rejects(vm.boot(), /rebooted/);
+  await wait(30);
+  const again = vm.reboot();
+  await first;
+  await wait(30);
+  assert.equal(vm.status, 'loading');
+  scene.newOneTakesOver();
+  await again;
+  assert.equal(vm.status, 'ready');
+  vm.terminate();
+});
+
+test('Linux stopped during that wait stays stopped', async () => {
+  const scene = underOldServiceWorker();
+  const booted = assert.rejects(scene.vm.boot(), /stopped/);
+  await wait(30);
+  scene.vm.terminate();
+  await booted;
+  scene.newOneTakesOver();
+  await wait(30);
+  assert.equal(scene.starts, 1);
+  assert.equal(scene.vm.status, 'idle');
+});
+
+test('Linux restarts without waiting when no newer service worker is on its way', { timeout: 5000 }, async () => {
+  const active = { state: 'activated' };
+  for (const controller of [active, null]) {
+    const vm = makeVM((w, line) => {
+      if (FakeWorker.instances.length === 1) w.emit({ type: 'fatal', message: 'updated', stale: true });
+      else echoJob(w, line);
+    }, {
+      serviceWorker: Object.assign(new EventTarget(), {
+        controller, getRegistration: async () => ({ installing: null, waiting: null, active, update: async () => {} }),
+      }),
+    });
+    const out = await vm.runJob({ files: { a: 'x' } });
+    assert.equal(out.status, 0);
+    assert.equal(FakeWorker.instances.length, 2);
+    vm.terminate();
+  }
+});
+
 test('a second site update right after the first gives up with a clear error', async () => {
   const vm = makeVM((w) => {
     w.emit({ type: 'fatal', message: 'updated', stale: true });
@@ -299,6 +433,61 @@ test('a second site update right after the first gives up with a clear error', a
   assert.equal(FakeWorker.instances.length, 2);
   assert.equal(vm.status, 'crashed');
   assert.match(vm.lastError, /site was updated.*reload the page/);
+  vm.terminate();
+});
+
+test('Linux that the newest service worker refuses as well gives up', { timeout: 5000 }, async () => {
+  const active = { state: 'activated' };
+  const unreadable = async () => { throw new Error('no storage access'); };
+  for (const getRegistration of [async () => ({ active, update: async () => {} }), unreadable]) {
+    const vm = makeVM((w) => w.emit({ type: 'fatal', message: 'updated', stale: true }), {
+      serviceWorker: Object.assign(new EventTarget(), { controller: active, getRegistration }),
+    });
+    const out = await vm.runJob({ files: { a: 'x' } });
+    assert.equal(out.crashed, true);
+    assert.equal(FakeWorker.instances.length, 2);
+    assert.match(vm.lastError, /site was updated.*reload the page/);
+    vm.terminate();
+  }
+});
+
+test('a second deploy a moment after the first: Linux waits for that service worker too', { timeout: 5000 }, async () => {
+  const workers = [1, 2, 3].map(() => ({ state: 'activated' })); // of three builds
+  let site = 1; // the build that the site has
+  const reg = {
+    active: workers[0],
+    installing: null,
+    waiting: null,
+    update: async () => { if (workers[site] !== reg.active) reg.installing = workers[site]; },
+  };
+  const container = Object.assign(new EventTarget(), { controller: workers[0], getRegistration: async () => reg });
+  const takeOver = () => {
+    Object.assign(reg, { active: reg.installing, installing: null });
+    container.controller = reg.active;
+    container.dispatchEvent(new Event('controllerchange'));
+  };
+  const vm = new LinuxVM({
+    base: 'http://example.test/linux/',
+    serviceWorker: container,
+    createWorker: () => {
+      const w = new FakeWorker(echoJob);
+      if (reg.active !== workers[2]) {
+        w.postMessage = function (msg) {
+          if (msg.type === 'start') this.emit({ type: 'fatal', message: 'refused', stale: true });
+        };
+      }
+      return w;
+    },
+  });
+  const booted = vm.boot();
+  await wait(20);
+  site = 2;
+  takeOver();
+  await wait(20);
+  assert.equal(vm.status, 'loading', vm.lastError);
+  takeOver();
+  await booted;
+  assert.equal(vm.status, 'ready');
   vm.terminate();
 });
 
@@ -401,10 +590,28 @@ test('a file that does not download ends the boot at once, but not a machine tha
   });
   await assert.rejects(vm.boot(), /failed to fetch the files of Linux/);
   assert.equal(vm.status, 'crashed');
+  let told = 0;
+  vm.onUnread = () => { told += 1; };
   await vm.boot();
+  assert.equal(told, 0);
   FakeWorker.instances[1].emit(unread);
+  await new Promise((ok) => setTimeout(ok, 5));
+  assert.equal(told, 1, 'a program in the shell missed it');
   assert.equal((await vm.runJob({ files: { a: 'x' } })).status, 0);
   assert.equal(vm.status, 'ready');
+  vm.terminate();
+});
+
+test('onDownloading says when Linux waits for a file, and no longer once that machine is gone', async () => {
+  const vm = makeVM(echoJob);
+  const heard = [];
+  vm.onDownloading = (active) => heard.push(active);
+  await vm.boot();
+  for (const active of [true, true, false, true]) FakeWorker.instances[0].emit({ type: 'downloading', active });
+  await wait(10);
+  assert.deepEqual(heard, [true, false, true]);
+  await vm.reboot();
+  assert.deepEqual(heard, [true, false, true, false]);
   vm.terminate();
 });
 

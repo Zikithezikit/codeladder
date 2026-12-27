@@ -41,11 +41,14 @@ const kernelArgs = () => `${KERNEL_ARGS} codeladder.epoch=${Math.floor(Date.now(
 // (src/sw.js) can refuse to serve files of a different Linux build to a
 // machine that is already running: the root filesystem's file names are
 // sequential ids, so mixing two builds gives wrong files. It answers 409
-// with the header below, and the page then restarts the machine with the
-// current worker (src/vm/client.js).
+// with the first header below, and the page then restarts the machine with
+// the current worker (src/vm/client.js). Without a service worker the files
+// come from the site itself, which names their Linux in the second header
+// (public/_headers).
 const LINUX_VERSION =
   typeof __LINUX_VERSION__ === 'string' && __LINUX_VERSION__ !== 'none' ? __LINUX_VERSION__ : '';
 const STALE_HEADER = 'X-CodeLadder-Stale-Linux';
+const VERSION_HEADER = 'X-CodeLadder-Linux';
 
 let M = null;                // the emscripten module
 let running = false;
@@ -54,7 +57,7 @@ let loadedBytes = 0;
 let timer = null;
 let immediate = false;
 let dead = false;
-let staleSeen = false;       // the service worker refused a different Linux build
+let staleSeen = false;       // a file came from another Linux build, or was refused as such
 const pendingInput = [];     // bytes not yet accepted by the console FIFO
 let pendingInputPos = 0;
 const outChunks = [];
@@ -156,7 +159,8 @@ function tick() {
 }
 
 function isStale(resp) {
-  return resp?.status === 409 && resp.headers?.get(STALE_HEADER) === '1';
+  if (resp.status === 409 && resp.headers.get(STALE_HEADER) === '1') return true;
+  return LINUX_VERSION !== '' && (resp.headers.get(VERSION_HEADER) ?? LINUX_VERSION) !== LINUX_VERSION;
 }
 
 function staleFatal() {

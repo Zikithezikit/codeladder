@@ -36,8 +36,9 @@ const MODULE_URL = `data:text/javascript,${encodeURIComponent(FAKE_EMULATOR)}`;
 
 // Runs worker.js as a Web Worker would, with __LINUX_VERSION__ defined as
 // tools/build.mjs does (or not at all) and a fetch() that answers like the
-// service worker (src/sw.js) for a request of another Linux build, or fails
-// as a lost connection does, before the answer or halfway through the file.
+// service worker (src/sw.js) for a request of another Linux build, or like
+// the site (public/_headers), which names its Linux, or fails as a lost
+// connection does, before the answer or halfway through the file.
 const BOOTSTRAP = `
 const { parentPort, workerData } = require('node:worker_threads');
 globalThis.self = globalThis;
@@ -47,6 +48,7 @@ globalThis.fetch = async (url) => {
   if (workerData.stale) {
     return new Response('gone', { status: 409, headers: { 'X-CodeLadder-Stale-Linux': '1' } });
   }
+  if (workerData.site) return new Response('file', { headers: { 'X-CodeLadder-Linux': workerData.site } });
   if (workerData.lost === 'for good') return new Response('no such file', { status: 404 });
   if (workerData.lost === 'at once') throw new TypeError('Failed to fetch');
   if (workerData.lost === 'halfway') {
@@ -63,8 +65,8 @@ import(workerData.url).then(() => parentPort.postMessage({ type: 'loaded' }));
 `;
 
 /** Start the worker; resolves with the messages it sent once `until` matches one. */
-function runWorker({ version = null, stale = false, lost = null }, until) {
-  const thread = new Worker(BOOTSTRAP, { eval: true, workerData: { url: WORKER, version, stale, lost } });
+function runWorker({ version = null, stale = false, site = null, lost = null }, until) {
+  const thread = new Worker(BOOTSTRAP, { eval: true, workerData: { url: WORKER, version, stale, site, lost } });
   const messages = [];
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`timed out: ${JSON.stringify(messages)}`)), 5000);
@@ -118,6 +120,16 @@ test('a "different Linux build" answer stops the emulator with stale: true', asy
   const fatal = messages.at(-1);
   assert.equal(fatal.stale, true);
   assert.match(fatal.message, /site was updated/);
+});
+
+test('so does a file that the site itself serves from another Linux, where there is no service worker', async () => {
+  const messages = await runWorker({ version: 'abc123', site: 'def456' }, (m) => m.type === 'fatal');
+  assert.equal(messages.at(-1).stale, true);
+  for (const [version, site] of [['abc123', 'abc123'], [null, 'abc123'], ['abc123', null]]) {
+    const same = await runWorker({ version, site }, (m) => m.type === 'log' && m.text.includes('fetched'));
+    assert.equal(reports(same).at(-1).fetched, 200);
+    assert.ok(!same.some((m) => m.type === 'fatal'), `the worker's Linux: ${version}, the site's: ${site}`);
+  }
 });
 
 test('the page hears of each guest file that came and of each that TinyEMU gave up on', async () => {

@@ -3,9 +3,13 @@
 import { LinuxVM } from '../vm/client.js';
 import { h } from './dom.js';
 import { vmStatusText } from './format.js';
-import { beforeUnloadNeeded } from './shell-text.js';
+import { beforeUnloadNeeded, heldFor } from './shell-text.js';
 
-const VM_EVENTS = ['shellOutput', 'shellExit', 'fileChanged', 'foreground', 'pause', 'rebooted'];
+const VM_EVENTS = ['shellOutput', 'shellExit', 'fileChanged', 'foreground', 'pause', 'rebooted', 'unread'];
+// The status says so when Linux, already running, waits this long for its
+// files. Between two files the wait stops for a moment.
+const LOADING_MS = 700;
+const BETWEEN_FILES_MS = 300;
 
 /** Whether this browser can run the emulator (WebAssembly in a Web Worker). */
 export function browserCanRunVM(g = globalThis) {
@@ -17,11 +21,13 @@ export function browserCanRunVM(g = globalThis) {
  *   supported:  () => boolean, default browserCanRunVM; when false, status
  *               is 'unavailable' and vm() returns null
  *   win:        where the beforeunload listener goes (tests), default window
+ *   timers:     setTimeout and clearTimeout (tests)
  */
 export function createVmController({
   createVM,
   supported = createVM ? () => true : browserCanRunVM,
   win = globalThis.window,
+  timers = globalThis,
 } = {}) {
   let vm = null;
   const usage = { used: false };
@@ -40,6 +46,20 @@ export function createVmController({
         console.error(err);
       }
     }
+  };
+
+  // The first gcc or man of a visit is downloaded first, and until then the
+  // terminal shows nothing.
+  let loadingFiles = false;
+  const showLoading = heldFor(LOADING_MS, (held) => {
+    loadingFiles = held;
+    emit();
+  }, timers);
+  let betweenFiles = null;
+  const setDownloading = (active) => {
+    timers.clearTimeout(betweenFiles);
+    if (active) showLoading(true);
+    else betweenFiles = timers.setTimeout(() => showLoading(false), BETWEEN_FILES_MS);
   };
 
   function get() {
@@ -73,6 +93,7 @@ export function createVmController({
       loadedBytes = p?.loadedBytes ?? loadedBytes;
       emit();
     };
+    vm.onDownloading = setDownloading;
     for (const event of VM_EVENTS) {
       vm[`on${event[0].toUpperCase()}${event.slice(1)}`] = (arg) => {
         for (const fn of events.get(event) ?? []) {
@@ -106,9 +127,13 @@ export function createVmController({
         machine.boot().catch((err) => console.warn('Linux boot failed', err));
       }
     },
+    /**
+     * What subscribe()'s listeners get. loadingFiles: a program in Linux
+     * waits for files that are not downloaded yet.
+     */
     state() {
       const seconds = startedAt ? ((readyAt > startedAt ? readyAt : performance.now()) - startedAt) / 1000 : 0;
-      return { status, loadedBytes, seconds, bootSeconds: readyAt > startedAt ? seconds : null };
+      return { status, loadedBytes, loadingFiles, seconds, bootSeconds: readyAt > startedAt ? seconds : null };
     },
     subscribe(fn) {
       listeners.add(fn);
@@ -116,8 +141,8 @@ export function createVmController({
     },
     /**
      * Listen to one of the VM's shell and file events: shellOutput,
-     * shellExit, fileChanged, foreground, pause, rebooted (the LinuxVM
-     * callbacks of the same names). Returns an unsubscribe function.
+     * shellExit, fileChanged, foreground, pause, rebooted, unread (the
+     * LinuxVM callbacks of the same names). Returns an unsubscribe function.
      */
     on(event, fn) {
       if (!events.has(event)) events.set(event, new Set());
@@ -155,7 +180,7 @@ export function vmChip(ctrl) {
   let timer = null;
   const render = () => {
     const st = ctrl.state();
-    el.dataset.state = st.status;
+    el.dataset.state = st.status === 'ready' && st.loadingFiles ? 'loading' : st.status;
     const label = vmStatusText(st.status, st);
     text.textContent = label;
     const coarse = { loading: 'Linux: downloading...', booting: 'Linux: booting...' }[st.status] ?? label;

@@ -17,6 +17,8 @@
 //                      // fromPage: it is exactly what the last putFiles wrote there
 //   vm.onForeground = ({busy, name}) => {};  vm.onPause = (paused) => {};
 //   vm.onRebooted = () => {};  // after every boot but the first
+//   vm.onUnread = () => {};    // a file did not download: a program in the shell got an I/O error
+//   vm.onDownloading = (active) => {};  // the guest waits for a file, or no longer does
 //   await vm.openShell(dir, {cols, rows});  // rejects after 30 s without an answer
 //   vm.shellInput(data); vm.resizeShell(cols, rows);
 //   await vm.watchFile(dir, name);  // onFileChanged: the file as it is, then its changes;
@@ -30,7 +32,8 @@ import { createTar } from './tar.js';
 const DEFAULT_BOOT_TIMEOUT = 300; // seconds, including downloads
 const WATCHDOG_GRACE = 20;        // seconds beyond the job's own time limit
 const DOWNLOAD_GRACE = 120;       // extra seconds while the guest waits on downloads
-const UPDATE_RESTART_INTERVAL = 60000; // ms: at most one restart per site update
+const UPDATE_RESTART_INTERVAL = 60000; // ms: refused again this soon, with nothing newer to wait for, Linux stops
+const TAKEOVER_TIMEOUT = 30000;        // ms: waiting for the new service worker, before asking the old one again
 
 // The health probe (_probe): /bin/true needs a fork, echo is a builtin.
 const PROBE_OK = 'codeladder-probe-ok';
@@ -76,6 +79,8 @@ export class LinuxVM {
    *   unanswered before putFiles gives up with -1
    * @param {number} [options.shellTimeoutSeconds=30]  how long a TOPEN may
    *   go unanswered before openShell rejects
+   * @param {ServiceWorkerContainer} [options.serviceWorker]  default
+   *   navigator.serviceWorker (tests)
    */
   constructor(options = {}) {
     this.options = options;
@@ -92,6 +97,8 @@ export class LinuxVM {
     this.onForeground = null;
     this.onPause = null;
     this.onRebooted = null;
+    this.onUnread = null;
+    this.onDownloading = null;
     this.status = 'idle';
 
     this._worker = null;
@@ -111,6 +118,7 @@ export class LinuxVM {
     this._afterInFlight = []; // resolved when the job or PUT in flight ends
     this._readyGeneration = 0; // the generation that last said CLREADY
     this._downloading = false;
+    this._takeover = null;    // settles once the new service worker is there (_restartForUpdate)
     this._generation = 0;     // bumped by every reboot (see get generation)
     this._loadedBytes = 0;
     this._phase = 'loading';
@@ -122,7 +130,10 @@ export class LinuxVM {
     return this._generation;
   }
 
-  /** Boot the machine. Resolves when clmux says CLREADY. */
+  /**
+   * Boot the machine. Resolves when clmux says CLREADY. After an update of
+   * the site it starts once the new service worker is there, whoever asks.
+   */
   boot() {
     if (this._bootPromise) return this._bootPromise;
     this._bootPromise = new Promise((resolve, reject) => {
@@ -136,7 +147,12 @@ export class LinuxVM {
     this._phase = 'loading';
     this._setStatus('loading');
     this._progress();
-    this._startWorker(++this._generation);
+    const generation = ++this._generation;
+    if (this._takeover) {
+      this._takeover.then(() => {
+        if (generation === this._generation) this._startWorker(generation);
+      });
+    } else this._startWorker(generation);
     return this._bootPromise;
   }
 
@@ -228,6 +244,7 @@ export class LinuxVM {
           this._job?.unread.add(msg.url);
           // Without a file of its boot (all but the preload list), Linux stops, hangs or can't run a test.
           if (this._bootReject) this._fail(generation, 'failed to fetch the files of Linux');
+          else if (!this._job || this._job.shellWaits) this.onUnread?.();
           break;
         case 'phase':
           this._phase = msg.phase;
@@ -235,7 +252,7 @@ export class LinuxVM {
           this._progress();
           break;
         case 'downloading':
-          this._downloading = msg.active;
+          this._setDownloading(msg.active);
           break;
         case 'log':
           this.log.push(msg.text + '\n');
@@ -273,18 +290,27 @@ export class LinuxVM {
    * The service worker refused a guest file because the site was deployed
    * again with a different Linux (src/vm/worker.js, LINUX_VERSION). Start a
    * fresh worker, which comes from the new build, and keep the boot
-   * promise callers already hold. A job in flight is lost and run again by
-   * runJob. Returns false (give up) if this already happened a moment ago.
+   * promise callers already hold. If this page is the newer side, that has
+   * to wait until the new service worker is there too, however long the old
+   * one is busy: it is asked again every 30 seconds (in Firefox its
+   * successor may be waiting for just that). A job in flight is lost and
+   * run again by runJob. Returns false (give up) if this already happened a
+   * moment ago and there was no newer service worker to wait for then.
    */
   _restartForUpdate() {
     const t = now();
     if (this._lastUpdateRestart !== undefined && t - this._lastUpdateRestart < UPDATE_RESTART_INTERVAL) return false;
     this._lastUpdateRestart = t;
+    const serviceWorker = this.options.serviceWorker ?? globalThis.navigator?.serviceWorker;
+    this._takeover = newestInControl(serviceWorker, TAKEOVER_TIMEOUT).then((already) => {
+      this._takeover = null;
+      if (!already) this._lastUpdateRestart = undefined; // the next refusal is no reason to give up
+    });
     this._restart('the site was updated: restarting Linux');
     return true;
   }
 
-  /** Reboot now; a boot still pending settles with the new machine. */
+  /** Reboot; a boot still pending settles with the new machine. */
   _restart(reason) {
     const resolve = this._bootResolve;
     const reject = this._bootReject;
@@ -580,7 +606,10 @@ export class LinuxVM {
     this._setStatus('busy');
 
     return new Promise((resolve) => {
-      const job = { id: String(id), generation, resolve, started, output: '', unread: new Set() };
+      const job = {
+        id: String(id), generation, resolve, started, output: '', unread: new Set(),
+        shellWaits: this._downloading, // the file on its way is for a program in the terminal
+      };
       this._job = job;
 
       const grace = this.options.watchdogGraceSeconds ?? WATCHDOG_GRACE;
@@ -693,6 +722,7 @@ export class LinuxVM {
     this._worker?.terminate();
     this._worker = null;
     this._bootPromise = null;
+    this._setDownloading(false);
   }
 
   /** lost: a job in flight is to be run again (see _runJob). */
@@ -712,7 +742,7 @@ export class LinuxVM {
     this._worker?.terminate();
     this._worker = null;
     this._bootPromise = null;
-    this._downloading = false;
+    this._setDownloading(false);
   }
 
   _setStatus(status) {
@@ -721,9 +751,46 @@ export class LinuxVM {
     this.onStatus?.(status);
   }
 
+  _setDownloading(active) {
+    if (this._downloading === active) return;
+    this._downloading = active;
+    if (!active && this._job) this._job.shellWaits = false; // the next one is the job's
+    this.onDownloading?.(active);
+  }
+
   _progress() {
     this.onProgress?.({ loadedBytes: this._loadedBytes, phase: this._phase });
   }
+}
+
+/**
+ * After a deploy, a page of the new build may still be answered by the old
+ * service worker, which goes only when it has nothing left to do (it fills
+ * its cache for ten seconds and more). Resolves with true if the newest one
+ * is in control already, else with false, once it is or after ms. A page has
+ * none after a forced reload, though its workers do; the new one takes such a
+ * page too.
+ */
+async function newestInControl(serviceWorker, ms) {
+  if (!serviceWorker) return true;
+  let timer;
+  const timeUp = new Promise((resolve) => {
+    timer = setTimeout(resolve, ms, false);
+  });
+  const takenOver = (async () => {
+    const reg = await serviceWorker.getRegistration();
+    await reg?.update().catch(() => {}); // no network
+    const newest = reg?.installing ?? reg?.waiting ?? reg?.active;
+    const { controller } = serviceWorker;
+    if (!newest || newest === controller || (!controller && newest.state === 'activated')) return true;
+    await new Promise((resolve) => {
+      serviceWorker.addEventListener('controllerchange', resolve, { once: true });
+    });
+    return false;
+  })().catch(() => true);
+  const already = await Promise.race([takenOver, timeUp]);
+  clearTimeout(timer);
+  return already;
 }
 
 function now() {
