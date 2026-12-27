@@ -4,12 +4,11 @@
 # revalidated on every load (Pages answers 304 when nothing changed); the
 # service worker makes repeat visits fast and offline-capable. The Linux
 # guest also keeps fixed names, so the browser revalidates it too, and the
-# service worker caches it under a content hash of vendor/linux. A tab that
-# was already running Linux when a new build was deployed is not protected
-# by these headers: its VM worker tags its requests with its Linux version,
-# and the service worker refuses other versions so the page restarts Linux
-# (src/sw.js, src/vm/worker.js). Without a service worker such a tab can
-# still get new files under old names until it is reloaded.
+# service worker caches it under a content hash of vendor/linux. The same
+# hash is in X-CodeLadder-Linux below (tools/build.mjs fills it in): a tab
+# that was already running Linux when another one was deployed sees by it
+# that a file is not for its machine, and restarts Linux (src/sw.js,
+# src/vm/worker.js).
 
 /*
   X-Content-Type-Options: nosniff
@@ -31,6 +30,12 @@
 
 /linux/*
   Cache-Control: public, max-age=0, must-revalidate
+  X-CodeLadder-Linux: __LINUX_VERSION__
+
+# The guest's file list, 200 KB that every start of Linux waits for: as
+# text, Cloudflare sends it compressed.
+/linux/rootfs/files/0000000000000001
+  Content-Type: text/plain; charset=utf-8
 
 /clangd/*
   Cache-Control: public, max-age=0, must-revalidate

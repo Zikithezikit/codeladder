@@ -20,8 +20,10 @@ import {
   downloadReadme,
   extractDemos,
   extractTests,
+  guestFiles,
   gzipDeterministic,
   highlightC,
+  linuxFill,
   makefileFor,
   perTestSeconds,
   renderMarkdown,
@@ -31,6 +33,7 @@ import {
   writeExercises,
 } from '../tools/build.mjs';
 import { perTestTimeout } from '../src/runner/run.js';
+import { headersFor, parseHeaders } from '../tools/serve.mjs';
 
 /** Minimal ustar reader: [{name, type, mode, uid, gid, mtime, data}]. */
 function readTar(buf) {
@@ -559,6 +562,62 @@ describe('vendor/linux licenses', () => {
   });
 });
 
+describe("the guest's files", () => {
+  // TinyEMU's file list: a header, then "." closes a folder.
+  const list = `Version: 1
+
+100644 0 0 5 1767225600 motd 2
+040755 0 0 1767225600 usr
+040755 0 0 1767225600 bin
+100755 0 0 70 1767225600.5 mandoc 3
+120777 0 0 1767225600 man mandoc
+120777 0 0 1767225600 less /usr/bin/gone
+.
+040755 0 0 1767225600 share
+040755 0 0 1767225600 man
+040755 0 0 1767225600 man2
+100644 0 0 900 1767225600 open.2.gz 4
+120777 0 0 1767225600 openat.2.gz open.2.gz
+100644 0 0 900 1767225600 read.2.gz a
+120777 0 0 1767225600 readv.2.gz ../man2/read.2.gz
+.
+100644 0 0 900 1767225600 mandoc.db b
+.
+.
+.
+`;
+
+  test('guestFiles gives every file its id, and a link its file\'s', () => {
+    assert.deepEqual(Object.fromEntries(guestFiles(list)), {
+      motd: 2,
+      'usr/bin/mandoc': 3,
+      'usr/share/man/man2/open.2.gz': 4,
+      'usr/share/man/man2/read.2.gz': 10,
+      'usr/share/man/mandoc.db': 11,
+      'usr/bin/man': 3,
+      'usr/share/man/man2/openat.2.gz': 4,
+      'usr/share/man/man2/readv.2.gz': 10,
+    });
+    assert.throws(() => guestFiles('Version: 1\n\nnonsense\n'), (err) => err instanceof BuildError && /nonsense/.test(err.message));
+  });
+
+  test("the service worker's list: all but the manual pages, and those the lessons name", () => {
+    const lesson = (readme) => [{ slug: 'copy-file', readme }];
+    assert.deepEqual(linuxFill(guestFiles(list), []), [[1, 3], [11, 11]]);
+    assert.deepEqual(linuxFill(guestFiles(list), lesson('`man 2 openat`, `man 2 open` and man 2 read')), [[1, 4], [11, 11]]);
+    assert.throws(() => linuxFill(guestFiles(list), lesson('`man 2 fork`')), (err) =>
+      err instanceof BuildError && /copy-file.*man 2 fork/.test(err.message));
+  });
+
+  test('every manual page a lesson names is in vendor/linux', () => {
+    const files = guestFiles(fs.readFileSync(path.join(ROOT, 'vendor', 'linux', 'rootfs', 'files', '1'.padStart(16, '0')), 'utf8'));
+    const { exercises } = collectExercises(ROOT);
+    const count = (ranges) => ranges.reduce((sum, [first, last]) => sum + last - first + 1, 0);
+    assert.ok(count(linuxFill(files, exercises)) > count(linuxFill(files, [])) + 50);
+    assert.ok(count(linuxFill(files, exercises)) < 500, 'far from all 1,900 pages');
+  });
+});
+
 describe('full build', () => {
   test('bundles, static files, service worker versions', async () => {
     // A copy of the repo whose exercises are just copy-file, so the test
@@ -594,8 +653,11 @@ describe('full build', () => {
     const sw = fs.readFileSync(path.join(outDir, 'sw.js'), 'utf8');
     assert.ok(sw.includes(`'${buildId}'`));
     assert.ok(sw.includes(`'${linuxVersion}'`));
-    assert.doesNotMatch(sw, /__BUILD_ID__|__LINUX_VERSION__|__FONTS__/);
+    assert.doesNotMatch(sw, /'__[A-Z_]+__'/);
     for (const f of fonts) assert.ok(sw.includes(`'/fonts/${f}'`), `${f} in the service worker's shell`);
+    const rules = parseHeaders(fs.readFileSync(path.join(outDir, '_headers'), 'utf8'));
+    assert.equal(headersFor(rules, '/linux/rootfs/files/0000000000000001')['X-CodeLadder-Linux'], linuxVersion);
+    assert.equal(headersFor(rules, '/app.js')['X-CodeLadder-Linux'], undefined);
     assert.match(buildId, /^[0-9a-f]{16}$/);
     const html = fs.readFileSync(path.join(outDir, 'index.html'), 'utf8');
     assert.match(html, /src="app\.js"/);

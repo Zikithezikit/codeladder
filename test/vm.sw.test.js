@@ -45,11 +45,19 @@ class FakeCaches {
   }
 }
 
+/** The path of a file of the root filesystem. */
+const guest = (id) => `/linux/rootfs/files/${id.toString(16).padStart(16, '0')}`;
+
 /**
- * Load the service worker. files: path -> body served by the "network".
- * Returns the handlers plus what happened.
+ * Load the service worker. files: path -> body served by the "network", or
+ * a function of the request; site.linux: the version it names on every
+ * answer for /linux/ (none: it names none). Returns the handlers plus what
+ * happened.
  */
-function loadSW({ files = {}, build = 'b1', linux = 'L1', fonts = [], fillDelay = 0, cacheNames = [], claim = async () => {} } = {}) {
+function loadSW({
+  files = {}, site = {}, build = 'b1', linux = 'L1', linuxFiles = [], fonts = [], fillDelay = 0, pageTimeout = 1e4, cacheNames = [],
+  claim = async () => {},
+} = {}) {
   const handlers = {};
   const log = { fetches: [], updates: 0, skipWaiting: 0, claims: 0 };
   const caches = new FakeCaches();
@@ -64,13 +72,17 @@ function loadSW({ files = {}, build = 'b1', linux = 'L1', fonts = [], fillDelay 
   const fetch = async (req, init = {}) => {
     const url = new URL(typeof req === 'string' ? req : req.url, ORIGIN);
     log.fetches.push({ path: url.pathname + url.search, cache: init.cache ?? req.cache });
+    const headers = site.linux && url.pathname.startsWith('/linux/') ? { 'X-CodeLadder-Linux': site.linux } : {};
     const body = files[url.pathname];
-    return body === undefined ? new Response('missing', { status: 404 }) : new Response(body);
+    if (typeof body === 'function') return body(req);
+    return body === undefined ? new Response('missing', { status: 404, headers }) : new Response(body, { headers });
   };
   const code = SOURCE.replaceAll('__BUILD_ID__', build)
     .replaceAll('__LINUX_VERSION__', linux)
+    .replace("['__LINUX_FILES__']", JSON.stringify(linuxFiles))
     .replace("'__FONTS__'", fonts.map((f) => `'${f}'`).join(', '))
-    .replace(/const LINUX_FILL_DELAY = \d+;/, `const LINUX_FILL_DELAY = ${fillDelay};`);
+    .replace(/const LINUX_FILL_DELAY = \d+;/, `const LINUX_FILL_DELAY = ${fillDelay};`)
+    .replace(/const PAGE_TIMEOUT = \d+;/, `const PAGE_TIMEOUT = ${pageTimeout};`);
   // A long fill delay must not keep the test process alive.
   const timer = (fn, ms) => {
     const t = setTimeout(fn, ms);
@@ -78,7 +90,7 @@ function loadSW({ files = {}, build = 'b1', linux = 'L1', fonts = [], fillDelay 
     return t;
   };
   const console = { warn() {} };
-  vm.runInNewContext(code, { self, caches, fetch, Response, Request, URL, setTimeout: timer, Promise, console });
+  vm.runInNewContext(code, { self, caches, fetch, Response, Request, URL, AbortSignal, setTimeout: timer, Promise, console });
   return { handlers, log, caches };
 }
 
@@ -111,6 +123,67 @@ test('a guest file of another Linux build is refused with 409, never fetched', a
   assert.equal(sw.log.updates, 1, 'checks for a newer service worker');
   await dispatchFetch(sw, '/linux/vm.cfg?v=OLD');
   assert.equal(sw.log.updates, 1, 'only once');
+});
+
+test('after a deploy of another Linux, its files are refused with 409 and not kept', async () => {
+  const site = { linux: 'L1' };
+  const files = { [guest(1)]: 'file list', [guest(2)]: 'busybox', [guest(3)]: 'chmod.1' };
+  const sw = loadSW({ files, site, linuxFiles: [[1, 2]] });
+  await Promise.all((await dispatchFetch(sw, `${guest(2)}?v=L1`)).waits);
+  site.linux = 'L2';
+  files[guest(3)] = 'chgrp.1';
+  for (const id of [3, 4]) { // and one that the new Linux does not have
+    const { response, waits } = await dispatchFetch(sw, `${guest(id)}?v=L1`);
+    assert.equal(response.status, 409);
+    assert.equal(response.headers.get('X-CodeLadder-Stale-Linux'), '1');
+    await Promise.all(waits);
+  }
+  assert.equal(sw.log.updates, 1, 'checks for a newer service worker');
+  const cache = await sw.caches.open('codeladder-linux-L1');
+  assert.deepEqual([...cache.entries.keys()], [`${ORIGIN}${guest(2)}`, `${ORIGIN}${guest(1)}`]);
+  const { response } = await dispatchFetch(sw, `${guest(2)}?v=L1`);
+  assert.equal(await response.text(), 'busybox', 'what it has goes on working');
+});
+
+test('a request that names no Linux gets what the site has, which is not kept if it is another', async () => {
+  const files = { '/linux/tinyemu.js': 'the new emulator', '/linux/SOURCES.md': 'the new sources' };
+  const sw = loadSW({ files, site: { linux: 'L2' }, fillDelay: 1e9 });
+  for (const [path, body] of Object.entries(files)) {
+    const { response } = await dispatchFetch(sw, path);
+    assert.equal(response.status, 200, `${path}: import() could not read a 409`);
+    assert.equal(await response.text(), body);
+  }
+  assert.equal((await sw.caches.open('codeladder-linux-L1')).entries.size, 0);
+  const { response } = await dispatchFetch(sw, '/linux/tinyemu.wasm?v=L1');
+  assert.equal(response.status, 409, 'the next file says that the site was updated');
+});
+
+test('a manual page that stalls is given up with 408; a file of the background list is waited for', { timeout: 5000 }, async (t) => {
+  const alive = setInterval(() => {}, 1000); // the timers of AbortSignal.timeout() don't keep Node running
+  t.after(() => clearInterval(alive));
+  const never = ({ signal }) => new Promise((ok, fail) => signal.addEventListener('abort', () => fail(signal.reason)));
+  const halfway = ({ signal }) => new Response(new ReadableStream({
+    start(c) {
+      c.enqueue(new Uint8Array(2));
+      signal.addEventListener('abort', () => c.error(signal.reason));
+    },
+  }));
+  const late = async ({ signal }) => {
+    await new Promise((ok) => setTimeout(ok, 60));
+    signal.throwIfAborted();
+    return new Response('late');
+  };
+  const refused = async () => { throw new TypeError('Failed to fetch'); };
+  const files = { [guest(1)]: late, [guest(2)]: never, [guest(3)]: halfway, [guest(4)]: refused, [guest(5)]: 'strlen.3' };
+  const sw = loadSW({ files, linuxFiles: [[1, 1]], fillDelay: 1e9, pageTimeout: 20 });
+  const ask = async (id) => (await dispatchFetch(sw, `${guest(id)}?v=L1`)).response;
+  assert.equal(await (await ask(1)).text(), 'late');
+  assert.equal((await ask(2)).status, 408);
+  assert.equal((await ask(3)).status, 408);
+  await assert.rejects(ask(4), TypeError, 'the VM worker tries again');
+  assert.equal(await (await ask(5)).text(), 'strlen.3');
+  const cache = await sw.caches.open('codeladder-linux-L1');
+  assert.deepEqual([...cache.entries.keys()], [1, 5].map((id) => `${ORIGIN}${guest(id)}`));
 });
 
 test('guest files of this build are cached first, without the version query', async () => {
@@ -148,9 +221,9 @@ test('with the storage full, files still come from the network', async () => {
   }
 });
 
-test('once Linux is in use, the boot files and the whole root filesystem are cached', async () => {
+test('once Linux is in use, the boot files and the listed files of the root filesystem are cached', async () => {
   const files = {
-    '/linux/rootfs/head': 'Version: 1\nNextFileID: 4\nFSFileCount: 3\n',
+    '/linux/rootfs/head': 'Version: 1\nNextFileID: 12\nFSFileCount: 17\n',
     '/linux/vm.cfg': 'cfg',
     '/linux/tinyemu.js': 'js',
     '/linux/tinyemu.wasm': 'wasm',
@@ -158,38 +231,40 @@ test('once Linux is in use, the boot files and the whole root filesystem are cac
     '/linux/kernel-riscv64.bin': 'kernel',
     '/linux/rootfs/files/0000000000000001': 'root dir',
     '/linux/rootfs/files/0000000000000002': 'two',
-    '/linux/rootfs/files/0000000000000003': 'three',
+    '/linux/rootfs/files/0000000000000010': 'sixteen',
   };
-  const sw = loadSW({ files });
+  const more = { '/linux/rootfs/files/0000000000000003': 'not listed', '/linux/rootfs/files/0000000000000011': 'not listed' };
+  const sw = loadSW({ files: { ...files, ...more }, linuxFiles: [[1, 2], [16, 16]] });
   const { waits } = await dispatchFetch(sw, '/linux/rootfs/files/0000000000000002?v=L1');
   assert.equal(waits.length, 1);
   await Promise.all(waits);
   const cache = await sw.caches.open('codeladder-linux-L1');
   for (const path of Object.keys(files)) assert.ok(await cache.match(`${ORIGIN}${path}`), path);
   assert.equal(cache.entries.size, Object.keys(files).length);
-  // Each file was downloaded once (the head twice: checked, then kept).
-  const counts = {};
-  for (const f of sw.log.fetches) counts[f.path.split('?')[0]] = (counts[f.path.split('?')[0]] ?? 0) + 1;
-  assert.equal(counts['/linux/rootfs/files/0000000000000002'], 1);
+  // Each file was downloaded once.
+  assert.deepEqual(sw.log.fetches.map((f) => f.path.split('?')[0]).sort(), Object.keys(files).sort());
   assert.ok(sw.log.fetches.every((f) => f.cache === 'no-cache'));
   // Not again in the same worker.
   const again = await dispatchFetch(sw, '/linux/vm.cfg?v=L1');
   assert.equal(again.waits.length, 0);
+  // A file that is not listed is cached once Linux reads it.
+  const page = await dispatchFetch(sw, '/linux/rootfs/files/0000000000000011?v=L1');
+  assert.equal(await page.response.text(), 'not listed');
+  assert.ok(await cache.match(`${ORIGIN}/linux/rootfs/files/0000000000000011`));
 });
 
 test('the background fill stops if the site now serves another Linux', async () => {
-  const sw = loadSW({
-    files: {
-      '/linux/rootfs/head': 'NextFileID: 3\nFSSize: 2\n',
-      '/linux/rootfs/files/0000000000000001': 'new build',
-    },
-  });
+  const site = { linux: 'L1' };
+  const files = Object.fromEntries([1, 2, 3, 4, 5, 6].map((id) => [guest(id), `file ${id}`]));
+  files['/linux/rootfs/head'] = () => {
+    site.linux = 'L2'; // from here on
+    return new Response('head', { headers: { 'X-CodeLadder-Linux': 'L1' } });
+  };
+  const sw = loadSW({ files, site, linuxFiles: [[1, 6]] });
+  await Promise.all((await dispatchFetch(sw, `${guest(6)}?v=L1`)).waits);
   const cache = await sw.caches.open('codeladder-linux-L1');
-  await cache.put(`${ORIGIN}/linux/rootfs/head`, new Response('NextFileID: 3\nFSSize: 1\n'));
-  const { waits } = await dispatchFetch(sw, '/linux/rootfs/head?v=L1');
-  await Promise.all(waits);
-  assert.equal(await cache.match(`${ORIGIN}/linux/rootfs/files/0000000000000001`), undefined);
-  assert.equal(await (await cache.match(`${ORIGIN}/linux/rootfs/head`)).text(), 'NextFileID: 3\nFSSize: 1\n');
+  assert.deepEqual([...cache.entries.keys()], [`${ORIGIN}${guest(6)}`, `${ORIGIN}/linux/rootfs/head`]);
+  assert.ok(sw.log.fetches.length < 10, 'it asks for no more files');
 });
 
 test('install caches the shell and every exercise file, then takes over', async () => {

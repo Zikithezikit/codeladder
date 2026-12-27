@@ -93,8 +93,8 @@ export function serve({ dir = path.join(ROOT, 'dist'), port = 8788, host = '127.
       }
       res.writeHead(200, {
         'Cache-Control': 'no-cache',
-        ...extra,
         'Content-Type': MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream',
+        ...extra,
         'Content-Length': data.length,
       });
       res.end(req.method === 'HEAD' ? undefined : data);

@@ -18,7 +18,8 @@
 //   dist/index.html, dist/app.js, dist/styles.css, dist/vm-worker.js,
 //   dist/lsp-worker.js (+ maps)       index.html gets the preloaded fonts' hashed names
 //   dist/fonts/                       the woff2 files styles.css uses, content-hashed names
-//   dist/sw.js                        service worker with build, Linux and clangd versions, font list
+//   dist/sw.js                        service worker with build, Linux and clangd versions, font list,
+//                                     the guest's files it caches in the background
 //   dist/linux/                       copy of vendor/linux (the guest)
 //   dist/clangd/                      clangd for the browser (vendor/clangd, image/clangd/):
 //                                     clangd.js, clangd.wasm.gz, headers.json.gz, licenses
@@ -740,13 +741,69 @@ export function hashTree(dir, skip = () => false) {
   return hash.digest('hex').slice(0, 16);
 }
 
-function writeServiceWorker(root, outDir, linuxVersion, clangdVersion, fonts) {
+/**
+ * The guest's files, from the file list of its root file system (TinyEMU's
+ * format, vendor/linux/rootfs/files/1): path -> file id. A symbolic link
+ * has the id of the file it leads to.
+ */
+export function guestFiles(list) {
+  const files = new Map();
+  const links = new Map();
+  const dirs = [''];
+  for (const line of list.slice(list.indexOf('\n\n') + 2).trimEnd().split('\n')) {
+    if (line === '.') {
+      dirs.pop();
+      continue;
+    }
+    const m = /^(\d{6}) \d+ \d+ (?:\d+ )?[\d.]+ (\S+)(?: (\S+))?$/.exec(line);
+    if (!m) throw new BuildError(`vendor/linux/rootfs: cannot read the file list's line ${JSON.stringify(line)}`);
+    const name = `${dirs.at(-1)}${m[2]}`;
+    if (m[1].startsWith('04')) dirs.push(`${name}/`);
+    else if (m[1].startsWith('12')) links.set(name, m[3]);
+    else if (m[3]) files.set(name, parseInt(m[3], 16));
+  }
+  for (const [name] of links) {
+    let to = name;
+    for (let hops = 0; links.has(to) && hops < 8; hops += 1) {
+      to = path.posix.resolve(`/${path.posix.dirname(to)}`, links.get(to)).slice(1);
+    }
+    if (files.has(to)) files.set(name, files.get(to));
+  }
+  return files;
+}
+
+/**
+ * What the service worker caches of the guest in the background, as
+ * [first, last] file ids: everything but the manual pages, and of those
+ * the ones the lessons name. (There are 1,900; any other page is cached
+ * once it was read.)
+ */
+export function linuxFill(files, exercises) {
+  const ids = new Set([1]); // the file list
+  for (const [name, id] of files) if (!/^usr\/share\/man\/man\w+\//.test(name)) ids.add(id);
+  for (const { slug, readme } of exercises) {
+    for (const [text, section, name] of readme.matchAll(/`man (\d\w*) ([\w.-]+)`/g)) {
+      const id = files.get(`usr/share/man/man${section}/${name}.${section}.gz`);
+      if (!id) throw new BuildError(`exercises/${slug}/README.md names ${text}, which the guest in vendor/linux does not have`);
+      ids.add(id);
+    }
+  }
+  const ranges = [];
+  for (const id of [...ids].sort((a, b) => a - b)) {
+    if (ranges.at(-1)?.[1] === id - 1) ranges.at(-1)[1] = id;
+    else ranges.push([id, id]);
+  }
+  return ranges;
+}
+
+function writeServiceWorker(root, outDir, { linuxVersion, linuxFiles, clangdVersion, fonts }) {
   const buildId = hashTree(outDir, (rel) => rel === 'sw.js' || rel.endsWith('.map') || rel === 'linux' || rel === 'clangd');
   const src = fs.readFileSync(path.join(root, 'src', 'sw.js'), 'utf8');
   const out = src
     .replaceAll('__BUILD_ID__', buildId)
     .replaceAll('__LINUX_VERSION__', linuxVersion)
     .replaceAll('__CLANGD_VERSION__', clangdVersion)
+    .replace("'__LINUX_FILES__'", linuxFiles.map((range) => `[${range.join(', ')}]`).join(', '))
     .replace("'__FONTS__'", fonts.map((f) => `'/${f}'`).join(', '));
   fs.writeFileSync(path.join(outDir, 'sw.js'), out);
   return buildId;
@@ -933,7 +990,7 @@ export async function buildAll({
   const say = quiet ? { info() {}, warn() {} } : log;
 
   // Validate the exercises first, so a broken exercise fails fast.
-  collectExercises(root, { allowMissing });
+  const { exercises } = collectExercises(root, { allowMissing });
 
   fs.rmSync(outDir, { recursive: true, force: true });
   fs.mkdirSync(outDir, { recursive: true });
@@ -946,6 +1003,9 @@ export async function buildAll({
   if (!allowMissing && !hasWorker) throw new BuildError('src/vm/worker.js does not exist: the site could not run Linux');
 
   const linuxVersion = hasLinux ? hashTree(vendorLinux) : 'none';
+  const linuxFiles = hasLinux
+    ? linuxFill(guestFiles(fs.readFileSync(path.join(vendorLinux, 'rootfs', 'files', '1'.padStart(16, '0')), 'utf8')), exercises)
+    : [];
   if (hasLinux) copyDir(vendorLinux, path.join(outDir, 'linux'));
   else say.warn('vendor/linux/ does not exist: the site will build, but cannot boot Linux');
 
@@ -1017,13 +1077,15 @@ export async function buildAll({
 
   fs.writeFileSync(path.join(outDir, 'index.html'), indexHtml(fs.readFileSync(path.join(root, 'index.html'), 'utf8'), fonts));
   if (fs.existsSync(path.join(root, 'public'))) copyDir(path.join(root, 'public'), outDir);
+  const headers = path.join(outDir, '_headers');
+  if (fs.existsSync(headers)) fs.writeFileSync(headers, fs.readFileSync(headers, 'utf8').replace('__LINUX_VERSION__', linuxVersion));
   fs.mkdirSync(path.join(outDir, 'harness'), { recursive: true });
   fs.copyFileSync(path.join(root, 'harness', 'ladder.h'), path.join(outDir, 'harness', 'ladder.h'));
 
   const { count, warnings } = writeExercises(root, outDir, { allowMissing, siteUrl });
   for (const w of warnings) say.warn(w);
 
-  const buildId = writeServiceWorker(root, outDir, linuxVersion, clangdVersion, fonts);
+  const buildId = writeServiceWorker(root, outDir, { linuxVersion, linuxFiles, clangdVersion, fonts });
   say.info(
     `built ${count} exercises into ${path.relative(process.cwd(), outDir) || '.'} ` +
       `(build ${buildId}, linux ${linuxVersion}, clangd ${clangdVersion}) in ${Date.now() - started} ms`,

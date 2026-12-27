@@ -2,16 +2,20 @@
 //
 // - /linux/* (emulator, kernel, root filesystem): cache-first, in a cache
 //   named after a hash of vendor/linux. The VM worker asks for every guest
-//   file with ?v=<that hash> (src/vm/worker.js). A request for another
-//   Linux build is refused with 409 and never served from this cache or
-//   the network: after a deploy, a tab that still runs the old Linux would
-//   otherwise get files of the new build under the same names (the root
-//   filesystem names its files by sequential ids). The page then restarts
-//   Linux with the new build (src/vm/client.js).
-//   Once Linux is in use, the rest of the guest (boot files and the whole
-//   root filesystem) is cached in the background, so a later visit can
-//   boot and compile offline even if the first visit loaded some files
-//   before this worker controlled the page.
+//   file with ?v=<that hash> (src/vm/worker.js), and the site names the
+//   Linux that each answer is from in a header (public/_headers). A request
+//   for another Linux build, or an answer from one, becomes a 409: after a
+//   deploy, a tab that still runs the old Linux would otherwise get files
+//   of the new build under the same names (the root filesystem names its
+//   files by sequential ids). The page then restarts Linux with the new
+//   build (src/vm/client.js). A request without ?v= (the emulator's script,
+//   a link to a license) gets whatever the site has.
+//   Once Linux is in use, the rest of the guest (boot files and the root
+//   filesystem, but of its manual pages only those the lessons name) is
+//   cached in the background, so a later visit can boot and compile
+//   offline even if the first visit loaded some files before this worker
+//   controlled the page. A file outside that list has ten seconds to come:
+//   all of Linux stands still while it waits for one.
 // - /clangd/* (the C language server, about 13 MB): cache-first, in a cache
 //   named after a hash of vendor/clangd. The language server's worker asks
 //   for its files with ?v=<that hash> (src/lsp/worker.js); a request for
@@ -26,10 +30,12 @@
 //   app code, which is the usual single-page-app version skew, except for
 //   Linux, which is guarded as described above.
 //
-// tools/build.mjs replaces the four placeholders below.
+// tools/build.mjs replaces the five placeholders below.
 const BUILD_ID = '__BUILD_ID__';
 const LINUX_VERSION = '__LINUX_VERSION__';
 const CLANGD_VERSION = '__CLANGD_VERSION__';
+// The files of rootfs/files to cache in the background: [first, last] ids.
+const LINUX_FILES = ['__LINUX_FILES__'];
 // The font files styles.css uses (their names carry a content hash).
 const FONTS = ['__FONTS__'];
 
@@ -39,6 +45,7 @@ const APP_CACHE = `${PREFIX}app-${BUILD_ID}`;
 const CLANGD_CACHE = `${PREFIX}clangd-${CLANGD_VERSION}`;
 // Keep in sync with src/vm/worker.js.
 const STALE_HEADER = 'X-CodeLadder-Stale-Linux';
+const VERSION_HEADER = 'X-CodeLadder-Linux';
 
 // Paths are relative to the service worker's scope (the site root on
 // Cloudflare Pages, but the site also works under a sub-path).
@@ -49,7 +56,7 @@ const SHELL = ['/', '/app.js', '/styles.css', ...FONTS, '/vm-worker.js', '/lsp-w
 // Guest files outside rootfs/files that a boot needs.
 const LINUX_BOOT = ['vm.cfg', 'tinyemu.js', 'tinyemu.wasm', 'bbl64.bin', 'kernel-riscv64.bin', 'rootfs/head'];
 const LINUX_FILL_DELAY = 10000; // ms: let the first boot have the network first
-const MAX_GUEST_FILES = 0x10000;
+const PAGE_TIMEOUT = 10000;     // ms, for a file that is not in LINUX_FILES
 
 /** Run fn over items, at most `limit` at a time. Never rejects. */
 async function eachLimited(items, limit, fn) {
@@ -162,15 +169,37 @@ async function kept(cache, key, options) {
   return size ? hit : null;
 }
 
-async function cacheFirst(request, cacheName) {
+/** Whether the site was deployed again, with another Linux, since this worker started. */
+const isOtherLinux = (res) => (res.headers.get(VERSION_HEADER) ?? LINUX_VERSION) !== LINUX_VERSION;
+
+/** fetch() of a whole file, or 408 after ms: the VM worker doesn't try again after a 4xx. */
+async function fetchWithin(request, ms) {
+  const signal = AbortSignal.timeout(ms);
+  try {
+    const res = await fetch(new Request(request, { signal }));
+    return new Response(await res.arrayBuffer(), res);
+  } catch (err) {
+    if (!signal.aborted) throw err;
+    return new Response(null, { status: 408 });
+  }
+}
+
+async function cacheFirst(event, cacheName, timeout = 0) {
+  const { request } = event;
   const cache = await caches.open(cacheName).catch(() => null);
   const hit = await kept(cache, request, { ignoreSearch: true });
   if (hit) return hit;
   // Revalidate with the server so a new cache never stores a stale file
   // from the HTTP cache (all of /linux/ must come from the same build).
-  const res = await fetch(new Request(request, { cache: 'no-cache' }));
+  const fresh = new Request(request, { cache: 'no-cache' });
+  const res = await (timeout ? fetchWithin(fresh, timeout) : fetch(fresh));
+  const url = new URL(request.url);
+  if (isOtherLinux(res)) {
+    // import(), which loads the emulator, only knows that a 409 failed. The
+    // next file it needs names its Linux, and the VM worker understands.
+    return url.searchParams.has('v') ? staleLinux(event) : res;
+  }
   if (res.status === 200 && !res.redirected) {
-    const url = new URL(request.url);
     url.search = '';
     await keep(cache, url.href, res.clone());
   }
@@ -178,38 +207,40 @@ async function cacheFirst(request, cacheName) {
 }
 
 // Cache what the guest has not fetched through this worker yet: the boot
-// files and every root filesystem file (rootfs/head's NextFileID, in hex,
-// is one past the last file id). Once per worker start.
+// files and LINUX_FILES. Once per worker start.
 let linuxFill = null;
 
 async function fillLinuxCache() {
   await new Promise((resolve) => setTimeout(resolve, LINUX_FILL_DELAY));
   const cache = await caches.open(LINUX_CACHE);
-  const headUrl = guestUrl('rootfs/head');
-  const res = await fetch(headUrl, { cache: 'no-cache' });
-  if (res.status !== 200 || res.redirected) return;
-  const head = await res.clone().text();
-  const cached = await kept(cache, headUrl);
-  // A different head: the site was deployed again since this worker
-  // started, and the network no longer has this cache's files.
-  if (cached && (await cached.text()) !== head) return;
-  if (!cached) await cache.put(headUrl, res);
-  const next = parseInt(/^NextFileID:\s*([0-9a-f]+)\s*$/im.exec(head)?.[1] ?? '', 16);
   const files = [];
-  for (let id = 1; id < Math.min(next || 0, MAX_GUEST_FILES); id++) {
-    files.push(`rootfs/files/${id.toString(16).padStart(16, '0')}`);
+  for (const [first, last] of LINUX_FILES) {
+    for (let id = first; id <= last; id++) files.push(`rootfs/files/${id.toString(16).padStart(16, '0')}`);
   }
+  let gone = false; // the network no longer has this cache's files
   await eachLimited([...LINUX_BOOT, ...files], 2, async (rel) => {
     const url = guestUrl(rel);
-    if (await kept(cache, url)) return;
-    const r = await fetch(url, { cache: 'no-cache' });
-    if (r.status === 200 && !r.redirected) await cache.put(url, r);
+    if (gone || (await kept(cache, url))) return;
+    const res = await fetch(url, { cache: 'no-cache' });
+    if (isOtherLinux(res)) gone = true;
+    else if (res.status === 200 && !res.redirected) await cache.put(url, res);
   });
+}
+
+/** Whether a path is a file that fillLinuxCache leaves out: a manual page, of 45 KB at most. */
+function isLeftOut(rel) {
+  const id = parseInt(/^\/linux\/rootfs\/files\/([0-9a-f]{16})$/.exec(rel)?.[1], 16);
+  return id > 0 && !LINUX_FILES.some(([first, last]) => first <= id && id <= last);
 }
 
 let updateChecked = false;
 
-function staleLinux() {
+function staleLinux(event) {
+  // If this worker is the outdated side, let its successor take over.
+  if (!updateChecked) {
+    updateChecked = true;
+    event.waitUntil(self.registration.update().catch(() => {}));
+  }
   return new Response('This Linux build is no longer on the site.', {
     status: 409,
     statusText: 'Conflict',
@@ -246,15 +277,10 @@ self.addEventListener('fetch', (event) => {
   if (rel.startsWith('/linux/')) {
     const version = url.searchParams.get('v');
     if (version && version !== LINUX_VERSION) {
-      event.respondWith(staleLinux());
-      // If this worker is the outdated side, let its successor take over.
-      if (!updateChecked) {
-        updateChecked = true;
-        event.waitUntil(self.registration.update().catch(() => {}));
-      }
+      event.respondWith(staleLinux(event));
       return;
     }
-    event.respondWith(cacheFirst(request, LINUX_CACHE));
+    event.respondWith(cacheFirst(event, LINUX_CACHE, isLeftOut(rel) ? PAGE_TIMEOUT : 0));
     if (!linuxFill) {
       linuxFill = fillLinuxCache().catch(() => {
         linuxFill = null; // try again on a later request
@@ -266,7 +292,7 @@ self.addEventListener('fetch', (event) => {
   if (rel.startsWith('/clangd/')) {
     // clangd's thread workers load clangd.js without ?v=, from the same build.
     const version = url.searchParams.get('v');
-    if (!version || version === CLANGD_VERSION) event.respondWith(cacheFirst(request, CLANGD_CACHE));
+    if (!version || version === CLANGD_VERSION) event.respondWith(cacheFirst(event, CLANGD_CACHE));
     return;
   }
   // The app uses hash routes, so the shell is always "/". (Cloudflare Pages
