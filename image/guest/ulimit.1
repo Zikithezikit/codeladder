@@ -1,0 +1,68 @@
+.\" The page of the shell's own ulimit, in busybox's sh.
+.TH ULIMIT 1 "" "CodeLadder" "CodeLadder commands"
+.SH NAME
+ulimit \- show or lower the limits of the shell and the programs it starts
+.SH SYNOPSIS
+.nf
+\fBulimit\fR [\fB\-SH\fR] [\fIOPTION\fR] [\fIN\fR]
+\fBulimit \-a\fR
+.fi
+.SH DESCRIPTION
+.B ulimit
+is a command of the shell itself.
+With
+.I N
+it sets a limit for this shell and for every program it starts from then on.
+Without
+.I N
+it shows the limit.
+A program that asks for more than its limit gets an error from the system call.
+.PP
+Once you have lowered a limit you can't raise it again.
+That's why the lessons lower it in parentheses, in a second shell that ends with the command:
+.PP
+.nf
+(ulimit \-u 1; ./twins)
+.fi
+.SH OPTIONS
+.TP
+.B \-a
+Show all the limits, each with its option and its unit.
+.TP
+.B \-n
+How many file descriptors a program can have open.
+At the limit,
+.BR open (2)
+fails with EMFILE.
+.TP
+.B \-u
+How many processes and threads you can have, all together.
+At the limit,
+.BR fork (2)
+fails with EAGAIN.
+.TP
+.B \-f
+How large a file a program can write, in blocks of 512 bytes.
+This is the one you get without an option.
+Writing past it sends the program SIGXFSZ, which ends it.
+If the program ignores the signal,
+.BR write (2)
+fails with EFBIG.
+.TP
+.B \-v
+How much memory a program can map, in kilobytes.
+At the limit,
+.BR mmap (2)
+fails with ENOMEM.
+.TP
+.B \-S
+Set the soft limit, the one that counts, and leave the hard limit as it is.
+You can raise the soft limit again, up to the hard one.
+.TP
+.B \-H
+Show or set the hard limit.
+.SH NOTES
+The terminal of the website starts with lower limits than most computers have: 64 processes and threads, files of 8 MB, and 256 MB of memory for each program.
+.SH SEE ALSO
+.BR getrlimit (2),
+.BR ulimit (1p)

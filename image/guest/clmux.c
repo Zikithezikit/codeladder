@@ -196,7 +196,7 @@ static int read_proc_file(pid_t pid, const char *what, char *b, size_t size)
 }
 
 struct proc {
-    pid_t pid, ppid, sid;
+    pid_t pid, ppid, pgrp, sid;
     char state;
 };
 
@@ -209,6 +209,7 @@ static int read_proc(pid_t pid, struct proc *p)
         return -1;
     p->pid = pid;
     p->ppid = ppid;
+    p->pgrp = pgrp;
     p->sid = sid;
     return 0;
 }
@@ -486,6 +487,20 @@ static void shell_read(void)
     }
 }
 
+/*
+ * The name of process group pg's program: its leader's or, when that has
+ * ended before the others (ls in "ls | less"), that of one still there.
+ */
+static void group_name(pid_t pg, char *name, size_t size)
+{
+    if (read_proc_file(pg, "comm", name, size) == 0)
+        return;
+    int n = scan_procs();
+    for (int i = 0; i < n; i++)
+        if (procs[i].pgrp == pg && read_proc_file(procs[i].pid, "comm", name, size) == 0)
+            return;
+}
+
 /* CLFG: does a program other than the shell own the terminal? */
 static void check_foreground(void)
 {
@@ -493,7 +508,7 @@ static void check_foreground(void)
     int fg = pg > 0 && pg != shell_pid;
     char name[32] = "";
     if (fg) {
-        read_proc_file(pg, "comm", name, sizeof name);
+        group_name(pg, name, sizeof name);
         for (char *c = name; *c; c++)
             if (*c == '\n')
                 *c = 0;

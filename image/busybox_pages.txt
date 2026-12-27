@@ -1,0 +1,61 @@
+# What the manual pages of some busybox commands say in NAME, for
+# image/busybox_pages.awk: name|description|usage
+# Only for commands whose own help does not say what they do, or says it in
+# words that don't fit there. DESCRIPTION begins with the description too,
+# unless the usage is "-". Any other usage is for a command that busybox(1)
+# leaves out altogether.
+adjtimex|read or set the kernel's time variables|-
+awk|scan text for patterns and process it
+beep|make the speaker beep
+blockdev|show or set properties of a block device
+chmod|change the permissions of files
+cpio|copy files to and from cpio archives
+crond|run commands at set times
+crontab|edit the list of commands that crond runs
+dc|calculator that takes the numbers first, then the operation
+fbsplash|show an image on the frame buffer
+fstrim|tell a device which blocks are unused
+getopt|parse the options of a shell script
+hd|show files in hexadecimal and as text
+ifdown|take a network interface down
+ifup|bring a network interface up
+init|start the system's programs, as the first process, which never exits|-
+ip|show and change network addresses, routes and links
+ipaddr|show and change network addresses
+ipcrm|remove System V shared memory, semaphores and message queues
+ipcs|show System V shared memory, semaphores and message queues
+iplink|show and change network interfaces
+ipneigh|show and change the neighbor (ARP) table
+iproute|show and change the routing table
+iprule|show and change the routing rules
+iptunnel|show and change IP tunnels
+losetup|attach files to loop devices
+lzop|compress or decompress files with lzop
+lzopcat|decompress lzop files to standard output
+mdev|make device files as devices appear
+modinfo|show information about a kernel module
+modprobe|load or unload kernel modules
+mount|mount a filesystem|-
+nameif|rename a network interface that is down|-
+nc|read and write over network connections
+nsenter|run a program in the namespaces of another process
+sed|edit text line by line as it streams through
+setkeycodes|change which key codes the keyboard's scan codes give
+setlogcons|show the kernel's messages on one virtual terminal|-
+setsid|run a program in a new session|-
+sleep|wait for a while|-
+split|split a file into pieces
+stty|show or set the terminal's settings
+switch_root|switch to another root file system|-
+tail|print the last 10 lines of files|-
+timeout|run a program, and stop it when it takes too long|-
+udhcpc|get an IP address from a DHCP server
+udhcpc6|get an IPv6 address from a DHCP server
+unlzop|decompress lzop files
+unshare|run a program in new namespaces
+vlock|lock a virtual terminal until the password is typed|-
+linux32|run a program as on a 32-bit machine, where the kernel can do that (this one can't)|linux32 PROG [ARG]...
+linux64|run a program that sees a 64-bit machine|linux64 PROG [ARG]...
+lsusb|list USB devices|lsusb
+pipe_progress|copy standard input to standard output, printing dots on the way|PROG | pipe_progress | PROG
+tree|show a folder and all that is in it as a tree|tree [DIR]...

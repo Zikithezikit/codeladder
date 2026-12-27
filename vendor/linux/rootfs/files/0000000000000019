@@ -1,5 +1,13 @@
 export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 export PS1='$ '
+# less, which man shows its pages in: search ignores case, long lines break
+# between words, and the bottom line says where you are and how to leave, in
+# few enough characters for a phone. No history file.
+export LESS='-iR --wordwrap -Ps?pB%pB\%:line %lb. (q to quit, h for help)$'
+export LESSHISTFILE=-
+# less starts no other program (its keys v, !, # and |): the page would still
+# take the terminal for less, and v opens busybox's vi on the wrong file.
+export LESSSECURE_DISALLOW=edit,shell,pipe
 # The terminal's login shell runs as learner: a prompt that shows where it
 # is, the limits test jobs run under (see /etc/codeladder/run-job), and a
 # temp folder of its own (/tmp is the page's 9p mount, which learner cannot

@@ -13,7 +13,8 @@
 #           --apk-dir=DIR: install the .apk files saved by the sources step,
 #           e.g. image/out/sources/apk, instead of downloading them: Alpine
 #           edge keeps only the newest revision of each package, so a pin
-#           stops resolving once Alpine updates that package); musl's
+#           stops resolving once Alpine updates that package), and with
+#           the manual pages image/man_pages.sh picks and makes; musl's
 #           headers and static libc are kept in image/out/sysroot
 #   clmux   cross-compile image/guest/clmux.c (the console multiplexer)
 #           into a static riscv64 binary against that musl, with Debian's
@@ -158,7 +159,7 @@ step_rootfs() {
     sh -c "sh /image/assemble_rootfs.sh /out/rootfs '$lockarg' /out/apk-repos.txt && chown $UID_GID /out/apk-repos.txt"
   installed="$OUT/rootfs/lib/apk/db/installed"
   [ -f "$installed" ] || die "no apk database in the root file system"
-  awk -F: '/^P:/ { p = $2 } /^V:/ { print p "=" $2 }' "$installed" | sort > "$OUT/packages.resolved"
+  awk -F: '/^P:/ { p = $2 } /^V:/ { print p "=" $2 }' "$installed" | LC_ALL=C sort > "$OUT/packages.resolved"
   if [ -z "$lockarg" ]; then
     {
       echo "# Alpine edge riscv64 packages in the guest, written by image/build.sh."
@@ -166,7 +167,7 @@ step_rootfs() {
       cat "$OUT/packages.resolved"
     } > "$LOCK"
     echo "wrote $LOCK"
-  elif ! grep -v '^#' "$LOCK" | sort | cmp -s - "$OUT/packages.resolved"; then
+  elif ! grep -v '^#' "$LOCK" | LC_ALL=C sort | cmp -s - "$OUT/packages.resolved"; then
     die "installed packages differ from image/packages.lock (see $OUT/packages.resolved)"
   fi
 }
@@ -243,17 +244,25 @@ step_webfs() {
   out_rm "$OUT/webfs"
   # /.preload2/preload.txt tells TinyEMU's fs_net which files to fetch in
   # parallel when a given file is first opened: image/preload.txt lists the
-  # boot files (under /bin/busybox) and tcc's files (under /usr/bin/tcc,
-  # the last entry), and every header in /usr/include is added to the
-  # latter, so the first compile does not fetch headers one by one. The
-  # format has no comments (fs_net loops forever on a '#').
+  # boot files (under /bin/busybox), man's and its pager's, and tcc's files
+  # (under /usr/bin/tcc, the last entry), and every header in /usr/include
+  # is added to the latter, so the first compile does not fetch headers one
+  # by one. It names real files (fs_net follows no links) and has no
+  # comments (fs_net loops forever on a '#').
+  # Alpine's package database stays out: the guest has no apk, and it is
+  # a quarter of a megabyte.
   docker run --rm -v "$OUT:/out" -v "$HERE:/image:ro" "$DEBIAN_IMAGE" sh -ec "
     cp -a /out/rootfs /tmp/rootfs
+    rm -r /tmp/rootfs/lib/apk
+    for f in \$(grep -o '/[^ ]*' /image/preload.txt); do
+      [ -f \"/tmp/rootfs\$f\" ] && [ ! -L \"/tmp/rootfs\$f\" ] \\
+        || { echo \"image/preload.txt: the guest has no file \$f\" >&2; exit 1; }
+    done
     mkdir -p /tmp/rootfs/.preload2
     { cat /image/preload.txt
       cd /tmp/rootfs && find usr/include -type f | LC_ALL=C sort | sed 's|^|  /|'
     } > /tmp/rootfs/.preload2/preload.txt
-    touch -h -d @$SOURCE_DATE_EPOCH /tmp/rootfs/.preload2 /tmp/rootfs/.preload2/preload.txt /tmp/rootfs
+    touch -h -d @$SOURCE_DATE_EPOCH /tmp/rootfs/.preload2 /tmp/rootfs/.preload2/preload.txt /tmp/rootfs /tmp/rootfs/lib
     /out/tools/build_filelist -m $WEBFS_MAX_MB /tmp/rootfs /out/webfs
     rm -f /out/webfs/lock
     chown -R $UID_GID /out/webfs
@@ -279,6 +288,15 @@ step_vendor() {
   echo "vendor/linux: $(find "$VENDOR" -type f | wc -l) files, $(du -sh "$VENDOR" | cut -f1)"
 }
 
+# tar, with root as every file's owner instead of whoever runs this script.
+nameless_tar() {
+  if tar --version | grep -q GNU; then
+    tar --owner=root:0 --group=root:0 "$@"
+  else
+    tar --uid 0 --gid 0 --uname root --gname root "$@"
+  fi
+}
+
 step_sources() {
   log "sources: the corresponding source of the guest"
   installed="$OUT/rootfs/lib/apk/db/installed"
@@ -294,7 +312,7 @@ step_sources() {
       /image/packages.lock /out/sources && chown -R $UID_GID /out/sources"
   cp "$OUT/dl/$TINYEMU.tar.gz" "$OUT/dl/$DISKIMAGE.tar.gz" "$OUT/dl/$LINUX_TARBALL" "$OUT/sources/upstream/"
   # This repository's part: the build scripts, patches and guest files.
-  tar -C "$ROOT" --exclude=image/out -cf "$OUT/sources/codeladder-image.tar" image
+  nameless_tar -C "$ROOT" --exclude=image/out -cf "$OUT/sources/codeladder-image.tar" image
   write_sources_readme > "$OUT/sources/README"
   (
     cd "$OUT/sources" || exit 1
@@ -303,7 +321,7 @@ step_sources() {
     done > SHA256SUMS
   ) || die "cannot write $OUT/sources/SHA256SUMS"
   rm -f "$OUT/codeladder-linux-sources.tar"
-  tar -C "$OUT" -cf "$OUT/codeladder-linux-sources.tar" sources
+  nameless_tar -C "$OUT" -cf "$OUT/codeladder-linux-sources.tar" sources
   echo "$OUT/codeladder-linux-sources.tar: $(du -h "$OUT/codeladder-linux-sources.tar" | cut -f1)"
 }
 
@@ -361,10 +379,14 @@ full license texts are in [\`licenses/\`](licenses/), listed under
 
 Installed by \`image/assemble_rootfs.sh\` from
 <https://dl-cdn.alpinelinux.org/alpine/edge/>, versions pinned in
-\`image/packages.lock\`. Removed after installation: man pages, docs and
-\`/usr/lib/libc.a\`. Each package's build recipe (APKBUILD) and patches are
-in Alpine's aports repository at the commit listed. The license is the
-one in the package's metadata, except where noted.
+\`image/packages.lock\`. Left out of the guest: \`/usr/lib/libc.a\`,
+documents other than manual pages, the manual pages of what this Linux
+does not have (commands, the POSIX pages of headers and C functions,
+mandoc's C library), man-pages' own programs but \`sortman\`, most
+terminal descriptions, and Alpine's package database. Each package's
+build recipe (APKBUILD) and patches are in Alpine's aports repository at
+the commit listed. The license is the one in the package's metadata,
+except where noted.
 
 | Package | Version | License | Recipe (aports) |
 |---------|---------|---------|-----------------|
@@ -375,6 +397,9 @@ EOF
       # Licenses where the Alpine metadata is out of date (checked
       # against the upstream source).
       fix["strace"] = "LGPL-2.1-or-later (upstream COPYING; the Alpine metadata says BSD-3-Clause)"
+      fix["strace-doc"] = fix["strace"]
+      fix["man-pages"] = "named in each page (the Alpine metadata says GPL-2.0-or-later)"
+      fix["man-pages-posix"] = "the POSIX copyright notice, see Manual pages below"
     }
     function flush() {
       if (p == "") return
@@ -392,6 +417,21 @@ EOF
   ' "$OUT/rootfs/lib/apk/db/installed"
   cat <<EOF
 
+## Manual pages
+
+\`rootfs/usr/share/man\`, put together by \`image/man_pages.sh\`. The pages
+are their own source, compressed with gzip.
+
+| Pages | From | License |
+|-------|------|---------|
+| every page not listed below | the Linux man-pages project (in \`printf.3\` and \`pthread_getattr_default_np.3\` a comma is taken out of NAME) | named at the top of each page; the texts are in [\`licenses/man-pages/\`](licenses/man-pages/) and, for the GNU licenses and 0BSD, in [\`licenses/\`](licenses/) |
+| section 1p | the POSIX standard (IEEE Std 1003.1-2017), reprinted by the Linux man-pages project with permission | [\`licenses/man-pages-posix-COPYRIGHT.txt\`](licenses/man-pages-posix-COPYRIGHT.txt), and the notices in each page |
+| the busybox commands, in sections 1 and 8 | made by \`image/busybox_pages.awk\` from BusyBox's own \`busybox.1\` and \`image/busybox_pages.txt\` | GPL-2.0-only, as BusyBox |
+| \`gcc.1\` (also \`cc.1\`), \`ulimit.1\` | \`image/guest/\` | MIT (this repository) |
+| those of less, make, mandoc, strace and tcc | their packages, above | as the package |
+
+\`mandoc.db\` is the index of all of them, made by mandoc's \`makewhatis\`.
+
 ## License texts
 
 Copied from the upstream sources into \`image/licenses/\` (and from there
@@ -401,16 +441,21 @@ into \`licenses/\` here). Update them when \`image/packages.lock\` changes.
 |------|------------|
 | [\`GPL-2.0.txt\`](licenses/GPL-2.0.txt) | alpine-baselayout, alpine-baselayout-data; libdw and libelf (GPL-2.0-or-later option); the GPL-2.0-or-later parts of xz-libs and zstd-libs |
 | [\`linux-COPYING.txt\`](licenses/linux-COPYING.txt) | the kernel: GPL-2.0 with the note on user programs |
-| [\`busybox-LICENSE.txt\`](licenses/busybox-LICENSE.txt) | busybox, busybox-binsh: GPL-2.0-only |
-| [\`LGPL-2.1.txt\`](licenses/LGPL-2.1.txt) | tcc, tcc-libs, strace; the LGPL-2.1-or-later parts of xz-libs |
+| [\`busybox-LICENSE.txt\`](licenses/busybox-LICENSE.txt) | busybox, busybox-binsh, busybox-doc and the pages made from it: GPL-2.0-only |
+| [\`LGPL-2.1.txt\`](licenses/LGPL-2.1.txt) | tcc, tcc-libs, tcc-doc, strace, strace-doc; the LGPL-2.1-or-later parts of xz-libs |
 | [\`strace-COPYING.txt\`](licenses/strace-COPYING.txt) | strace's copyright notice |
 | [\`GPL-3.0.txt\`](licenses/GPL-3.0.txt), [\`LGPL-3.0.txt\`](licenses/LGPL-3.0.txt) | libdw, libelf (elfutils) |
-| [\`GPL-3.0.txt\`](licenses/GPL-3.0.txt) | make: GPL-3.0-or-later |
+| [\`GPL-3.0.txt\`](licenses/GPL-3.0.txt) | make, make-doc: GPL-3.0-or-later |
+| [\`mandoc-LICENSE.txt\`](licenses/mandoc-LICENSE.txt) | mandoc, mandoc-apropos, mandoc-doc: ISC, and the licenses it lists |
+| [\`less-LICENSE.txt\`](licenses/less-LICENSE.txt) | less, less-doc: BSD-2-Clause (or GPL-3.0-or-later) |
+| [\`ncurses-COPYING.txt\`](licenses/ncurses-COPYING.txt) | libncursesw, ncurses-terminfo-base: X11 |
+| [\`man-pages/\`](licenses/man-pages/), and the GNU licenses above | man-pages |
+| [\`man-pages-posix-COPYRIGHT.txt\`](licenses/man-pages-posix-COPYRIGHT.txt) | man-pages-posix |
 | [\`GPL-3.0.txt\`](licenses/GPL-3.0.txt), [\`GCC-exception-3.1.txt\`](licenses/GCC-exception-3.1.txt) | libgcc (linked into \`clmux\`): GPL-3.0-or-later with the GCC Runtime Library Exception 3.1 |
 | [\`musl-COPYRIGHT.txt\`](licenses/musl-COPYRIGHT.txt) | musl, musl-dev: MIT |
 | [\`musl-fts-COPYING.txt\`](licenses/musl-fts-COPYING.txt) | musl-fts: BSD-3-Clause |
 | [\`bzip2-LICENSE.txt\`](licenses/bzip2-LICENSE.txt) | libbz2 |
-| [\`xz-COPYING.txt\`](licenses/xz-COPYING.txt), [\`xz-COPYING.0BSD.txt\`](licenses/xz-COPYING.0BSD.txt) | xz-libs (liblzma: 0BSD) |
+| [\`xz-COPYING.txt\`](licenses/xz-COPYING.txt), [\`xz-COPYING.0BSD.txt\`](licenses/xz-COPYING.0BSD.txt) | xz-libs (liblzma: 0BSD); a page of man-pages under 0BSD |
 | [\`zlib-LICENSE.txt\`](licenses/zlib-LICENSE.txt) | zlib |
 | [\`zstd-LICENSE.txt\`](licenses/zstd-LICENSE.txt) | zstd-libs: BSD-3-Clause (or GPL-2.0-or-later) |
 | [\`tinyemu-MIT-LICENSE.txt\`](licenses/tinyemu-MIT-LICENSE.txt) | \`tinyemu.js\`, \`tinyemu.wasm\` |
@@ -419,8 +464,9 @@ into \`licenses/\` here). Update them when \`image/packages.lock\` changes.
 ## Corresponding source
 
 The kernel, busybox, alpine-baselayout, TinyCC (tcc, tcc-libs), strace,
-elfutils (libdw, libelf), GNU make and parts of xz-libs and zstd-libs are
-under the GNU GPL or LGPL. Their complete corresponding source is:
+elfutils (libdw, libelf), GNU make, parts of xz-libs and zstd-libs and
+some of the manual pages are under the GNU GPL or LGPL. Their complete
+corresponding source is:
 
 - the kernel: the riscv-linux tree at $LINUX_COMMIT
   (<$LINUX_URL>, sha256 \`$LINUX_SHA256\`) with

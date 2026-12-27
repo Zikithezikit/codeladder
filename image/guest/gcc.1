@@ -1,0 +1,61 @@
+.\" The page of the guest's gcc, a script around TinyCC (image/guest/gcc).
+.TH GCC 1 "" "CodeLadder" "CodeLadder commands"
+.SH NAME
+gcc, cc \- compile C programs (with TinyCC)
+.SH SYNOPSIS
+.nf
+\fBgcc\fR [\fIOPTION\fR]... \fIFILE\fR...
+.fi
+.SH DESCRIPTION
+On this Linux,
+.B gcc
+is a small script that runs
+.BR tcc (1),
+the Tiny C Compiler, which is quick even inside a browser tab.
+The commands in the lessons work here and with the real gcc on your own computer.
+.SH OPTIONS
+The ones the lessons use:
+.TP
+.BI "\-o " FILE
+Name of the program.
+Without it, the program is called a.out.
+.TP
+.BR \-Wall ", " \-Wextra
+Warn about code that is probably a mistake.
+TinyCC knows fewer warnings than the real gcc.
+.TP
+.B \-Werror
+Stop at a warning, as if it were an error.
+.TP
+.B \-pthread
+For programs with threads.
+.TP
+.B \-std=gnu11
+Compile as C11.
+Without it, TinyCC compiles as C99.
+.PP
+.BR \-O ,
+.BR \-O2
+and the like are accepted and do nothing, because TinyCC doesn't optimize.
+So are values of
+.B \-std=
+other than c11 and gnu11.
+.B \-fsanitize=
+stops with a message: it needs the real gcc or clang.
+All other options go to
+.BR tcc (1).
+.SH FILES
+.TP
+.I /usr/bin/gcc
+The script.
+To read it, type
+.BR "less /usr/bin/gcc" .
+.SH EXAMPLES
+.nf
+gcc \-Wall \-Wextra \-o hello hello.c
+\&./hello
+.fi
+.SH SEE ALSO
+.BR tcc (1),
+.BR make (1),
+.BR strace (1)

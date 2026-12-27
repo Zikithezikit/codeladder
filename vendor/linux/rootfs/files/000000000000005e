@@ -1,21 +1,43 @@
-#ifndef	_FNMATCH_H
-#define	_FNMATCH_H
+#ifndef	_DLFCN_H
+#define	_DLFCN_H
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#define	FNM_PATHNAME 0x1
-#define	FNM_NOESCAPE 0x2
-#define	FNM_PERIOD   0x4
-#define	FNM_LEADING_DIR	0x8           
-#define	FNM_CASEFOLD	0x10
-#define	FNM_FILE_NAME	FNM_PATHNAME
+#include <features.h>
 
-#define	FNM_NOMATCH 1
-#define FNM_NOSYS   (-1)
+#define RTLD_LAZY   1
+#define RTLD_NOW    2
+#define RTLD_NOLOAD 4
+#define RTLD_NODELETE 4096
+#define RTLD_GLOBAL 256
+#define RTLD_LOCAL  0
 
-int fnmatch(const char *, const char *, int);
+#define RTLD_NEXT    ((void *)-1)
+#define RTLD_DEFAULT ((void *)0)
+
+#define RTLD_DI_LINKMAP 2
+
+int    dlclose(void *);
+char  *dlerror(void);
+void  *dlopen(const char *, int);
+void  *dlsym(void *__restrict, const char *__restrict);
+
+#if defined(_GNU_SOURCE) || defined(_BSD_SOURCE)
+typedef struct {
+	const char *dli_fname;
+	void *dli_fbase;
+	const char *dli_sname;
+	void *dli_saddr;
+} Dl_info;
+int dladdr(const void *, Dl_info *);
+int dlinfo(void *, int, void *);
+#endif
+
+#if _REDIR_TIME64
+__REDIR(dlsym, __dlsym_time64);
+#endif
 
 #ifdef __cplusplus
 }

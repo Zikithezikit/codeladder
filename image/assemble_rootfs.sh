@@ -23,7 +23,9 @@ repos_out="${3:-}"
 here="$(cd "$(dirname "$0")" && pwd)"
 mirror="https://dl-cdn.alpinelinux.org/alpine/edge"
 repos="-X $mirror/main -X $mirror/community"
-packages="alpine-baselayout busybox musl musl-dev tcc tcc-libs strace make"
+packages="alpine-baselayout busybox musl musl-dev tcc tcc-libs strace make
+  mandoc mandoc-apropos less man-pages man-pages-posix
+  busybox-doc less-doc make-doc mandoc-doc strace-doc tcc-doc"
 
 apk add --no-cache alpine-keys >/dev/null
 if [ -n "$lock" ] && [ -s "$lock" ]; then
@@ -53,7 +55,8 @@ if [ -n "${APK_DIR:-}" ]; then
   # Make apk's records match an install from the mirror, so both ways
   # give the same tree: the world file pins versions (not file hashes),
   # and the repository index lists noarch packages under riscv64.
-  grep -v '^#' "$lock" | grep . > "$root/etc/apk/world"
+  # apk sorts the world file by name.
+  grep -v '^#' "$lock" | grep . | LC_ALL=C sort -t '=' -k1,1 > "$root/etc/apk/world"
   sed -i 's/^A:noarch$/A:riscv64/' "$root/lib/apk/db/installed"
 fi
 
@@ -68,6 +71,15 @@ done < "$root/etc/busybox-paths.d/busybox"
 # same, so the exercise Makefile (CC ?= cc) gets it too.
 install -m 0755 "$here/guest/gcc" "$root/usr/bin/gcc"
 ln -sf gcc "$root/usr/bin/cc"
+
+# man and its pages. The script stands before mandoc's man in PATH. less
+# needs only the descriptions of a few terminals.
+install -m 0755 "$here/guest/man" "$root/usr/local/bin/man"
+sh "$here/man_pages.sh" "$root" "$(sed -n '/^P:mandoc$/,/^$/s/^V://p' "$root/lib/apk/db/installed")"
+for f in "$root"/etc/terminfo/*/*; do
+  case "${f##*/}" in ansi|dumb|linux|screen|screen-256color|vt100|xterm|xterm-256color) ;; *) rm "$f" ;; esac
+done
+find "$root/etc/terminfo" -type d -empty -delete
 
 # Users: root runs clmux and run-job, student runs the exercises, learner
 # runs the terminal's shell. /home is a tmpfs: rc makes their home
@@ -101,7 +113,7 @@ fi
 # 25 MiB per-file limit of the host) is only for static linking; tcc links
 # against libc.so.
 rm -rf "$root/var/cache/apk" "$root/lib/apk/db/scripts.tar" "$root/lib/apk/db/scripts.tar.gz" \
-       "$root/usr/share/man" "$root/usr/share/doc" "$root/usr/share/info" \
+       "$root/usr/share/doc" "$root/usr/share/info" "$root/usr/share/licenses" \
        "$root/usr/lib/libc.a" "$root/var/log/apk.log"
 
 if [ -n "${SOURCE_DATE_EPOCH:-}" ]; then

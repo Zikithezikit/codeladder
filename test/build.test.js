@@ -536,7 +536,8 @@ describe('vendor/linux licenses', () => {
 
   test('SOURCES.md links only license files that exist, and every one of them', () => {
     const linked = new Set([...sources.matchAll(/\(licenses\/([^)\s]+)\)/g)].map((m) => m[1]));
-    const shipped = fs.readdirSync(path.join(dir, 'licenses'));
+    const shipped = fs.readdirSync(path.join(dir, 'licenses'), { withFileTypes: true })
+      .map((entry) => entry.name + (entry.isDirectory() ? '/' : ''));
     assert.deepEqual([...linked].sort(), [...shipped].sort());
     for (const name of ['GPL-2.0.txt', 'LGPL-2.1.txt', 'GPL-3.0.txt', 'LGPL-3.0.txt', 'linux-COPYING.txt']) {
       assert.ok(shipped.includes(name), name);
@@ -545,10 +546,10 @@ describe('vendor/linux licenses', () => {
   });
 
   test('vendor/linux/licenses is image/licenses (what image/build.sh copies)', () => {
-    const a = path.join(ROOT, 'image', 'licenses');
-    const names = fs.readdirSync(a).sort();
-    assert.deepEqual(fs.readdirSync(path.join(dir, 'licenses')).sort(), names);
-    for (const n of names) assert.deepEqual(fs.readFileSync(path.join(dir, 'licenses', n)), fs.readFileSync(path.join(a, n)), n);
+    const texts = (from) => Object.fromEntries(fs.readdirSync(from, { recursive: true }).sort()
+      .filter((name) => fs.statSync(path.join(from, name)).isFile())
+      .map((name) => [name, fs.readFileSync(path.join(from, name), 'utf8')]));
+    assert.deepEqual(texts(path.join(dir, 'licenses')), texts(path.join(ROOT, 'image', 'licenses')));
   });
 
   test('strace is listed under its real license, and the source is described', () => {

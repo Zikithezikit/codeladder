@@ -19,10 +19,14 @@ full license texts are in [`licenses/`](licenses/), listed under
 
 Installed by `image/assemble_rootfs.sh` from
 <https://dl-cdn.alpinelinux.org/alpine/edge/>, versions pinned in
-`image/packages.lock`. Removed after installation: man pages, docs and
-`/usr/lib/libc.a`. Each package's build recipe (APKBUILD) and patches are
-in Alpine's aports repository at the commit listed. The license is the
-one in the package's metadata, except where noted.
+`image/packages.lock`. Left out of the guest: `/usr/lib/libc.a`,
+documents other than manual pages, the manual pages of what this Linux
+does not have (commands, the POSIX pages of headers and C functions,
+mandoc's C library), man-pages' own programs but `sortman`, most
+terminal descriptions, and Alpine's package database. Each package's
+build recipe (APKBUILD) and patches are in Alpine's aports repository at
+the commit listed. The license is the one in the package's metadata,
+except where noted.
 
 | Package | Version | License | Recipe (aports) |
 |---------|---------|---------|-----------------|
@@ -30,19 +34,47 @@ one in the package's metadata, except where noted.
 | alpine-baselayout-data | 3.8.0-r0 | GPL-2.0-only | [main/alpine-baselayout @ 5b1304f9d08f](https://gitlab.alpinelinux.org/alpine/aports/-/tree/5b1304f9d08f9bd7f8780f7d0cf47f99518b6a65/main/alpine-baselayout) |
 | busybox | 1.38.0-r13 | GPL-2.0-only | [main/busybox @ 56d8982b5536](https://gitlab.alpinelinux.org/alpine/aports/-/tree/56d8982b5536a784f19e6f5dbb5a14c55d4d7b2a/main/busybox) |
 | busybox-binsh | 1.38.0-r13 | GPL-2.0-only | [main/busybox @ 56d8982b5536](https://gitlab.alpinelinux.org/alpine/aports/-/tree/56d8982b5536a784f19e6f5dbb5a14c55d4d7b2a/main/busybox) |
+| busybox-doc | 1.38.0-r13 | GPL-2.0-only | [main/busybox @ 56d8982b5536](https://gitlab.alpinelinux.org/alpine/aports/-/tree/56d8982b5536a784f19e6f5dbb5a14c55d4d7b2a/main/busybox) |
+| less | 710-r0 | GPL-3.0-or-later OR BSD-2-Clause | [main/less @ d1f50baf95a5](https://gitlab.alpinelinux.org/alpine/aports/-/tree/d1f50baf95a5f577fe6d7a92b6d8f76825461f13/main/less) |
+| less-doc | 710-r0 | GPL-3.0-or-later OR BSD-2-Clause | [main/less @ d1f50baf95a5](https://gitlab.alpinelinux.org/alpine/aports/-/tree/d1f50baf95a5f577fe6d7a92b6d8f76825461f13/main/less) |
 | libbz2 | 1.0.8-r6 | bzip2-1.0.6 | [main/bzip2 @ 33283848034c](https://gitlab.alpinelinux.org/alpine/aports/-/tree/33283848034c9885d984c8e8697c645c57324938/main/bzip2) |
 | libdw | 0.195-r0 | GPL-3.0-or-later AND ( GPL-2.0-or-later OR LGPL-3.0-or-later ) | [main/elfutils @ 8f1329420688](https://gitlab.alpinelinux.org/alpine/aports/-/tree/8f13294206888f3dd44ed74a8eb3dd9934499e81/main/elfutils) |
 | libelf | 0.195-r0 | GPL-3.0-or-later AND ( GPL-2.0-or-later OR LGPL-3.0-or-later ) | [main/elfutils @ 8f1329420688](https://gitlab.alpinelinux.org/alpine/aports/-/tree/8f13294206888f3dd44ed74a8eb3dd9934499e81/main/elfutils) |
+| libncursesw | 6.6_p20261212-r0 | X11 | [main/ncurses @ 4ecacd46220c](https://gitlab.alpinelinux.org/alpine/aports/-/tree/4ecacd46220cb7054f4a8421c8e19208d7d65bdc/main/ncurses) |
 | make | 4.4.1-r4 | GPL-3.0-or-later | [main/make @ 9368161bd37f](https://gitlab.alpinelinux.org/alpine/aports/-/tree/9368161bd37f74fb11747ba79197f8480aaca7dc/main/make) |
+| make-doc | 4.4.1-r4 | GPL-3.0-or-later | [main/make @ 9368161bd37f](https://gitlab.alpinelinux.org/alpine/aports/-/tree/9368161bd37f74fb11747ba79197f8480aaca7dc/main/make) |
+| man-pages | 6.18-r0 | named in each page (the Alpine metadata says GPL-2.0-or-later) | [main/man-pages @ 5bdf753860bc](https://gitlab.alpinelinux.org/alpine/aports/-/tree/5bdf753860bc0b17b66737e6c28917ff2daf0447/main/man-pages) |
+| man-pages-posix | 2017a-r0 | the POSIX copyright notice, see Manual pages below | [main/man-pages-posix @ 82ba2b1808b7](https://gitlab.alpinelinux.org/alpine/aports/-/tree/82ba2b1808b74ce9d0068ed89cda96012cabd5f3/main/man-pages-posix) |
+| mandoc | 1.14.6-r17 | ISC | [main/mandoc @ dff2f0cafa3c](https://gitlab.alpinelinux.org/alpine/aports/-/tree/dff2f0cafa3cfa5ec86230bbfbc437c5ef4ce8df/main/mandoc) |
+| mandoc-apropos | 1.14.6-r17 | ISC | [main/mandoc @ dff2f0cafa3c](https://gitlab.alpinelinux.org/alpine/aports/-/tree/dff2f0cafa3cfa5ec86230bbfbc437c5ef4ce8df/main/mandoc) |
+| mandoc-doc | 1.14.6-r17 | ISC | [main/mandoc @ dff2f0cafa3c](https://gitlab.alpinelinux.org/alpine/aports/-/tree/dff2f0cafa3cfa5ec86230bbfbc437c5ef4ce8df/main/mandoc) |
 | musl | 1.2.6-r7 | MIT | [main/musl @ 68e3a21a1aa6](https://gitlab.alpinelinux.org/alpine/aports/-/tree/68e3a21a1aa6cc7d2b493f6dcf2e3489d85bccac/main/musl) |
 | musl-dev | 1.2.6-r7 | MIT | [main/musl @ 68e3a21a1aa6](https://gitlab.alpinelinux.org/alpine/aports/-/tree/68e3a21a1aa6cc7d2b493f6dcf2e3489d85bccac/main/musl) |
 | musl-fts | 1.2.7-r7 | BSD-3-Clause | [main/musl-fts @ 4e8cdf57b4b8](https://gitlab.alpinelinux.org/alpine/aports/-/tree/4e8cdf57b4b8e4d2ce691447ea0dc2fcf7c4e281/main/musl-fts) |
+| ncurses-terminfo-base | 6.6_p20261212-r0 | X11 | [main/ncurses @ 4ecacd46220c](https://gitlab.alpinelinux.org/alpine/aports/-/tree/4ecacd46220cb7054f4a8421c8e19208d7d65bdc/main/ncurses) |
 | strace | 7.2-r0 | LGPL-2.1-or-later (upstream COPYING; the Alpine metadata says BSD-3-Clause) | [main/strace @ 4d6057d427d7](https://gitlab.alpinelinux.org/alpine/aports/-/tree/4d6057d427d72d7c51fdb6637a9c051e79f465c5/main/strace) |
+| strace-doc | 7.2-r0 | LGPL-2.1-or-later (upstream COPYING; the Alpine metadata says BSD-3-Clause) | [main/strace @ 4d6057d427d7](https://gitlab.alpinelinux.org/alpine/aports/-/tree/4d6057d427d72d7c51fdb6637a9c051e79f465c5/main/strace) |
 | tcc | 0.9.27_git20260714-r1 | LGPL-2.1-or-later | [community/tcc @ 7d28fa03ec6e](https://gitlab.alpinelinux.org/alpine/aports/-/tree/7d28fa03ec6ea53097d6035da0db66a9a9015b31/community/tcc) |
+| tcc-doc | 0.9.27_git20260714-r1 | LGPL-2.1-or-later | [community/tcc @ 7d28fa03ec6e](https://gitlab.alpinelinux.org/alpine/aports/-/tree/7d28fa03ec6ea53097d6035da0db66a9a9015b31/community/tcc) |
 | tcc-libs | 0.9.27_git20260714-r1 | LGPL-2.1-or-later | [community/tcc @ 7d28fa03ec6e](https://gitlab.alpinelinux.org/alpine/aports/-/tree/7d28fa03ec6ea53097d6035da0db66a9a9015b31/community/tcc) |
 | xz-libs | 5.8.5-r0 | GPL-2.0-or-later AND 0BSD AND Public-Domain AND LGPL-2.1-or-later | [main/xz @ 007fb123e417](https://gitlab.alpinelinux.org/alpine/aports/-/tree/007fb123e41729b07f96878c580a7763cf45cb8d/main/xz) |
 | zlib | 1.4-r0 | Zlib | [main/zlib @ b2950bb0ed4b](https://gitlab.alpinelinux.org/alpine/aports/-/tree/b2950bb0ed4be3c96c018350a4d1848316bf211c/main/zlib) |
 | zstd-libs | 1.6.0-r1 | BSD-3-Clause OR GPL-2.0-or-later | [main/zstd @ feb6f46f38c5](https://gitlab.alpinelinux.org/alpine/aports/-/tree/feb6f46f38c5a25cb9b9cebb594733e9edea6be1/main/zstd) |
+
+## Manual pages
+
+`rootfs/usr/share/man`, put together by `image/man_pages.sh`. The pages
+are their own source, compressed with gzip.
+
+| Pages | From | License |
+|-------|------|---------|
+| every page not listed below | the Linux man-pages project (in `printf.3` and `pthread_getattr_default_np.3` a comma is taken out of NAME) | named at the top of each page; the texts are in [`licenses/man-pages/`](licenses/man-pages/) and, for the GNU licenses and 0BSD, in [`licenses/`](licenses/) |
+| section 1p | the POSIX standard (IEEE Std 1003.1-2017), reprinted by the Linux man-pages project with permission | [`licenses/man-pages-posix-COPYRIGHT.txt`](licenses/man-pages-posix-COPYRIGHT.txt), and the notices in each page |
+| the busybox commands, in sections 1 and 8 | made by `image/busybox_pages.awk` from BusyBox's own `busybox.1` and `image/busybox_pages.txt` | GPL-2.0-only, as BusyBox |
+| `gcc.1` (also `cc.1`), `ulimit.1` | `image/guest/` | MIT (this repository) |
+| those of less, make, mandoc, strace and tcc | their packages, above | as the package |
+
+`mandoc.db` is the index of all of them, made by mandoc's `makewhatis`.
 
 ## License texts
 
@@ -53,16 +85,21 @@ into `licenses/` here). Update them when `image/packages.lock` changes.
 |------|------------|
 | [`GPL-2.0.txt`](licenses/GPL-2.0.txt) | alpine-baselayout, alpine-baselayout-data; libdw and libelf (GPL-2.0-or-later option); the GPL-2.0-or-later parts of xz-libs and zstd-libs |
 | [`linux-COPYING.txt`](licenses/linux-COPYING.txt) | the kernel: GPL-2.0 with the note on user programs |
-| [`busybox-LICENSE.txt`](licenses/busybox-LICENSE.txt) | busybox, busybox-binsh: GPL-2.0-only |
-| [`LGPL-2.1.txt`](licenses/LGPL-2.1.txt) | tcc, tcc-libs, strace; the LGPL-2.1-or-later parts of xz-libs |
+| [`busybox-LICENSE.txt`](licenses/busybox-LICENSE.txt) | busybox, busybox-binsh, busybox-doc and the pages made from it: GPL-2.0-only |
+| [`LGPL-2.1.txt`](licenses/LGPL-2.1.txt) | tcc, tcc-libs, tcc-doc, strace, strace-doc; the LGPL-2.1-or-later parts of xz-libs |
 | [`strace-COPYING.txt`](licenses/strace-COPYING.txt) | strace's copyright notice |
 | [`GPL-3.0.txt`](licenses/GPL-3.0.txt), [`LGPL-3.0.txt`](licenses/LGPL-3.0.txt) | libdw, libelf (elfutils) |
-| [`GPL-3.0.txt`](licenses/GPL-3.0.txt) | make: GPL-3.0-or-later |
+| [`GPL-3.0.txt`](licenses/GPL-3.0.txt) | make, make-doc: GPL-3.0-or-later |
+| [`mandoc-LICENSE.txt`](licenses/mandoc-LICENSE.txt) | mandoc, mandoc-apropos, mandoc-doc: ISC, and the licenses it lists |
+| [`less-LICENSE.txt`](licenses/less-LICENSE.txt) | less, less-doc: BSD-2-Clause (or GPL-3.0-or-later) |
+| [`ncurses-COPYING.txt`](licenses/ncurses-COPYING.txt) | libncursesw, ncurses-terminfo-base: X11 |
+| [`man-pages/`](licenses/man-pages/), and the GNU licenses above | man-pages |
+| [`man-pages-posix-COPYRIGHT.txt`](licenses/man-pages-posix-COPYRIGHT.txt) | man-pages-posix |
 | [`GPL-3.0.txt`](licenses/GPL-3.0.txt), [`GCC-exception-3.1.txt`](licenses/GCC-exception-3.1.txt) | libgcc (linked into `clmux`): GPL-3.0-or-later with the GCC Runtime Library Exception 3.1 |
 | [`musl-COPYRIGHT.txt`](licenses/musl-COPYRIGHT.txt) | musl, musl-dev: MIT |
 | [`musl-fts-COPYING.txt`](licenses/musl-fts-COPYING.txt) | musl-fts: BSD-3-Clause |
 | [`bzip2-LICENSE.txt`](licenses/bzip2-LICENSE.txt) | libbz2 |
-| [`xz-COPYING.txt`](licenses/xz-COPYING.txt), [`xz-COPYING.0BSD.txt`](licenses/xz-COPYING.0BSD.txt) | xz-libs (liblzma: 0BSD) |
+| [`xz-COPYING.txt`](licenses/xz-COPYING.txt), [`xz-COPYING.0BSD.txt`](licenses/xz-COPYING.0BSD.txt) | xz-libs (liblzma: 0BSD); a page of man-pages under 0BSD |
 | [`zlib-LICENSE.txt`](licenses/zlib-LICENSE.txt) | zlib |
 | [`zstd-LICENSE.txt`](licenses/zstd-LICENSE.txt) | zstd-libs: BSD-3-Clause (or GPL-2.0-or-later) |
 | [`tinyemu-MIT-LICENSE.txt`](licenses/tinyemu-MIT-LICENSE.txt) | `tinyemu.js`, `tinyemu.wasm` |
@@ -71,8 +108,9 @@ into `licenses/` here). Update them when `image/packages.lock` changes.
 ## Corresponding source
 
 The kernel, busybox, alpine-baselayout, TinyCC (tcc, tcc-libs), strace,
-elfutils (libdw, libelf), GNU make and parts of xz-libs and zstd-libs are
-under the GNU GPL or LGPL. Their complete corresponding source is:
+elfutils (libdw, libelf), GNU make, parts of xz-libs and zstd-libs and
+some of the manual pages are under the GNU GPL or LGPL. Their complete
+corresponding source is:
 
 - the kernel: the riscv-linux tree at a3b1e7acc6a181e04e9a943942084395df4498dd
   (<https://github.com/riscvarchive/riscv-linux/archive/a3b1e7acc6a181e04e9a943942084395df4498dd.tar.gz>, sha256 `cd7d190fcd20ee3a326329374a67c9e2839393669aa283def2a2ee0daeee9020`) with

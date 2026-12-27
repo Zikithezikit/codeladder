@@ -1,0 +1,47 @@
+#!/bin/sh
+# man is /usr/bin/man (mandoc's), without what would trip a learner up:
+
+# Section 2 comes before section 3 there, and has another function of these
+# names. Its break is a system call that Linux doesn't have.
+case "$*" in
+  exit|readdir|syslog) set -- 3 "$1" ;;
+  break) set -- 1p break ;;
+esac
+
+# Of several pages (man -a kill, man ls cat, man -s 2 dup pipe) it unpacks
+# only the first and shows the others as they are, so each is opened on its
+# own, one after the other.
+case "$1 $2 $3" in "-s "[1-9]" "[!-]* | "-s 1p "[!-]*) shift ;; esac
+several=
+section=
+status=0
+case "$1 $2" in
+  "-a " | "-a -"[hlw]*) ;;
+  "-a "*)
+    shift
+    several=y section=-l
+    pages=$(/usr/bin/man -aw "$@") || status=$?
+    set -f # a file name stays as it is, spaces and all
+    IFS='
+'
+    set -- $pages
+    ;;
+  -*) ;;
+  [1-9]*) [ $# -le 2 ] || { several=y section=$1; shift; } ;;
+  *) [ $# -le 1 ] || several=y ;;
+esac
+if [ "$several" ]; then
+  for page; do
+    case "$section $page" in
+      " -"*) "$0" -- "$page" ;; # man ls -l: no option of man's, as mandoc has it
+      *) "$0" ${section:+"$section"} "$page" ;;
+    esac || status=$?
+  done
+  exit $status
+fi
+
+# Outside a terminal it writes bold and underlined letters as N\bN and _\bN,
+# and grep finds no word in them.
+[ -t 1 ] && exec /usr/bin/man "$@"
+set -o pipefail
+/usr/bin/man "$@" | sed 's/.\x08//g'

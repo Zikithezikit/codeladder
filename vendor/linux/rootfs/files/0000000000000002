@@ -6,6 +6,19 @@
   /etc/group
   /etc/codeladder/clmux
   /etc/codeladder/run-job
+  /usr/local/bin/man
+
+/usr/bin/mandoc :
+  /usr/lib/libmandoc.so
+  /usr/lib/libz.so.1.4
+  /usr/share/man/mandoc.db
+  /usr/bin/less
+  /usr/lib/libncursesw.so.6.6
+  /etc/terminfo/x/xterm
+
+/usr/bin/less :
+  /usr/lib/libncursesw.so.6.6
+  /etc/terminfo/x/xterm
 
 /usr/bin/tcc :
   /usr/lib/libtcc.so

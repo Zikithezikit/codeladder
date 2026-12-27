@@ -1012,6 +1012,11 @@ class TestSessions(ClmuxTest):
         self.mux.tin(b"\x03")
         self.mux.wait_frame("CLFG", ["0"], timeout=3)
 
+    def test_foreground_after_a_pipelines_first_program_ended(self):
+        self.mux.open_shell()
+        self.mux.type("true | sleep 5\n")
+        self.mux.wait_frame("CLFG", ["1", "sleep"], timeout=3)
+
     def test_topen_replaces_session(self):
         self.mux.open_shell("1", "a")
         old = self.mux.shell_pid()
