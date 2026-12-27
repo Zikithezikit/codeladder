@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import {
-  SAMPLE_COMMANDS, SAMPLE_FILE, SAMPLE_LESSON, difficultyLabel, doneText, fitCalls, lessonState, mainAction,
+  SAMPLE_COMMANDS, SAMPLE_FILE, SAMPLE_LESSON, SAMPLE_PAGE, difficultyLabel, doneText, fitCalls, lessonState, mainAction,
 } from '../src/ui/lessons.js';
 
 const LESSONS = [
@@ -153,5 +153,6 @@ describe('the commands to try on the home page', () => {
     });
     assert.ok(found, `no console block in ${SAMPLE_LESSON}/README.md has these commands in order`);
     assert.match(readme, new RegExp(`^\`\`\`c ${SAMPLE_FILE.replaceAll('.', '\\.')}$`, 'm'), 'the program is one of its demos');
+    assert.ok(readme.includes(`\`${SAMPLE_PAGE}\``), 'the manual page is one it names');
   });
 });

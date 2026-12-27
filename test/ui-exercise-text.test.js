@@ -10,7 +10,7 @@ import {
   lessonName,
   metaLine,
   nextLesson,
-  resultsOffScreen,
+  startOffScreen,
   scrollToRead,
   tocEntries,
 } from '../src/ui/exercise-text.js';
@@ -163,17 +163,17 @@ describe('the link after a pass', () => {
 describe('bringing the results into view after a run', () => {
   const vh = 800;
   test('results whose start is on screen stay put', () => {
-    assert.equal(resultsOffScreen({ top: 120, bottom: 900 }, vh), false);
-    assert.equal(resultsOffScreen({ top: 600, bottom: 1400 }, vh), false);
+    assert.equal(startOffScreen({ top: 120, bottom: 900 }, vh), false);
+    assert.equal(startOffScreen({ top: 600, bottom: 1400 }, vh), false);
   });
 
   test('results below the window, or with only a sliver showing, are brought up', () => {
-    assert.equal(resultsOffScreen({ top: 1200, bottom: 1900 }, vh), true);
-    assert.equal(resultsOffScreen({ top: 760, bottom: 1500 }, vh), true);
+    assert.equal(startOffScreen({ top: 1200, bottom: 1900 }, vh), true);
+    assert.equal(startOffScreen({ top: 760, bottom: 1500 }, vh), true);
   });
 
   test('results scrolled past, so their outcome is above the window, are brought back', () => {
-    assert.equal(resultsOffScreen({ top: -300, bottom: 400 }, vh), true);
+    assert.equal(startOffScreen({ top: -300, bottom: 400 }, vh), true);
   });
 });
 

@@ -80,10 +80,11 @@ export function nextLesson(next, total, allPassed) {
 }
 
 /**
- * Whether a finished run should scroll the results into view: when their
- * start, where the outcome is, is above the window or too low to read.
+ * Whether a finished run should scroll the results into view, or an opened
+ * manual page the terminal: when their start is above the window or too low
+ * to read.
  */
-export function resultsOffScreen(rect, viewportHeight, room = 96) {
+export function startOffScreen(rect, viewportHeight, room = 96) {
   return rect.top < 0 || rect.top > viewportHeight - room;
 }
 

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { heldFor, runButtonState } from '../src/ui/shell-text.js';
+import { heldFor, runButtonState, takesKeys } from '../src/ui/shell-text.js';
 import { transcriptFor } from '../src/ui/transcript.js';
 
 const exercise = { timeout_seconds: 10 };
@@ -135,6 +135,14 @@ describe('transcriptFor', () => {
   });
 });
 
+test('takesKeys: vi would take a clicked command as its own input, an open manual page is closed for it', () => {
+  assert.equal(takesKeys({ busy: true, name: 'vi' }), true);
+  assert.equal(takesKeys({ busy: true, name: '' }), true);
+  for (const name of ['man', 'less', 'more']) assert.equal(takesKeys({ busy: true, name }), false, name);
+  assert.equal(takesKeys({ busy: false, name: '' }), false);
+  assert.equal(takesKeys(null), false);
+});
+
 describe('heldFor', () => {
   const setup = () => {
     let now = 0;
@@ -191,6 +199,8 @@ describe('runButtonState', () => {
   });
 
   test('disabled when Linux is not available', () => {
-    assert.equal(runButtonState({ vmStatus: 'unavailable', busy: false, name: '' }).disabled, true);
+    assert.deepEqual(runButtonState({ vmStatus: 'unavailable', busy: false, name: '' }), {
+      disabled: true, title: "Linux can't run in this browser",
+    });
   });
 });

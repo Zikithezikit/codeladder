@@ -74,14 +74,23 @@
   scrollbar-width: none;
 }
 
-.shell-keys,
-.shell-pause {
-  margin-block: 0.5rem 0;
+/* The pause line stands in the keys note's place: a line of its own would
+   make the terminal shorter for as long as the tests run, and a manual page
+   that opens as they end would keep that height. */
+.shell-foot {
+  display: grid;
+  margin-block-start: 0.5rem;
+  color: var(--muted);
   font-size: var(--text-small);
 }
 
-.shell-pause {
-  color: var(--muted);
+.shell-foot > * {
+  grid-area: 1 / 1;
+  margin: 0;
+}
+
+.shell-pause:not([hidden]) + .shell-keys {
+  visibility: hidden;
 }
 
 .shell-dialog h2 {

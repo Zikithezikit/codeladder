@@ -82,9 +82,9 @@ export function formatBytes(n) {
 /**
  * The VM status chip text.
  *   status: LinuxVM status ('idle' | 'loading' | 'booting' | 'ready' | 'busy' | 'crashed')
- *   info:   {loadedBytes, seconds}
+ *   info:   {loadedBytes, seconds, loadingFiles}
  */
-export function vmStatusText(status, { loadedBytes = 0, seconds = 0 } = {}) {
+export function vmStatusText(status, { loadedBytes = 0, seconds = 0, loadingFiles = false } = {}) {
   const t = `${seconds.toFixed(1)} s`;
   switch (status) {
     case 'loading':
@@ -92,7 +92,7 @@ export function vmStatusText(status, { loadedBytes = 0, seconds = 0 } = {}) {
     case 'booting':
       return loadedBytes > 0 ? `Linux: booting... ${t} (${formatBytes(loadedBytes)})` : `Linux: booting... ${t}`;
     case 'ready':
-      return 'Linux: ready';
+      return loadingFiles ? 'Linux: loading files...' : 'Linux: ready';
     case 'busy':
       return 'Linux: running tests...';
     case 'crashed':

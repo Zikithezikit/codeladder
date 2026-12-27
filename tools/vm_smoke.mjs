@@ -19,15 +19,16 @@
 //   --shell    check the terminal instead of the jobs: write the exercise
 //              folder (putFiles), open a shell in it, the guest's clock and
 //              /dev/stdout, click-to-run's keys over a half-typed line,
-//              compile and run the lesson's demo, `make test` twice (no
-//              clock skew, no rebuild), edit the solution in vi
-//              (onForeground, onFileChanged), a file changed while another
-//              was watched (reported on WATCH), the p and t tags of the
-//              reports (the page's writes and the terminal's), a terminal
-//              save made while a page's write runs, a writer holding the
-//              file open across one, a test job while a program
-//              runs in the background (onPause) and while the shell floods
-//              the console, then a reboot (onRebooted)
+//              the manual (every page the lessons name, grep in a page, one
+//              opened, scrolled and closed), compile and run the lesson's demo,
+//              `make test` twice (no clock skew, no rebuild), edit the
+//              solution in vi (onForeground, onFileChanged), a file changed
+//              while another was watched (reported on WATCH), the p and t
+//              tags of the reports (the page's writes and the terminal's),
+//              a terminal save made while a page's write runs, a writer
+//              holding the file open across one, a test job while a
+//              program runs in the background (onPause) and while the shell
+//              floods the console, then a reboot (onRebooted)
 //   --trace    list the guest files fetched during boot and each job
 //              (input for image/preload.txt)
 //   --latency MS  delay every HTTP response (simulates a real network)
@@ -42,7 +43,7 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { Worker } from 'node:worker_threads';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { join, resolve, extname, normalize, sep } from 'node:path';
-import { commandKeys } from '../src/ui/shell-text.js';
+import { CLOSE_PAGER, commandKeys } from '../src/ui/shell-text.js';
 import { LinuxVM } from '../src/vm/client.js';
 import { extractDemos, makefileFor } from './build.mjs';
 
@@ -245,6 +246,17 @@ function exerciseFolder(name) {
   return { folder, solution: f.solution };
 }
 
+/** The manual pages the lessons name, as `2 open`. */
+function pagesInLessons() {
+  const pages = new Set();
+  for (const s of readdirSync(join(ROOT, 'exercises'))) {
+    const readme = join(ROOT, 'exercises', s, 'README.md');
+    if (!existsSync(readme)) continue;
+    for (const m of readFileSync(readme, 'utf8').matchAll(/`man (\d\w* [\w.-]+)`/g)) pages.add(m[1]);
+  }
+  return [...pages];
+}
+
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 // Everything the shell printed, and a way to wait for some of it.
@@ -300,6 +312,30 @@ async function shellChecks(vm) {
   const cleared = await w.run('true');
   check(/^clean5\r?$/m.test(w.text.slice(typed)) && !/half/.test(cleared), 'click-to-run clears a half-typed line',
     w.text.slice(typed));
+
+  // The manual: man finds each page the lessons name, and shows a page in
+  // less, a screen at a time, until q (which a clicked command sends).
+  const pages = pagesInLessons();
+  const found = await w.run(`n=0; for p in ${pages.map((p) => `'${p}'`).join(' ')}; do man -w $p >/dev/null && n=$((n+1)); done; echo found=$n`);
+  check(/^found=(\d+)\r?$/m.exec(found)?.[1] === String(pages.length), `man finds the ${pages.length} pages the lessons name`, found.slice(-600));
+  const none = await w.run('man nosuchpage close -l </dev/null >/dev/null; echo status=$?');
+  check(/No entry for nosuchpage in/.test(none) && /No entry for -l in/.test(none) && /status=5/.test(none), "man says which pages don't exist, -l after a name among them", none);
+  const piped = await w.run('man -s 2 close open | grep -c O_EXCL');
+  check(Number(/^(\d+)\r?$/m.exec(piped)?.[1]) > 0, 'grep finds words in a page, also in the second of two', piped);
+  const functions = await w.run('man exit | head -1; man readdir | head -1');
+  check(/^exit\(3\)/m.test(functions) && /^readdir\(3\)/m.test(functions), 'man exit and man readdir are about the C functions', functions);
+  const opened = w.mark();
+  vm.shellInput('man 2 open\n');
+  await w.output(/open\(2\) +System Calls Manual +open\(2\)[^]*NAME[^]*\(q to quit, h for help\)/, 10000, opened);
+  await w.until('less in the foreground', () => w.events.includes('fg less'), 10000);
+  const scrolled = w.mark();
+  vm.shellInput(' ');
+  await w.output(/\(q to quit, h for help\)/, 10000, scrolled);
+  vm.shellInput('v'); // would open the page in vi
+  await w.output(/Command not available/, 10000, scrolled);
+  vm.shellInput(`/half${CLOSE_PAGER}`);
+  await w.until('less to leave the foreground', () => w.events.lastIndexOf('fg -') > w.events.indexOf('fg less'), 10000);
+  check(/^read7\r?$/m.test(await w.run('echo read$((3+4))')), 'man 2 open is shown in less, and a clicked command closes it, a half-typed search as well');
 
   if (slug === 'copy-file') {
     const out = await w.run("gcc -Wall -Wextra -o upper upper.c && echo 'hello, kernel' | ./upper");

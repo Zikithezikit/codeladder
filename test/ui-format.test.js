@@ -84,6 +84,7 @@ describe('VM chip', () => {
     assert.equal(vmStatusText('loading', { loadedBytes: 3 * 1024 * 1024, seconds: 2 }), 'Linux: downloading 3.0 MB... 2.0 s');
     assert.equal(vmStatusText('booting', { seconds: 2.1 }), 'Linux: booting... 2.1 s');
     assert.equal(vmStatusText('ready'), 'Linux: ready');
+    assert.equal(vmStatusText('ready', { loadingFiles: true }), 'Linux: loading files...');
     assert.equal(vmStatusText('busy'), 'Linux: running tests...');
     assert.match(vmStatusText('crashed'), /restarts/);
     assert.equal(formatBytes(500), '500 B');

@@ -9,9 +9,9 @@ import { getEditorSettings, onEditorSettings, setEditorSettings } from '../edito
 import { fileUri, languageServer, unsupportedReason } from '../lsp/client.js';
 import { runExercise } from '../runner/run.js';
 import { loadExercise, loadIndex, nextExercise, orderedExercises } from './data.js';
-import { announce, h, icon } from './dom.js';
+import { announce, h, icon, isMac } from './dom.js';
 import {
-  assistStatus, headingId, lessonName, metaLine, nextLesson, resultsOffScreen,
+  assistStatus, headingId, lessonName, metaLine, nextLesson, startOffScreen,
   scrollToRead, tocEntries,
 } from './exercise-text.js';
 import { runLint } from './feedback.js';
@@ -19,14 +19,13 @@ import { VM_UNAVAILABLE_TEXT, downloadUrl, localCommand, spokenOutcome } from '.
 import { outcomeLine, renderResults } from './results.js';
 import { createRunButtons } from './run-buttons.js';
 import { createShellPanel } from './shell.js';
-import { HEADER_NOTE, leaveQuestion } from './shell-text.js';
+import { HEADER_NOTE, isManCommand, leaveQuestion } from './shell-text.js';
 import { createSplitter } from './splitter.js';
 import { STEPS, isStep } from './steps.js';
 import { createFileSync, folderPreparer } from './sync.js';
 import { transcriptFor } from './transcript.js';
 import { vmChip } from './vm.js';
 
-const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const RUN_SHORTCUT = isMac ? '⌘ Enter' : 'Ctrl+Enter';
 const UNDO_KEY = isMac ? '⌘Z' : 'Ctrl+Z';
 const STEP_LABELS = { learn: 'Learn', example: 'Example', exercise: 'Exercise' };
@@ -144,6 +143,9 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
   const scrollToStart = (el) => {
     const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     el.scrollIntoView({ block: 'start', behavior: smooth ? 'smooth' : 'auto' });
+  };
+  const showTerminal = () => {
+    if (startOffScreen(shell.el.getBoundingClientRect(), window.innerHeight)) scrollToStart(shell.el);
   };
   const jump = (text, onclick) => h('p', { class: 'step-jump' }, h('button', { type: 'button', class: 'button', onclick }, text));
   const task = stepViews.get('exercise').querySelectorAll('h2');
@@ -284,10 +286,12 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
     keyboardNote,
     h('p', null, 'You can also type ', h('code', null, 'make test'), ' in the terminal. It runs the same tests, but only Run tests records your progress.'),
     h('p', null, HEADER_NOTE));
-  // Every lesson ends with its man pages, and Linux here has no man.
+  // Every lesson ends with its man pages (they become buttons, below).
   stepViews.get('exercise').append(
-    h('p', { class: 'muted small' }, 'The terminal here has no ', h('code', null, 'man'), '. Read these on your own Linux, or at ',
-      h('a', { href: 'https://man7.org/linux/man-pages/', rel: 'noopener noreferrer', target: '_blank' }, 'man7.org'), '.'),
+    h('p', { class: 'muted small' }, 'Click a page to read it in the terminal. If ', h('code', null, 'vi'),
+      ' or another program is running there, quit it first. ', h('kbd', null, 'Space'), ' scrolls down, ',
+      h('kbd', null, 'b'), ' back up, and ', h('kbd', null, 'q'), ' closes the page. All of them are at ',
+      h('a', { href: 'https://man7.org/linux/man-pages/', rel: 'noopener noreferrer', target: '_blank' }, 'man7.org'), ' too.'),
     workLocallyBox(slug), keyboardHelp);
   const lessonColumn = h('section', { class: 'ex-lesson', 'aria-label': 'Lesson' }, intro, tocNav, [...stepViews.values()]);
 
@@ -575,7 +579,7 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
     announce(spokenOutcome(result, outcomeOptions(result)));
     // Stacked, the results may be below the window: bring Run tests and the
     // outcome up, unless the learner can already read it.
-    if (resultsOffScreen(results.getBoundingClientRect(), window.innerHeight)) {
+    if (startOffScreen(results.getBoundingClientRect(), window.innerHeight)) {
       scrollToStart(runRow);
     }
     // In the workbench the results scroll on their own: why the first test
@@ -612,6 +616,19 @@ export async function renderExercise(root, slug, ctx, step = 'learn') {
   for (const name of ['example', 'exercise']) {
     for (const command of stepViews.get(name).querySelectorAll('.console-command[data-command]')) {
       command.after(runButtons.button(command.dataset.command));
+    }
+  }
+  for (const code of stepViews.get('exercise').querySelectorAll('.ex-body :not(pre) > code')) {
+    if (!isManCommand(code.textContent)) continue;
+    const open = runButtons.page(code.textContent);
+    open.addEventListener('click', showTerminal);
+    const next = code.nextSibling;
+    if (next?.data?.startsWith(',')) {
+      // A line may break after a button: keep the comma on the button's line.
+      next.data = next.data.slice(1);
+      code.replaceWith(h('span', { class: 'page-link' }, open, ','));
+    } else {
+      code.replaceWith(open);
     }
   }
 

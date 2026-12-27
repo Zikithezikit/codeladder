@@ -178,6 +178,9 @@ next lesson, linked as [Title](#/ex/<slug>); the last lesson says so.>
 `man 2 open`, ...
 ```
 
+On the site each `man 2 open` in the Exercise step opens that page in the
+terminal. The build fails if the site's Linux doesn't have the page.
+
 Diagram blocks (rendered by `tools/diagrams.mjs`, plain text in the
 download):
 

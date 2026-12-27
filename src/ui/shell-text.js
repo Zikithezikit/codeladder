@@ -21,6 +21,8 @@ export const HOME_GREETING = 'Nothing you do here can hurt your computer, so pok
   + 'Files you make are gone when you close or reload the tab.';
 export const HOME_RESTART_CONFIRM = 'Running programs stop, and files you made in the terminal are deleted.';
 export const HOME_RESTARTED_NOTE = 'Linux was restarted. Programs stopped and files you made in the terminal are gone.';
+/** A file of Linux's did not come, and the program that opened it only knows of an I/O error. */
+export const UNREAD_NOTE = "Part of Linux didn't download. Check your connection, then run the command again.";
 export const SHELL_ENDED = '[shell ended: press Enter for a new one]';
 /** Linux runs, but not the shell the page asked for (src/vm/client.js, openShell). */
 export const SHELL_NO_ANSWER = "[the shell didn't start: press Enter to try again]";
@@ -36,20 +38,36 @@ export function formatPauseNote(paused) {
 }
 
 /**
+ * Whether the program in the foreground only shows text: less, which man
+ * opens its pages in, and more. Leaving one loses nothing, and a clicked
+ * command closes it (CLOSE_PAGER).
+ */
+export const isPager = (fg) => Boolean(fg?.busy) && ['less', 'more', 'man'].includes(fg.name);
+
+/** Whether the program in the foreground would take a clicked command's keys as its own input, as vi would. */
+export const takesKeys = (fg) => Boolean(fg?.busy) && !isPager(fg);
+
+/**
+ * Ctrl-U and Backspace give up a half-typed search, and q closes the page. In
+ * less's help q only leads back to the page, so these may be needed twice.
+ */
+export const CLOSE_PAGER = '\x15\x7fq';
+
+/** True for a command that opens a manual page, as the lessons write it: man 2 open. */
+export const isManCommand = (text) => /^man \d\w* [\w.-]+$/.test(text);
+
+/**
  * The question before leaving an exercise while a program runs in the
  * foreground of its terminal (spec: "When Linux restarts"), or null.
  */
 export function leaveQuestion(fg) {
-  if (!fg?.busy) return null;
+  if (!fg?.busy || isPager(fg)) return null;
   return `${fg.name || 'A program'} is still running in the terminal; leave anyway?`;
 }
 
-/**
- * The click-to-run `$ ` buttons: a foreground program such as vi would take
- * the keystrokes as its own input, so they wait until it ends.
- */
+/** The click-to-run `$ ` buttons. busy: a program that takesKeys() has the terminal, and is there to stay. */
 export function runButtonState({ vmStatus, busy, name }) {
-  if (vmStatus === 'unavailable') return { disabled: true, title: '' };
+  if (vmStatus === 'unavailable') return { disabled: true, title: shellStatusText(vmStatus) };
   if (busy) return { disabled: true, title: `${name || 'A program'} is running in the terminal: quit it to use this button` };
   return { disabled: false, title: '' };
 }
@@ -104,8 +122,10 @@ const leavesText = (keys) => /[^\s\x7f]/.test(keys.replace(/\x1b(?:[[O][\d;]*[B-
  * atPrompt() when the shell asks where the cursor is: busybox does that
  * right after a prompt, but not when keys are already waiting, so an idle()
  * shell counts as at its prompt a while after its last output() as well.
+ * inProgram(): what is typed goes to an open page, or to vi, and is no part
+ * of a command line.
  */
-export function createPromptInput(send, { idle, after = 1000, timers = globalThis }) {
+export function createPromptInput(send, { idle, inProgram = () => false, after = 1000, timers = globalThis }) {
   const waiting = []; // {text}: typed; {cmd}: clicked
   let heard = false; // this shell has printed something
   let started = false; // it has had its first prompt
@@ -116,7 +136,7 @@ export function createPromptInput(send, { idle, after = 1000, timers = globalThi
     const keys = text ?? commandKeys(cmd);
     if (keys.includes('\r')) ready = false;
     const parts = keys.split(/[\r\x03\x15]/); // Enter, Ctrl-C and Ctrl-U end what was typed before them
-    half = leavesText(parts.at(-1)) || (half && parts.length === 1);
+    half = (leavesText(parts.at(-1)) && !inProgram()) || (half && parts.length === 1);
     send(keys, text !== undefined);
   };
   const atPrompt = () => {
@@ -153,6 +173,8 @@ export function createPromptInput(send, { idle, after = 1000, timers = globalThi
       half = false; // clicked after it was typed: the command clears it
       watch();
     },
+    /** Whether a clicked command waits for the prompt. */
+    waits: () => waiting.some((w) => w.cmd !== undefined),
     atPrompt,
     output() {
       heard = true;
@@ -189,12 +211,12 @@ export function beforeUnloadNeeded(state) {
   return Boolean(state?.used);
 }
 
-/** The status in the terminal header, from the VM controller's status. */
-export function shellStatusText(status) {
+/** The status in the terminal header, from the VM controller's state. */
+export function shellStatusText(status, loadingFiles = false) {
   switch (status) {
     case 'ready':
     case 'busy':
-      return 'Linux ready';
+      return loadingFiles ? 'Loading files…' : 'Linux ready';
     case 'crashed':
       return 'Linux stopped';
     case 'unavailable':
@@ -280,6 +302,47 @@ export function lastWithin(fn, ms, timers = globalThis) {
   };
   return throttled;
 }
+
+/**
+ * Moves a full-screen program, such as a manual page, by rows: call the
+ * returned function with how many (negative: up). Parts of a row add up
+ * until they make one. send(direction, rows): 'A' is up, 'B' down, as in
+ * the arrow keys' sequences.
+ */
+export function createRowScroll(send) {
+  let part = 0;
+  return (rows) => {
+    part += rows;
+    const whole = Math.trunc(part);
+    part -= whole;
+    if (whole) send(whole < 0 ? 'A' : 'B', Math.abs(whole));
+  };
+}
+
+/**
+ * A trackpad goes on turning the wheel for about a second after a flick. A
+ * key ends the turn it falls into: after q in a page, the rest would reach
+ * the shell as arrow keys, and Up brings back an old command. key(): a key
+ * went down; counts(time): whether the wheel event of that time still does.
+ * A pause (ms) starts a new turn.
+ */
+export function createWheelTurns(pause = 150) {
+  let last = -Infinity;
+  let over = false;
+  return {
+    key() {
+      over = true;
+    },
+    counts(time) {
+      if (time - last > pause) over = false;
+      last = time;
+      return !over;
+    },
+  };
+}
+
+/** Ctrl+C by keyCode, as xterm.js reads it, so in every keyboard layout. */
+export const isCtrlC = (event) => event.keyCode === 67 && event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey;
 
 const MODIFIERS = new Set(['Shift', 'Control', 'Alt', 'Meta']);
 

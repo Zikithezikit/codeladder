@@ -337,6 +337,11 @@ body[data-route="exercise"] .site-header {
   margin-block-start: 0.75rem;
 }
 
+/* A manual page's button with the comma after it. */
+.page-link {
+  white-space: nowrap;
+}
+
 /* Code on the task's ground: a tint of it, so it reads as code. */
 .ex-page[data-step="exercise"] .ex-lesson pre:not(.kernel) {
   padding: 0.75rem 1rem;
@@ -771,7 +776,7 @@ body[data-route="exercise"] .site-header {
     min-block-size: 0;
   }
 
-  .ex-shell-slot .shell-keys {
+  .ex-shell-slot .shell-foot {
     margin-block-start: 0.25rem;
   }
 }

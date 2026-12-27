@@ -23,7 +23,7 @@ Everything else, from the shell to your programs, runs in **user space**, in an 
 
 You don't make the jump yourself. The C library (glibc on most desktops, musl on this website) has a small wrapper function for almost every system call you'll need. The `write` you call in C is that wrapper: it puts the arguments where the kernel expects them, runs the instruction that switches the processor into kernel mode, and hands back the answer.
 
-Not every library function is a system call. `strlen` never enters the kernel. `printf` formats and buffers its text in user space, and calls `write` only to push the bytes out. The manual keeps them apart: section 2 documents system calls (`man 2 write`), section 3 library functions (`man 3 printf`).
+Not every library function is a system call. `strlen` never enters the kernel. `printf` formats and buffers its text in user space, and calls `write` only to push the bytes out. The manual keeps them apart: section 2 documents system calls (`man 2 write`), section 3 library functions (`man 3 printf`). Type either command in a terminal, on this website or on your own Linux, to read its page; `q` closes it.
 
 ## When a system call fails
 
@@ -97,6 +97,8 @@ count: how many bytes to write
 ```
 
 `write` copies raw bytes. It knows nothing about strings: it neither stops at a `'\0'` nor adds a newline, so the count is yours to get right. It returns how many bytes it wrote, as an `ssize_t`, a signed type that can also hold `-1`. To a regular file it normally writes all `count` bytes, but the interface allows fewer, so a careful program checks `n` and writes the rest.
+
+The manual page writes the prototype as `ssize_t write(size_t count; int fd, const void buf[count], size_t count);`. The `size_t count;` at the start isn't another argument. It only announces the name used in `buf[count]`, which says that the buffer holds `count` bytes.
 
 A successful `open` doesn't mean the writes will work: `write` fails with `ENOSPC` when the disk is full, for example.
 

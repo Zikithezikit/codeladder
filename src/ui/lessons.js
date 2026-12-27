@@ -84,3 +84,5 @@ export const SAMPLE_COMMANDS = [
   "echo 'hello, kernel' | ./upper",
   './upper < /etc',
 ];
+/** The manual page that says why the last of them fails. */
+export const SAMPLE_PAGE = 'man 2 read';

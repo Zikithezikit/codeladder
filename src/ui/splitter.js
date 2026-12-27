@@ -139,6 +139,9 @@ export function createSplitter({ workspace, editor, linux }) {
   });
 
   toggle.addEventListener('click', flip);
+  // The mouse leaves the focus where it is, as a drag of the line does: Space
+  // in an open manual page scrolls it, and on this button would press it again.
+  toggle.addEventListener('mousedown', (event) => event.preventDefault());
 
   const observer = new ResizeObserver(() => layout());
   observer.observe(workspace);

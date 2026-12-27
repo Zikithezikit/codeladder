@@ -19,8 +19,9 @@
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
 
-import { h, icon } from './dom.js';
+import { h, icon, isMac } from './dom.js';
 import {
+  CLOSE_PAGER,
   HEADER_NOTE,
   KEYS_NOTE,
   LINUX_NOT_STARTED,
@@ -28,12 +29,17 @@ import {
   RESTART_TITLE,
   SHELL_ENDED,
   SHELL_NO_ANSWER,
+  UNREAD_NOTE,
   beforeUnloadNeeded,
   createFocusEscape,
   createPromptInput,
+  createRowScroll,
+  createWheelTurns,
   formatPauseNote,
   hasPrompt,
+  isCtrlC,
   isCursorReport,
+  isPager,
   isTerminalReply,
   lastWithin,
   noteLines,
@@ -51,6 +57,14 @@ export { beforeUnloadNeeded, formatPauseNote };
 const READY = new Set(['ready', 'busy']);
 // The guest hears of a new size at most this often while the boundary is dragged.
 const RESIZE_EVERY_MS = 100;
+// A program may miss several files, one after the other: one note is enough.
+const UNREAD_NOTE_EVERY_MS = 5000;
+// A page still open this long after it was told to close needs telling again.
+const CLOSE_AGAIN_MS = 700;
+// How often, and how many times, to look whether less, just started, has the
+// screen (less -X never takes it).
+const SCREEN_MS = 50;
+const SCREEN_LOOKS = 40;
 
 let nextId = 1;
 
@@ -66,6 +80,7 @@ export function createShellPanel(vmCtrl, {
   let opening = null;
   let asked = false; // open() was called: the page wants a shell here
   let fg = { busy: false, name: '' };
+  let paused = false; // the tests run: nothing in the terminal does
   let disposed = false;
   let used = false; // onUsed fired for this panel
   const deferredNotes = [];  // notes held back (see noteMustWait)
@@ -77,7 +92,7 @@ export function createShellPanel(vmCtrl, {
   const restartButton = h('button', { type: 'button', class: 'button button-small button-quiet shell-restart' },
     icon('reset'), 'Restart Linux');
   const screen = h('div', { class: 'shell-screen' });
-  const keysNote = h('p', { class: 'shell-keys muted small', id: `shell-keys-${id}` }, KEYS_NOTE);
+  const keysNote = h('p', { class: 'shell-keys', id: `shell-keys-${id}` }, KEYS_NOTE);
   const pauseLine = h('p', { class: 'shell-pause', role: 'status', hidden: true });
   const confirmButton = h('button', { type: 'button', class: 'button button-primary' }, 'Restart Linux');
   const cancelButton = h('button', { type: 'button', class: 'button' }, 'Cancel');
@@ -97,8 +112,7 @@ export function createShellPanel(vmCtrl, {
       restartButton),
     note && h('p', { class: 'shell-note muted small' }, note),
     screen,
-    pauseLine,
-    keysNote,
+    h('div', { class: 'shell-foot' }, pauseLine, keysNote),
     dialog);
 
   // ---- terminal ----
@@ -116,7 +130,20 @@ export function createShellPanel(vmCtrl, {
   term.loadAddon(fit);
   // xterm.js keeps Tab (completion) and Shift+Tab: Esc then Tab leaves.
   // Esc reaches the shell only while a program (vi, less) runs.
-  term.attachCustomKeyEventHandler(createFocusEscape(() => fg.busy));
+  const focusEscape = createFocusEscape(() => fg.busy);
+  let copying = false;
+  term.attachCustomKeyEventHandler((event) => {
+    // The browser copies what is selected, a line of a manual page, say. The
+    // selection goes when the key is let go (held down, it repeats), so that
+    // the next Ctrl+C is the program's again.
+    if (copying && event.type === 'keyup') {
+      copying = false;
+      term.clearSelection();
+    }
+    if (isMac || !isCtrlC(event) || !term.hasSelection()) return focusEscape(event);
+    copying = true;
+    return false;
+  });
 
   // The colors are Linux's side's tokens, read where the panel is.
   const applyTheme = () => {
@@ -159,7 +186,12 @@ export function createShellPanel(vmCtrl, {
     // Never as wide as the prompt: the shell would take its cursor to be on
     // the next row, and draw the prompt again a row too high.
     const size = fit.proposeDimensions();
+    const { rows } = term;
     if (size?.cols) term.resize(size.cols === promptLength ? size.cols - 1 : size.cols, size.rows);
+    // Made shorter, xterm.js forgets the alternate screen while it is not
+    // shown: less would then have old lines above its page, and a scrollbar.
+    // Going there and back starts it anew.
+    if (term.rows < rows && term.buffer.active.type === 'normal') term.write('\x1b[?47h\x1b[?47l');
     flushDeferred();
   };
   const resizeObserver = new ResizeObserver(() => {
@@ -171,10 +203,18 @@ export function createShellPanel(vmCtrl, {
 
   const vm = () => vmCtrl.vm();
   const shellRuns = () => shell === 'open' || shell === 'opening';
+  // Whether what is typed goes to an open manual page, or to a program with
+  // the whole screen, such as vi. (Linux reports less up to half a second
+  // after it is on the screen.) busybox's vi leaves its screen behind when
+  // Ctrl-Z stops it: then it's the shell that has it, and says so by asking
+  // where the cursor is.
+  let screenLeft = false;
+  const inProgram = () => isPager(fg) || (fullScreen() && !screenLeft);
   const input = createPromptInput((keys, typed) => {
-    if (typed) markUsed();
+    // vi counted when it was started, and turning a page doesn't.
+    if (typed && !inProgram()) markUsed();
     vm()?.shellInput(keys);
-  }, { idle: () => isIdle() });
+  }, { idle: () => isIdle() && !inProgram() && !paused, inProgram });
 
   term.onData((data) => {
     if (shell === 'ended') {
@@ -184,9 +224,49 @@ export function createShellPanel(vmCtrl, {
     } else if (shellRuns()) {
       // xterm.js answers busybox's cursor-position query itself.
       vm()?.shellInput(data);
-      if (isCursorReport(data)) input.atPrompt();
+      if (isCursorReport(data)) {
+        screenLeft = true;
+        input.atPrompt();
+      }
     }
   });
+  term.buffer.onBufferChange(() => { screenLeft = false; });
+  // The wheel or a finger moves a full-screen program, such as a manual
+  // page, by as many rows as it would move the page. (xterm.js sends one
+  // arrow key per turn of the wheel, and knows no touch.)
+  const fullScreen = () => term.buffer.active.type === 'alternate' && term.modes.mouseTrackingMode === 'none';
+  const rowHeight = () => screen.querySelector('.xterm-screen').clientHeight / term.rows;
+  const scrollProgram = createRowScroll((direction, rows) => {
+    term.input(`\x1b${term.modes.applicationCursorKeysMode ? 'O' : '['}${direction}`.repeat(rows));
+  });
+  // Before xterm.js sees it: after a change of size out of sight, its own
+  // scroll area is out of date and would keep the wheel for itself.
+  const wheelTurns = createWheelTurns();
+  const wheel = (event) => {
+    const counts = wheelTurns.counts(event.timeStamp);
+    if (counts && !fullScreen()) return; // the lines above the prompt
+    event.stopPropagation();
+    if (event.ctrlKey) return; // the browser's zoom, by a pinch as well
+    event.preventDefault();
+    if (!counts) return;
+    const inRows = { [WheelEvent.DOM_DELTA_LINE]: 1, [WheelEvent.DOM_DELTA_PAGE]: term.rows }[event.deltaMode];
+    scrollProgram(event.deltaY * (inRows ?? 1 / rowHeight()));
+  };
+  screen.addEventListener('wheel', wheel, { capture: true, passive: false });
+  screen.addEventListener('keydown', wheelTurns.key, true);
+  let fingerY = null;
+  const fingerDown = ({ touches }) => {
+    fingerY = fullScreen() && touches.length === 1 ? touches[0].clientY : null;
+  };
+  const fingerMove = (event) => {
+    if (fingerY === null) return;
+    event.preventDefault();
+    const { clientY } = event.touches[0];
+    scrollProgram((fingerY - clientY) / rowHeight());
+    fingerY = clientY;
+  };
+  screen.addEventListener('touchstart', fingerDown, { passive: true });
+  screen.addEventListener('touchmove', fingerMove, { passive: false });
   // A drag of the boundary resizes the terminal every frame.
   const sendSize = lastWithin(() => {
     if (!disposed && shellRuns()) vm()?.resizeShell(term.cols, term.rows);
@@ -264,6 +344,18 @@ export function createShellPanel(vmCtrl, {
     return true;
   }
 
+  // A file of Linux's did not come. The program that opened it does not know
+  // yet: the note goes on the empty line where its own words will follow.
+  let unreadNoted = -Infinity;
+  const noteUnread = () => {
+    if (performance.now() - unreadNoted < UNREAD_NOTE_EVERY_MS) return;
+    unreadNoted = performance.now();
+    const { type, cursorX } = term.buffer.active;
+    if (shell === 'open' && type === 'normal' && cursorX === 0) {
+      writeLines(noteLines(wrapWords(UNREAD_NOTE, lineWidth(term.cols))));
+    } else printNote(UNREAD_NOTE);
+  };
+
   const flushDeferred = () => {
     if (deferredNotes.length && !noteMustWait()) writeNote(deferredNotes.splice(0).join('\n'));
   };
@@ -273,9 +365,29 @@ export function createShellPanel(vmCtrl, {
   }
 
   // ---- the shell's life ----
+  /**
+   * A page open in less keeps a clicked command from the prompt: close it.
+   * Not before less has the screen, or the q would be echoed on the line
+   * above the page, or go to the shell if man finds no page. (Linux reports
+   * man until less is there, and as long as it still writes a page into it.)
+   * Nor while the tests run: less would read the q only after them.
+   */
+  let closeAgain = null;
+  const closePager = (tries = 3, looks = SCREEN_LOOKS) => {
+    clearTimeout(closeAgain);
+    if (!tries || !isPager(fg) || !input.waits() || paused) return;
+    const loading = fg.name === 'man';
+    if (term.buffer.active.type === 'normal' && (loading || (looks && fg.name === 'less'))) {
+      closeAgain = setTimeout(closePager, SCREEN_MS, tries, loading ? looks : looks - 1);
+      return;
+    }
+    vm()?.shellInput(CLOSE_PAGER);
+    closeAgain = setTimeout(closePager, CLOSE_AGAIN_MS, tries - 1, 0);
+  };
   const setForeground = (next) => {
     fg = { busy: Boolean(next?.busy), name: next?.busy ? String(next.name ?? '') : '' };
     if (!fg.busy) flushDeferred();
+    closePager();
   };
 
   /** No shell: Linux starts or restarts ('closed'), or the shell ended. */
@@ -357,8 +469,26 @@ export function createShellPanel(vmCtrl, {
   function typeCommand(cmd, { markUsed: uses = true } = {}) {
     if (uses) markUsed();
     input.run(cmd);
+    closePager();
     if (!shellRuns()) open();
-    term.focus();
+    focusAfterClick();
+  }
+
+  // What the learner used last: a click doesn't say in every browser what made it.
+  let lastUsed = '';
+  const pointerDown = (event) => { lastUsed = event.pointerType; };
+  const keyDown = () => { lastUsed = 'keyboard'; };
+  document.addEventListener('pointerdown', pointerDown, true);
+  document.addEventListener('keydown', keyDown, true);
+
+  /**
+   * After a click on a button that runs something here: what is typed next is
+   * for the terminal. But on a phone or a tablet the focus brings up a
+   * keyboard, which would cover the output, unless there is a real one.
+   */
+  function focusAfterClick() {
+    const real = lastUsed === 'mouse' || lastUsed === 'keyboard';
+    if (real || !window.matchMedia('(pointer: coarse)').matches) term.focus();
   }
 
   // ---- Restart Linux ----
@@ -399,7 +529,8 @@ export function createShellPanel(vmCtrl, {
 
   // ---- VM events ----
   const renderStatus = (state) => {
-    status.textContent = shellStatusText(state.status);
+    const text = shellStatusText(state.status, state.loadingFiles);
+    if (status.textContent !== text) status.textContent = text; // set again, a screen reader may say it again
     el.dataset.state = state.status;
     restartButton.disabled = state.status === 'unavailable';
     // The machine goes away under the shell: after a reboot onRebooted opens a new one.
@@ -417,7 +548,8 @@ export function createShellPanel(vmCtrl, {
       });
     }
   };
-  const setPause = (paused) => {
+  const setPause = (on) => {
+    paused = Boolean(on);
     const text = formatPauseNote(paused);
     pauseLine.hidden = !text;
     pauseLine.textContent = text ?? '';
@@ -433,7 +565,14 @@ export function createShellPanel(vmCtrl, {
       if (shell === 'open') ended(); // a pending open reports its own failure
     }),
     vmCtrl.on('foreground', setForeground),
-    vmCtrl.on('pause', setPause),
+    vmCtrl.on('pause', (on) => {
+      setPause(on);
+      clearTimeout(closeAgain);
+      // For what was clicked meanwhile. Not before less has read the keys
+      // typed meanwhile: with a q among them, this one would reach the shell.
+      if (!on) closeAgain = setTimeout(closePager, SCREEN_MS);
+    }),
+    vmCtrl.on('unread', noteUnread),
     vmCtrl.on('rebooted', () => {
       shellGone('closed');
       open(); // prepare() says what the restart lost
@@ -451,6 +590,7 @@ export function createShellPanel(vmCtrl, {
     foreground: () => ({ ...fg }),
     /** Move focus into the terminal (before it opens there is nothing to focus). */
     focus: () => term.focus(),
+    focusAfterClick,
     /** Fit the terminal to its screen again (after the panel moved or was shown). */
     fit() {
       // Moved on the page, an open dialog is no longer modal.
@@ -466,7 +606,10 @@ export function createShellPanel(vmCtrl, {
       resizeObserver.disconnect();
       sendSize.cancel();
       input.cancel();
+      clearTimeout(closeAgain);
       darkTheme.removeEventListener('change', applyTheme);
+      document.removeEventListener('pointerdown', pointerDown, true);
+      document.removeEventListener('keydown', keyDown, true);
       if (dialog.open) dialog.close('');
       term.dispose();
     },

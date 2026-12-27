@@ -2,6 +2,9 @@
 // Attributes: `class`, `dataset`, `style` (object), `on<event>` handlers,
 // booleans (true -> present, false/null/undefined -> absent), others as strings.
 
+/** Where the keys are ⌘C and ⌘Z, and Ctrl+C is only the terminal's. */
+export const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+
 export function h(tag, attrs, ...children) {
   const el = document.createElement(tag);
   if (attrs && (typeof attrs !== 'object' || Array.isArray(attrs) || attrs instanceof Node)) {

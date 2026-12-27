@@ -3,7 +3,7 @@
 import { loadDemos, orderedExercises } from './data.js';
 import { h } from './dom.js';
 import { VM_UNAVAILABLE_TEXT } from './format.js';
-import { SAMPLE_COMMANDS, SAMPLE_FILE, SAMPLE_LESSON } from './lessons.js';
+import { SAMPLE_COMMANDS, SAMPLE_FILE, SAMPLE_LESSON, SAMPLE_PAGE } from './lessons.js';
 import { createRunButtons } from './run-buttons.js';
 import {
   FOLDER_FAILED_NOTE, HOME_GREETING, HOME_RESTARTED_NOTE, HOME_RESTART_CONFIRM, leaveQuestion,
@@ -47,8 +47,8 @@ export function createHomeShell(index, vmCtrl) {
     h('p', { class: 'hero-try' },
       'A real Linux shell, running in this tab. Type anything, or compile ', h('code', null, SAMPLE_FILE), ' from ',
       h('a', { href: `#/ex/${lesson.slug}` }, `lesson\u00a0${number}, ${lesson.title}`),
-      ', and then run it. The last command fails on purpose.'),
-    h('ol', { class: 'hero-commands' }, SAMPLE_COMMANDS.map((cmd) => h('li', null,
+      ', and then run it. The third command fails on purpose, and the manual page after it says why, under ERRORS.'),
+    h('ol', { class: 'hero-commands' }, [...SAMPLE_COMMANDS, SAMPLE_PAGE].map((cmd) => h('li', null,
       h('code', null, h('span', { class: 'console-prompt', 'aria-hidden': 'true' }, '$ '), cmd),
       run.button(cmd)))),
     shell.el);

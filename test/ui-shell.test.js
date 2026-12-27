@@ -13,10 +13,14 @@ import {
   commandKeys,
   createFocusEscape,
   createPromptInput,
+  createRowScroll,
+  createWheelTurns,
   noteLines,
   formatPauseNote,
   hasPrompt,
+  isCtrlC,
   isCursorReport,
+  isManCommand,
   isTerminalReply,
   lastWithin,
   leaveQuestion,
@@ -92,10 +96,48 @@ describe('terminal panel helpers', () => {
     assert.equal(leaveQuestion(null), null);
   });
 
+  test('leaving with a manual page open does not ask: there is nothing to lose', () => {
+    for (const name of ['less', 'man', 'more']) assert.equal(leaveQuestion({ busy: true, name }), null, name);
+  });
+
+  test('the commands that open a manual page, as the lessons write them', () => {
+    for (const cmd of ['man 2 open', 'man 7 signal-safety', 'man 3 pthread_mutex_lock']) assert.equal(isManCommand(cmd), true, cmd);
+    for (const text of ['man', 'open', 'man 2', 'man 2 open; rm x', 'a man 2 open']) assert.equal(isManCommand(text), false, text);
+  });
+
+  test('a program that has the whole terminal scrolls by whole rows; parts of a row add up', () => {
+    const sent = [];
+    const scroll = createRowScroll((direction, rows) => sent.push(`${rows}${direction}`));
+    for (const rows of [0.4, 0.4, 0.4, 3, -0.1, -2.5]) scroll(rows);
+    assert.deepEqual(sent, ['1B', '3B', '2A']);
+  });
+
+  test('a key ends the turn of the wheel it falls into: q in a page must not pass its rest on to the shell', () => {
+    const turns = createWheelTurns(150);
+    const flick = [0, 20, 40, 60].map((t) => turns.counts(t));
+    assert.deepEqual(flick, [true, true, true, true]);
+    turns.key();
+    assert.deepEqual([80, 200, 340].map((t) => turns.counts(t)), [false, false, false]);
+    assert.equal(turns.counts(500), true, 'a new turn');
+    turns.key();
+    assert.equal(turns.counts(1000), true, 'a key between two turns ends neither');
+  });
+
+  test('Ctrl+C, in any keyboard layout and with no other key', () => {
+    const ctrlC = { key: 'c', keyCode: 67, ctrlKey: true };
+    assert.equal(isCtrlC(ctrlC), true);
+    assert.equal(isCtrlC({ ...ctrlC, key: 'ב' }), true);
+    for (const other of [{ ctrlKey: false }, { shiftKey: true }, { altKey: true }, { metaKey: true }, { keyCode: 86 }]) {
+      assert.equal(isCtrlC({ ...ctrlC, ...other }), false, JSON.stringify(other));
+    }
+  });
+
   test('status: starting until Linux is ready', () => {
     for (const s of ['idle', 'loading', 'booting']) assert.equal(shellStatusText(s), 'Starting Linux…');
     assert.equal(shellStatusText('ready'), 'Linux ready');
     assert.equal(shellStatusText('busy'), 'Linux ready');
+    assert.equal(shellStatusText('ready', true), 'Loading files…');
+    assert.equal(shellStatusText('booting', true), 'Starting Linux…');
     assert.equal(shellStatusText('crashed'), 'Linux stopped');
     assert.match(shellStatusText('unavailable'), /can't run in this browser/);
   });
@@ -160,9 +202,9 @@ describe('terminal panel helpers', () => {
     const setup = () => {
       const timers = fakeTimers();
       const sent = [];
-      const shell = { idle: true };
+      const shell = { idle: true, inProgram: false };
       const input = createPromptInput((keys, typed) => sent.push(typed ? keys : `[${/\x15(.*)\r/.exec(keys)[1]}]`),
-        { idle: () => shell.idle, timers });
+        { idle: () => shell.idle, inProgram: () => shell.inProgram, timers });
       return { timers, sent, shell, input };
     };
 
@@ -355,6 +397,22 @@ describe('terminal panel helpers', () => {
       assert.equal(after('ls\recho mi'), false, 'pasted: a line and a half');
     });
 
+    test('what is typed into an open page is no half line: the page clicked next comes', () => {
+      const { timers, sent, shell, input } = setup();
+      input.output();
+      input.atPrompt();
+      input.run('man 2 open');
+      shell.inProgram = true;
+      input.output();
+      input.run('man 2 read');
+      input.type('q');
+      input.type('q'); // read by the shell: it asks for no cursor position
+      shell.inProgram = false;
+      input.output();
+      timers.advance(1000);
+      assert.deepEqual(sent, ['[man 2 open]', 'q', 'q', '[man 2 read]']);
+    });
+
     test('a click after the shell is gone waits for the next one', () => {
       const { sent, input } = setup();
       input.output();
@@ -365,6 +423,20 @@ describe('terminal panel helpers', () => {
       input.output();
       input.atPrompt();
       assert.deepEqual(sent, ['[make test]']);
+    });
+
+    test('waits() says whether a clicked command waits: an open manual page is closed for it', () => {
+      const { input } = setup();
+      input.type('ls\r');
+      assert.equal(input.waits(), false, 'typed, not clicked');
+      input.run('make test');
+      assert.equal(input.waits(), true);
+      input.output();
+      input.atPrompt();
+      input.atPrompt();
+      assert.equal(input.waits(), false);
+      input.run('man 2 open');
+      assert.equal(input.waits(), true, 'make test may still run');
     });
 
     test('cancel forgets them', () => {
