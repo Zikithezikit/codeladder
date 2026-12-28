@@ -71,6 +71,7 @@ body[data-route="home"] .site-nav {
 @media print {
   body[data-route="home"] .site-nav {
     --ink: inherit;
+    background: var(--ground);
   }
 }
 
@@ -97,6 +98,12 @@ body[data-route="home"] .footer-text {
 body[data-route="home"] .site-footer::after {
   content: "";
   background: var(--kernel);
+}
+
+@media print {
+  body[data-route="home"] .site-footer::after {
+    background: var(--ground);
+  }
 }
 
 /* ---- hero ---- */
