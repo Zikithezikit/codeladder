@@ -1,12 +1,14 @@
 // The logo is drawn once (public/logo.svg); the pages' headers hold copies
-// of its two paths, and the PNG icons are pictures of the SVGs.
+// of its three paths, and the PNG icons are pictures of the SVGs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
+import { inflateSync } from 'node:zlib';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url));
 const text = (path) => read(path).toString('utf8');
-const paths = (svg) => [...svg.matchAll(/ d="([^"]+)"/g)].map((m) => m[1]);
+/** The paths of a drawing, as [color, shape]. */
+const paths = (svg) => [...svg.matchAll(/<path fill="([^"]+)" d="([^"]+)"\/>/g)].map((m) => [m[1], m[2]]);
 const PAGES = ['index.html', 'public/404.html'];
 
 /** The chunks of a PNG, as [type, data]. */
@@ -21,11 +23,13 @@ function chunks(png) {
   return out;
 }
 
-test("the pages' headers hold the logo's ladder and boots", () => {
-  const [, ladder, boots] = paths(text('public/logo.svg')); // the first is the tile
+test("the pages' headers hold the logo: its tile, its penguin and its ladder", () => {
+  const logo = paths(text('public/logo.svg'));
+  assert.equal(logo.length, 3);
   for (const page of PAGES) {
-    const header = /<header[\s\S]*?<\/header>/.exec(text(page))[0];
-    assert.deepEqual(paths(header), [ladder, boots], page);
+    const [header] = /<header[\s\S]*?<\/header>/.exec(text(page));
+    assert.deepEqual(paths(header), logo, page);
+    assert.equal(header.match(/<path/g).length, 3, page);
   }
 });
 
@@ -38,10 +42,15 @@ test('every icon a page names is there', () => {
 });
 
 test('the icons have the sizes browsers expect, and hold the picture only', () => {
-  for (const [name, size] of [['favicon.png', 32], ['apple-touch-icon.png', 180]]) {
+  for (const [name, drawing, size] of [['favicon.png', 'favicon.svg', 32], ['apple-touch-icon.png', 'logo.svg', 180]]) {
     const found = chunks(read(`public/${name}`));
     assert.deepEqual(found.map(([type]) => type), ['IHDR', 'PLTE', 'IDAT', 'IEND'], name);
-    assert.deepEqual([found[0][1].readUInt32BE(0), found[0][1].readUInt32BE(4)], [size, size], name);
+    const [[, head], [, colors], [, data]] = found;
+    assert.deepEqual([head.readUInt32BE(0), head.readUInt32BE(4)], [size, size], name);
+    // The first pixel is the tile: a picture of an older logo has another color there.
+    const first = inflateSync(data)[1] >> (8 - head[8]);
+    const [[tile]] = paths(text(`public/${drawing}`));
+    assert.equal(`#${colors.subarray(first * 3, first * 3 + 3).toString('hex')}`, tile, name);
   }
   for (const name of ['favicon.svg', 'logo.svg']) {
     assert.deepEqual([...new Set([...text(`public/${name}`).matchAll(/<(\w+)/g)].map((m) => m[1]))], ['svg', 'path'], name);

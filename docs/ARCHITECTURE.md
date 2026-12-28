@@ -433,15 +433,14 @@ programming:
   petrol, over Linux's column. An exercise page fills the header's slot
   instead (below). Work locally, About and the not-found page are one
   reading column on your side, their commands on petrol (`src/ui/pages.js`).
-- Logo: a ladder in yellow boots, taking a step up (Linux boots in the tab).
-  `public/logo.svg` is the drawing on its petrol tile. `index.html` and
-  `public/404.html` hold the same two paths without the tile, the ladder in
-  the text's color. `public/favicon.svg` is a simpler drawing on a 16-unit
-  grid, sharp in a browser tab at 16 and 32px, with one unit of its dark
-  tile free on every side (on a light tab, a ladder that touched the edge
-  would look like a gap in it). `favicon.png` (32px) and
-  `apple-touch-icon.png` (180px) are `favicon.svg` and `logo.svg` as PNGs:
-  draw them again when those change. `test/logo.test.js` compares the copies.
+- Logo: a penguin (Linux's mascot) with a ladder for a belly, on a yellow
+  tile. `public/logo.svg` is the drawing. `index.html` and
+  `public/404.html` hold the same three paths, 32px in the header, in the
+  same colors in both themes. `public/favicon.svg` is a simpler drawing on
+  a 16-unit grid, sharp in a browser tab at 16 and 32px. `favicon.png`
+  (32px) and `apple-touch-icon.png` (180px) are `favicon.svg` and
+  `logo.svg` as PNGs: draw them again when those change.
+  `test/logo.test.js` compares the copies.
 - Hash router: `#/` (the lessons), `#/ex/<slug>/<step>` with step `learn`,
   `example` or `exercise`, `#/about`, `#/local` (how to work locally).
   `#/ex/<slug>`, which every link to a lesson uses, opens Learn, and the

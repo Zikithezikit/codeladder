@@ -1,4 +1,4 @@
-<img src="public/logo.svg" width="120" height="120" alt="The CodeLadder logo: a ladder in yellow boots, taking a step up">
+<img src="public/logo.svg" width="120" height="120" alt="The CodeLadder logo: a penguin with a ladder for a belly">
 
 # CodeLadder
 

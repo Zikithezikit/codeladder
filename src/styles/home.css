@@ -440,12 +440,17 @@ body[data-route="home"] .site-footer::after {
   }
 }
 
-/* The smallest phones, and a desktop window at 400%: the name and the
-   titles keep clear of the boundary. */
-@media (max-width: 22.5rem) {
+/* The smallest phones, and a desktop window at 400%: the logo, the name and
+   the titles keep clear of the boundary. */
+@media (max-width: 23.25rem) {
   body[data-route="home"] .brand {
     gap: 0.5rem;
     font-size: 1.0625rem;
+  }
+
+  body[data-route="home"] .brand-mark {
+    inline-size: 28px;
+    block-size: 28px;
   }
 
   .hero-title {

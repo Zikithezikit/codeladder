@@ -37,14 +37,9 @@
   outline-offset: -3px;
 }
 
-/* The logo without its tile: a ladder in the name's color, in yellow boots. */
+/* The logo brings its own tile and colors, the same in both themes. */
 .brand-mark {
   flex: none;
-  fill: currentColor;
-}
-
-.brand-mark-boots {
-  fill: var(--line);
 }
 
 /* The slot's parts (src/ui/exercise.js) are laid out as the bar's own, so
