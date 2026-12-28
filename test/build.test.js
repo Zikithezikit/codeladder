@@ -627,7 +627,7 @@ describe('full build', () => {
     const outDir = path.join(root, 'dist');
     const { buildId, linuxVersion, count } = await buildAll({ root, outDir, allowMissing: true, quiet: true });
     assert.equal(count, 1);
-    for (const f of ['index.html', 'app.js', 'styles.css', 'sw.js', '_headers', '404.html', 'favicon.svg', 'favicon.png', 'apple-touch-icon.png', 'logo.svg', 'harness/ladder.h',
+    for (const f of ['index.html', 'app.js', 'styles.css', 'sw.js', '_headers', '404.html', 'icon.svg', 'icon.png', 'apple-touch-icon.png', 'logo.svg', 'harness/ladder.h',
       'exercises/index.json', 'exercises/copy-file/README.html', 'dl/copy-file.tar.gz', 'THIRD_PARTY_LICENSES.txt']) {
       assert.ok(fs.existsSync(path.join(outDir, f)), f);
     }
@@ -655,6 +655,9 @@ describe('full build', () => {
     assert.ok(sw.includes(`'${linuxVersion}'`));
     assert.doesNotMatch(sw, /'__[A-Z_]+__'/);
     for (const f of fonts) assert.ok(sw.includes(`'/fonts/${f}'`), `${f} in the service worker's shell`);
+    // The install skips a file it can't get, so a wrong name would go unnoticed.
+    const [, shell] = /const SHELL = \[(.+)\];/.exec(sw);
+    for (const [, f] of shell.matchAll(/'\/([^']+)'/g)) assert.ok(fs.existsSync(path.join(outDir, f)), `${f}, in the service worker's shell`);
     const rules = parseHeaders(fs.readFileSync(path.join(outDir, '_headers'), 'utf8'));
     assert.equal(headersFor(rules, '/linux/rootfs/files/0000000000000001')['X-CodeLadder-Linux'], linuxVersion);
     assert.equal(headersFor(rules, '/app.js')['X-CodeLadder-Linux'], undefined);

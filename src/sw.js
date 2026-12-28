@@ -52,7 +52,7 @@ const VERSION_HEADER = 'X-CodeLadder-Linux';
 const SCOPE = new URL(self.registration.scope).pathname; // ends with '/'
 const scoped = (p) => new URL(SCOPE + p.replace(/^\//, ''), self.location.origin).pathname;
 
-const SHELL = ['/', '/app.js', '/styles.css', ...FONTS, '/vm-worker.js', '/lsp-worker.js', '/favicon.svg', '/favicon.png', '/harness/ladder.h', '/exercises/index.json'];
+const SHELL = ['/', '/app.js', '/styles.css', ...FONTS, '/vm-worker.js', '/lsp-worker.js', '/icon.svg', '/icon.png', '/harness/ladder.h', '/exercises/index.json'];
 // Guest files outside rootfs/files that a boot needs.
 const LINUX_BOOT = ['vm.cfg', 'tinyemu.js', 'tinyemu.wasm', 'bbl64.bin', 'kernel-riscv64.bin', 'rootfs/head'];
 const LINUX_FILL_DELAY = 10000; // ms: let the first boot have the network first

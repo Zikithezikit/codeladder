@@ -9,6 +9,7 @@ const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url));
 const text = (path) => read(path).toString('utf8');
 /** The paths of a drawing, as [color, shape]. */
 const paths = (svg) => [...svg.matchAll(/<path fill="([^"]+)" d="([^"]+)"\/>/g)].map((m) => [m[1], m[2]]);
+const viewBox = (svg) => /<svg [^>]*viewBox="([^"]+)"/.exec(svg)[1];
 const PAGES = ['index.html', 'public/404.html'];
 
 /** The chunks of a PNG, as [type, data]. */
@@ -24,25 +25,27 @@ function chunks(png) {
 }
 
 test("the pages' headers hold the logo: its tile, its penguin and its ladder", () => {
-  const logo = paths(text('public/logo.svg'));
+  const drawing = text('public/logo.svg');
+  const logo = paths(drawing);
   assert.equal(logo.length, 3);
   for (const page of PAGES) {
     const [header] = /<header[\s\S]*?<\/header>/.exec(text(page));
     assert.deepEqual(paths(header), logo, page);
     assert.equal(header.match(/<path/g).length, 3, page);
+    assert.equal(viewBox(header), viewBox(drawing), page);
   }
 });
 
 test('every icon a page names is there', () => {
   for (const page of PAGES) {
     const icons = [...text(page).matchAll(/<link rel="(?:apple-touch-)?icon" href="\/?([^"]+)"/g)].map((m) => m[1]);
-    assert.ok(icons.includes('favicon.svg') && icons.includes('favicon.png'), page);
+    assert.ok(icons.includes('icon.svg') && icons.includes('icon.png'), page);
     for (const icon of icons) assert.ok(existsSync(new URL(`../public/${icon}`, import.meta.url)), `${page}: ${icon}`);
   }
 });
 
 test('the icons have the sizes browsers expect, and hold the picture only', () => {
-  for (const [name, drawing, size] of [['favicon.png', 'favicon.svg', 32], ['apple-touch-icon.png', 'logo.svg', 180]]) {
+  for (const [name, drawing, size] of [['icon.png', 'icon.svg', 32], ['apple-touch-icon.png', 'logo.svg', 180]]) {
     const found = chunks(read(`public/${name}`));
     assert.deepEqual(found.map(([type]) => type), ['IHDR', 'PLTE', 'IDAT', 'IEND'], name);
     const [[, head], [, colors], [, data]] = found;
@@ -52,7 +55,7 @@ test('the icons have the sizes browsers expect, and hold the picture only', () =
     const [[tile]] = paths(text(`public/${drawing}`));
     assert.equal(`#${colors.subarray(first * 3, first * 3 + 3).toString('hex')}`, tile, name);
   }
-  for (const name of ['favicon.svg', 'logo.svg']) {
-    assert.deepEqual([...new Set([...text(`public/${name}`).matchAll(/<(\w+)/g)].map((m) => m[1]))], ['svg', 'path'], name);
+  for (const name of ['icon.svg', 'logo.svg']) {
+    assert.match(text(`public/${name}`), /^<svg xmlns="[^"]+" viewBox="0 0 (\d+) \1"><path fill="[^"]+" d="M0 0H\1V\1H0z"\/>(<path fill="[^"]+" d="[^"]+"\/>)+<\/svg>\s*$/, name);
   }
 });

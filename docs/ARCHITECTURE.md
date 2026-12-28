@@ -415,19 +415,20 @@ programming:
   holds what the learner reads and writes; Linux's side (petrol) holds
   what Linux runs, offers or says (calls, commands, results, the
   terminal); one yellow line, the boundary, runs between them, and yellow
-  otherwise marks only the screen's main action and the current place.
-  Every color is a custom property in `src/styles/tokens.css`, light and
-  dark following the system. Components use generic names (`--ground`,
-  `--ink`, `--muted`, `--link`, `--ok`, ...), which the `.kernel` class
-  remaps to petrol values, so the same markup works on both sides;
-  `test/ui-tokens.test.js` checks every text color against the grounds of
-  its side in both themes (4.5:1, 3:1 for scroll bars and focus). Type is
-  Atkinson Hyperlegible Next for text and Atkinson Hyperlegible Mono for
-  code and the terminal, self-hosted (the CSP allows only same-origin
-  fonts) and preloaded: lessons 18px, the workbench 16px, code 15px, the
-  terminal 14px, nothing smaller. Square corners but 4px on buttons and
-  inputs; a shadow only on the dialog and tooltips. In print, where
-  browsers leave out backgrounds, `.kernel` takes your side's colors.
+  otherwise marks the screen's main action and the current place. Every
+  color but the logo's is a custom property in `src/styles/tokens.css`,
+  light and dark following the system. Components use generic names
+  (`--ground`, `--ink`, `--muted`, `--link`, `--ok`, ...), which the
+  `.kernel` class remaps to petrol values, so the same markup works on
+  both sides; `test/ui-tokens.test.js` checks every text color against the
+  grounds of its side in both themes (4.5:1, 3:1 for scroll bars and
+  focus). Type is Atkinson Hyperlegible Next for text and Atkinson
+  Hyperlegible Mono for code and the terminal, self-hosted (the CSP allows
+  only same-origin fonts) and preloaded: lessons 18px, the workbench 16px,
+  code 15px, the terminal 14px, nothing smaller. Square corners but 4px on
+  buttons and inputs; a shadow only on the dialog and tooltips. In print,
+  where browsers leave out backgrounds, `.kernel` takes your side's
+  colors.
 - Header: one 52px bar. Home, Work locally and About show the mark and
   "CodeLadder", then Lessons, Work locally and About; on home that part is
   petrol, over Linux's column. An exercise page fills the header's slot
@@ -435,12 +436,14 @@ programming:
   reading column on your side, their commands on petrol (`src/ui/pages.js`).
 - Logo: a penguin (Linux's mascot) with a ladder for a belly, on a yellow
   tile. `public/logo.svg` is the drawing. `index.html` and
-  `public/404.html` hold the same three paths, 32px in the header, in the
-  same colors in both themes. `public/favicon.svg` is a simpler drawing on
-  a 16-unit grid, sharp in a browser tab at 16 and 32px. `favicon.png`
-  (32px) and `apple-touch-icon.png` (180px) are `favicon.svg` and
-  `logo.svg` as PNGs: draw them again when those change.
-  `test/logo.test.js` compares the copies.
+  `public/404.html` hold the same three paths, 32px in the header (28px on
+  home's narrowest widths), in the same colors in both themes.
+  `public/icon.svg` is a simpler drawing on a 16-unit grid, sharp in a
+  browser tab at 16 and 32px. `icon.png` (32px) and `apple-touch-icon.png`
+  (180px) are `icon.svg` and `logo.svg` as PNGs: draw them again when those
+  change. A new drawing for the tab needs new file names too: Chrome keeps
+  the icon it has under a name for a week. `test/logo.test.js` compares the
+  copies; of a PNG it sees only the size and the tile's color.
 - Hash router: `#/` (the lessons), `#/ex/<slug>/<step>` with step `learn`,
   `example` or `exercise`, `#/about`, `#/local` (how to work locally).
   `#/ex/<slug>`, which every link to a lesson uses, opens Learn, and the
