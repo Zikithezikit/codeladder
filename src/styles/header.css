@@ -19,6 +19,9 @@
   align-items: center;
   gap: 0.75rem;
   min-block-size: var(--header-height);
+  /* Room for the focus ring, so it goes around the logo and the name. */
+  margin-inline: -5px;
+  padding-inline: 5px;
   color: var(--ink);
   font-size: 1.1875rem;
   font-weight: 800;

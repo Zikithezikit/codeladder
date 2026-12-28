@@ -24,7 +24,9 @@ body[data-route="exercise"] main:has(.ex-page) {
 
 /* ---- the header: lesson, steps, the way back ---- */
 
+/* One row: a name too long for it ends in an ellipsis. */
 body[data-route="exercise"] .site-header {
+  flex-wrap: nowrap;
   column-gap: 0.75rem;
 }
 
@@ -78,11 +80,19 @@ body[data-route="exercise"] .site-header {
 .all-lessons {
   display: flex;
   align-items: center;
+  /* Room for the focus ring, as around the logo (src/styles/header.css). */
+  margin-inline: -5px;
+  padding-inline: 5px;
   white-space: nowrap;
 }
 
 /* Narrow: the steps take a row of their own, each a third of it. */
 @media (max-width: 47.99rem) {
+  body[data-route="exercise"] .site-header {
+    flex-wrap: wrap;
+    column-gap: 0.5rem;
+  }
+
   .ex-name {
     flex: 1;
   }

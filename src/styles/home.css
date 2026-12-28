@@ -53,7 +53,7 @@ body[data-route="home"] .site-header::before {
 body[data-route="home"] .brand {
   grid-area: 1 / 1;
   justify-self: start;
-  margin-inline-start: max(var(--gutter), 100% - 46rem - var(--to-boundary));
+  margin-inline-start: calc(max(var(--gutter), 100% - 46rem - var(--to-boundary)) - 5px);
 }
 
 /* The navigation is on Linux's side, aligned with the calls below it. */
@@ -396,6 +396,13 @@ body[data-route="home"] .site-footer::after {
     --linux-padding: 0.75rem;
   }
 
+  /* When the reader's own letter spacing makes the name too wide for its
+     side, it goes under the logo. */
+  body[data-route="home"] .brand {
+    flex-wrap: wrap;
+    align-content: center;
+  }
+
   body[data-route="home"] .site-nav {
     flex-direction: column;
     flex-basis: auto;
@@ -440,8 +447,8 @@ body[data-route="home"] .site-footer::after {
   }
 }
 
-/* The smallest phones, and a desktop window at 400%: the logo, the name and
-   the titles keep clear of the boundary. */
+/* The smallest phones, and a desktop window at 400%: a smaller logo and
+   name, so that the name and the titles keep clear of the boundary. */
 @media (max-width: 23.25rem) {
   body[data-route="home"] .brand {
     gap: 0.5rem;

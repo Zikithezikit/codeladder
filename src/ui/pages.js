@@ -25,8 +25,7 @@ export function renderAbout(root) {
       link('https://bellard.org/tinyemu/', 'TinyEMU'), ' (compiled to WebAssembly) and running Linux 4.15. ',
       'Your code is compiled inside it with ', link('https://bellard.org/tcc/', 'TinyCC'), ' and the musl C library, ',
       'and the tests call your functions there. The ', code('open'), ', the ', code('fork'), ' and the ', code('errno'),
-      ' you get come from a real kernel. None of this happens on a server. ',
-      'The Linux mascot is a penguin, and the one in the logo has swallowed a ladder.'),
+      ' you get come from a real kernel. None of this happens on a server.'),
     h('p', null, 'Each test runs in its own process and its own temporary directory. When one passes, the site also looks for ',
       'file descriptors you left open and child processes nobody waited for, and warns you if it finds any. ',
       'Bugs like those can hide behind a passing test.'),
@@ -36,6 +35,7 @@ export function renderAbout(root) {
       'the terminal and the editor share that file, so overwriting it in one overwrites it in the other.'),
     h('p', null, 'The first visit downloads the kernel and the files it touches, which is several megabytes. ',
       "They're cached, so later visits start faster and work offline."),
+    h('p', null, "There's a penguin in the logo because that's the Linux mascot. This one has swallowed a ladder."),
 
     h('h2', null, 'The C assistant'),
     h('p', null, 'The editor gets its completions and live errors from ', link('https://clangd.llvm.org/', 'clangd'),
